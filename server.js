@@ -29,8 +29,16 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 290;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 291;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
+// 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
+// Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
+// a public fingerprint, not a secret. Several can be given with commas (e.g. the Play key and the upload key).
+app.get('/.well-known/assetlinks.json', (req, res) => {
+  const fps = String(process.env.ANDROID_CERT_SHA256 || '').split(/[\s,]+/).map((x) => x.trim().toUpperCase()).filter((x) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(x));
+  res.set('Cache-Control', 'public, max-age=3600').json(fps.length ? [{ relation: ['delegate_permission/common.handle_all_urls'],
+    target: { namespace: 'android_app', package_name: process.env.ANDROID_PACKAGE || 'com.camfeed.camfeed', sha256_cert_fingerprints: fps } }] : []);
+});
 // ☁️ Cloudflare sits in front of camfeedkh.com.
 //  1) the real visitor IP is in CF-Connecting-IP (without this, every limit counted Cloudflare's few addresses, not people)
 //  2) optional lock: Render › Environment CF_ORIGIN_SECRET + a Cloudflare rule that adds the header X-CamFeed-Origin with the same value
