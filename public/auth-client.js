@@ -156,15 +156,20 @@
   // so nobody can slip in HTML or javascript: links. Use linkify(value) instead of esc(value) where links should be clickable.
   window.linkify = function (v) {
     var safe = window.esc(v);
-    return safe.replace(/(^|[\s(>])((?:https?:\/\/|www\.)[^\s<>"']+)/gi, function (all, pre, url) {
+    // also bare t.me/… camfeedkh.com/… (not inside an e-mail), and #tags in blue
+    safe = safe.replace(/(^|[\s(>])((?:https?:\/\/|www\.)[^\s<>"']+|[a-zA-Z0-9][a-zA-Z0-9\-]*(?:\.[a-zA-Z0-9\-]+)*\.(?:com|net|org|me|kh|io|app|link|co|info|tv|gg|ly|page|site|online|store|shop|asia|biz|xyz)\b(?:\/[^\s<>"']*)?)/gi, function (all, pre, url) {
       var tail = '';
-      var m = /[.,;:!?)\]]+$/.exec(url); if (m) { tail = m[0]; url = url.slice(0, url.length - tail.length); }
+      var m = /[.,;:!?)\]\u17D4\u17D5]+$/.exec(url); if (m) { tail = m[0]; url = url.slice(0, url.length - tail.length); }
       if (!url) return all;
-      var href = /^www\./i.test(url) ? 'https://' + url : url;
+      var href = /^https?:\/\//i.test(url) ? url : 'https://' + url;
       return pre + '<a href="' + href + '" target="_blank" rel="noopener noreferrer nofollow ugc" class="cf-link" onclick="event.stopPropagation()">' + url + '</a>' + tail;
     });
+    try {
+      safe = safe.replace(new RegExp('(^|[\\s(>])(#[\\p{L}\\p{M}\\p{N}_]*[\\p{L}\\p{M}][\\p{L}\\p{M}\\p{N}_]*)', 'gu'), '$1<span class="cf-tag">$2</span>');   // old browsers without \p: plain text
+    } catch (e) {}
+    return safe;
   };
-  (function () { try { var st = document.createElement('style'); st.textContent = 'a.cf-link{color:#1877f2;text-decoration:underline;word-break:break-all}'; (document.head || document.documentElement).appendChild(st); } catch (e) {} })();
+  (function () { try { var st = document.createElement('style'); st.textContent = 'a.cf-link{color:#1877f2;text-decoration:underline;word-break:break-all}.cf-tag{color:#1877f2;font-weight:600}'; (document.head || document.documentElement).appendChild(st); } catch (e) {} })();
 
   // For values inside an inline handler such as onclick="f('...')": use  decodeURIComponent('${ea(value)}')
   window.ea = function (v) {

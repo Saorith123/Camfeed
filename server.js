@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 275;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 277;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🛠️ Maintenance (e.g. while the database moves): Render › Environment › MAINTENANCE_MODE = 1 → nothing is read or written.
 // The app shows "CamFeed is being improved" and tries again by itself; the website shows maintenance.html. Remove it (or 0) to open again.
@@ -179,9 +179,9 @@ ${image ? `<meta property="og:image" content="${pubEsc(image)}"><meta name="twit
 // ---------------------------------------------------------------------------
 // 👤 Public profile page /u/:id — what chat apps (Messenger, Telegram…) show when a profile link is shared: the picture, the name and
 // the bio; and what a person who is not logged in sees (instead of the login page). Only people who are not banned. No private data.
-app.get('/u/:id', async (req, res) => {
+app.get('/u/:who', async (req, res) => {      // not ':id' — that name only takes small post numbers, a 15-digit public id was refused
   const base = (process.env.PUBLIC_BASE_URL || (req.protocol + '://' + req.get('host'))).replace(/\/+$/, '');
-  const key = String(req.params.id || '').trim().slice(0, 254);
+  const key = String(req.params.who || '').trim().slice(0, 254);
   const page = (status, title, desc, image, body, extraMeta, back) => {
     res.status(status).set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': status === 200 ? 'public, max-age=120' : 'no-store' });
     res.send(`<!DOCTYPE html><html lang="km"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
