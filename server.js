@@ -29,8 +29,29 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 288;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 291;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
+// 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
+// Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
+// a public fingerprint, not a secret. Several can be given with commas (e.g. the Play key and the upload key).
+app.get('/.well-known/assetlinks.json', (req, res) => {
+  const fps = String(process.env.ANDROID_CERT_SHA256 || '').split(/[\s,]+/).map((x) => x.trim().toUpperCase()).filter((x) => /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(x));
+  res.set('Cache-Control', 'public, max-age=3600').json(fps.length ? [{ relation: ['delegate_permission/common.handle_all_urls'],
+    target: { namespace: 'android_app', package_name: process.env.ANDROID_PACKAGE || 'com.camfeed.camfeed', sha256_cert_fingerprints: fps } }] : []);
+});
+// ☁️ Cloudflare sits in front of camfeedkh.com.
+//  1) the real visitor IP is in CF-Connecting-IP (without this, every limit counted Cloudflare's few addresses, not people)
+//  2) optional lock: Render › Environment CF_ORIGIN_SECRET + a Cloudflare rule that adds the header X-CamFeed-Origin with the same value
+//     → requests that skip Cloudflare (straight to the onrender.com address) are refused, so an attack can not go around it
+const IP_RE = /^[0-9a-fA-F:.]{3,45}$/;
+app.use((req, res, next) => {
+  const secret = String(process.env.CF_ORIGIN_SECRET || '');
+  const viaCf = secret ? req.get('x-camfeed-origin') === secret : !!req.get('cf-ray');
+  if (secret && !viaCf && req.path !== '/healthz') return res.status(403).type('text/plain').send('Please open camfeedkh.com');
+  const cip = String(req.get('cf-connecting-ip') || '').trim();
+  if (viaCf && IP_RE.test(cip)) Object.defineProperty(req, 'ip', { value: cip, configurable: true });
+  next();
+});
 // 🛠️ Maintenance (e.g. while the database moves): Render › Environment › MAINTENANCE_MODE = 1 → nothing is read or written.
 // The app shows "CamFeed is being improved" and tries again by itself; the website shows maintenance.html. Remove it (or 0) to open again.
 const MAINT_ON = () => String(process.env.MAINTENANCE_MODE || '') === '1';
@@ -140,7 +161,7 @@ ${image ? `<meta property="og:image" content="${pubEsc(image)}"><meta name="twit
     const notFound = () => page(404, 'CamFeed', 'ប្រកាសនេះមិនមាន ឬមិនមែនសាធារណៈ', `${base}/icons/icon-512.png`,
       `<div class="card cta"><h2>ប្រកាសនេះមិនមាន ឬជាឯកជន</h2><p>This post is not available or is private.</p><a class="b b1" href="/index.html">ចូលទៅ CamFeed</a></div>`, '<meta name="robots" content="noindex">');
     if (!Number.isInteger(id) || id < 1 || id > 2147483647) return notFound();
-    const sel = `SELECT p.id, p.content, p.media_type, p.media_url, p.privacy, p.created_at, p.shared_post_id, u.first_name, u.last_name, u.profile_pic, COALESCE(u.is_banned, FALSE) AS banned,
+    const sel = `SELECT p.id, p.content, p.media_type, p.media_url, p.thumb_url, p.privacy, p.created_at, p.shared_post_id, u.first_name, u.last_name, u.profile_pic, COALESCE(u.is_banned, FALSE) AS banned,
       (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id)::int AS likes, (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id)::int AS comments,
       (SELECT COUNT(*) FROM posts sp WHERE sp.shared_post_id = p.id)::int AS shares FROM posts p JOIN users u ON u.email = p.user_email WHERE p.id = $1`;
     let post = (await pool.query(sel, [id])).rows[0];
@@ -152,19 +173,22 @@ ${image ? `<meta property="og:image" content="${pubEsc(image)}"><meta name="twit
     }
     const name = (String(post.first_name || '') + ' ' + String(post.last_name || '')).trim() || 'CamFeed';
     const media = pubMedia(post), text = String(post.content || '').slice(0, 5000);
-    const ogImage = media.images[0] || `${base}/icons/icon-512.png`;
+    // 🖼️ the picture of the video itself (its cover / a frame) — before, a video post showed the CamFeed logo in Telegram / Messenger
+    const poster = media.video ? (security.safeUrl(post.thumb_url || '') || '') : '';
+    const ogImage = poster || media.images[0] || `${base}/icons/icon-512.png`;
     const title = pubCut(text, 70) ? pubCut(text, 70) + ' · ' + name : name + ' ក្នុង CamFeed';
     const desc = pubCut(text, 180) || (media.video ? 'មើលវីដេអូនេះនៅ CamFeed' : media.images.length ? 'មើលរូបភាពនេះនៅ CamFeed' : 'ចូលរួម CamFeed ដើម្បីមើល ចែករំលែក និងនិយាយជាមួយមិត្តភក្តិ');
     const url = `${base}/p/${id}`;
     const avatar = security.safeUrl(post.profile_pic || '');
     const meta = `<link rel="canonical" href="${pubEsc(url)}"><meta property="og:url" content="${pubEsc(url)}"><meta property="og:type" content="${media.video ? 'video.other' : 'article'}">` +
-      (media.video ? `<meta property="og:video" content="${pubEsc(media.video)}"><meta property="og:video:secure_url" content="${pubEsc(media.video)}"><meta property="og:video:type" content="video/mp4">` : '');
+      (media.video ? `<meta property="og:video" content="${pubEsc(media.video)}"><meta property="og:video:secure_url" content="${pubEsc(media.video)}"><meta property="og:video:type" content="video/mp4">` : '') +
+      (poster ? `<meta property="og:image:alt" content="${pubEsc(pubCut(text, 100) || name)}">` : '');
     const when = post.created_at ? new Date(post.created_at).toISOString().slice(0, 10) : '';
     const body = `<div class="card">
       ${shownBy ? `<div class="dt" style="padding:10px 14px 0">🔁 ចែករំលែកដោយ ${pubEsc(((shownBy.first_name || '') + ' ' + (shownBy.last_name || '')).trim())}</div>` : ''}
       <div class="hd">${avatar ? `<img class="av" src="${pubEsc(avatar)}" alt="">` : `<div class="av">${pubEsc(Array.from(name)[0] || 'C')}</div>`}<div><div class="nm notranslate" translate="no">${pubEsc(name)}</div><div class="dt">${pubEsc(when)} · 🌐 Public</div></div></div>
       ${text ? `<div class="tx notranslate" translate="no">${pubEsc(text)}</div>` : ''}
-      ${(media.video || media.images.length) ? `<div class="md">${media.video ? `<video src="${pubEsc(media.video)}" controls playsinline preload="metadata"></video>` : ''}${media.images.map((u) => `<img src="${pubEsc(u)}" alt="" loading="lazy">`).join('')}</div>` : ''}
+      ${(media.video || media.images.length) ? `<div class="md">${media.video ? `<video src="${pubEsc(media.video)}"${poster ? ` poster="${pubEsc(poster)}"` : ''} controls playsinline preload="metadata"></video>` : ''}${media.images.map((u) => `<img src="${pubEsc(u)}" alt="" loading="lazy">`).join('')}</div>` : ''}
       <div class="st"><span>👍 ${Number(post.likes) || 0}</span><span>💬 ${Number(post.comments) || 0}</span><span>↗️ ${Number(post.shares) || 0}</span></div></div>
     <div class="card cta"><h2>ចូលរួម CamFeed</h2><p>ចុះឈ្មោះ ឬចូល ដើម្បី Like, Comment, ចែករំលែក និងតាមដាន ${pubEsc(name)}។<br>Log in to like, comment and share.</p>
       <a class="b b1" href="/index.html?next=${pubEsc('/p/' + id)}">ចូល ឬចុះឈ្មោះ</a></div>
