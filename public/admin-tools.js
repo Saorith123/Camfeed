@@ -1186,8 +1186,18 @@
         d.shops.forEach(function (z) {
           var F = z.features || {};
           list.appendChild(el('div', { style: 'border-bottom:1px solid #eee;padding:9px 0;font-size:13.5px' }, [
-            el('div', { style: 'font-weight:800', text: (z.kind === 'general' ? '🛒 ' : '📱 ') + z.name + ' · 👤 ' + (z.owner || '—') }),
+            el('div', { style: 'font-weight:800', text: (z.status === 'pending' ? '⏳ ' : z.status === 'blocked' ? '⛔ ' : z.status === 'rejected' ? '✖ ' : '✅ ') + (z.kind === 'general' ? '🛒 ' : '📱 ') + z.name + ' · 👤 ' + (z.owner || '—') }),
+            z.status_note ? el('div', { style: 'font-size:12.5px;color:#9b1229', text: '📝 ' + z.status_note }) : null,
+            el('div', { class: 'at-row', style: 'gap:6px;margin:4px 0' }, (z.status === 'approved' ? [['blocked', AT('⛔ បិទ', '⛔ Close'), 'btn-sm btn-red']] : z.status === 'pending' ? [['approved', AT('✅ អនុម័ត', '✅ Approve'), 'btn-sm btn-green'], ['rejected', AT('✖ មិនអនុម័ត', '✖ Not approve'), 'btn-sm btn-gray']] : [['approved', AT('↩ បើកវិញ', '↩ Open again'), 'btn-sm btn-green']]).map(function (x) {
+              return el('button', { class: x[2], text: x[1], onclick: function () { var note = x[0] === 'approved' ? '' : prompt(AT('មូលហេតុ (ម្ចាស់ហាងនឹងឃើញ)៖', 'Reason (the owner will see it):'), ''); if (note === null) return;
+                adm('/api/admin/biz', { action: 'status', id: z.id, to: x[0], note: note }).then(function (r) { if (r.success) load(); else alert(r.error || 'Failed'); }); } });
+            })),
             el('div', { style: 'color:#65676b', text: z.goods + AT(' ទំនិញ · 👥 ', ' goods · 👥 ') + z.staff + ' · ' + [F.imei ? 'IMEI' : '', F.repair ? '🛠' : '', F.pawn ? '💸' : ''].filter(Boolean).join(' ') + ' · ' + AT('ចាប់ផ្ដើម ', 'since ') + fmt(z.created_at) + (z.plan_ends ? AT(' · គម្រោងដល់ ', ' · plan until ') + fmt(z.plan_ends) : '') + (z.last_at ? AT(' · ប្រើចុងក្រោយ ', ' · last used ') + ago(z.last_at) : '') }),
+            el('button', { class: 'btn-sm btn-gray', style: 'margin-top:4px;margin-right:6px', text: AT('🔁 ប្ដូរទៅ ', '🔁 Change to ') + (z.kind === 'general' ? AT('📱 ហាងទូរសព្ទ', '📱 Phone shop') : AT('🛒 ទំនិញទូទៅ', '🛒 General goods')), onclick: function () {
+              var to = z.kind === 'general' ? 'phone' : 'general';
+              if (!confirm(AT('ប្ដូរប្រភេទហាង «' + z.name + '»? ទិន្នន័យនៅដដែល ប៉ុន្តែមុខងារទូរសព្ទ (IMEI ជួសជុល បញ្ចាំ) នឹង', 'Change the kind of "' + z.name + '"? The data stays, but the phone parts (IMEI, repairs, pawn) will be ') + (to === 'general' ? AT('បិទ។', 'turned off.') : AT('បើក (លើកលែងបញ្ចាំ)។', 'turned on (except pawn).')))) return;
+              adm('/api/admin/biz', { action: 'kind', id: z.id, kind: to }).then(function (r) { if (r.success) load(); else alert(r.error || 'Failed'); });
+            } }),
             el('button', { class: 'btn-sm btn-gray', style: 'margin-top:4px', text: AT('🎁 ផ្ដល់ថ្ងៃ / បុគ្គលិក', '🎁 Give days / staff'), onclick: function () {
               var days = prompt(AT('ប្រើបានរហូតដល់ប៉ុន្មានថ្ងៃទៀត?', 'Usable for how many more days?'), '30'); if (days === null) return;
               var staff = prompt(AT('បុគ្គលិកបានប៉ុន្មាននាក់?', 'How many staff?'), '3'); if (staff === null) return;

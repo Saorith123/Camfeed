@@ -115,55 +115,47 @@
     var k = el.getAttribute('data-t');
     if (/L$/.test(k)) el.innerHTML = t[k]; else el.textContent = t[k];     // only our own fixed texts above
   });
-  // 🗂 my systems: what this person already has (the shop and its branches), at the top
+  // 🗂 my systems: what this person already has (shops and branches, shop management, the shops I help with).
+  // Drawn ONCE when both answers are in, and kept in this phone (the next visit shows it at once — the page does not jump).
   var km = lang !== 'en';
-  fetch('/api/shop/mine').then(function (r) { return r.json(); }).then(function (d) {
-    if (!d || !d.success) return;
-    var help = d.helping || [];
-    if (d.role === 'staff') d.shops = [];
-    if (!d.shops.length && !help.length) return bizMine();
-    var box = document.getElementById('mine'); box.className = 'mine';
+  var ST = { approved: km ? '✅ បើក' : '✅ Open', pending: km ? '⏳ កំពុងពិនិត្យ' : '⏳ Being checked', rejected: km ? '⚠️ ត្រូវកែ' : '⚠️ Needs a fix', blocked: km ? '⛔ បិទ' : '⛔ Closed' };
+  function drawMine(rows) {
+    var box = document.getElementById('mine'); box.textContent = '';
+    if (!rows || !rows.length) { box.className = ''; return; }
+    box.className = 'mine';
     var h = document.createElement('h2'); h.textContent = km ? '🗂 ប្រព័ន្ធគ្រប់គ្រងរបស់ខ្ញុំ' : '🗂 My management systems'; box.appendChild(h);
-    var sub = document.createElement('div'); sub.className = 'sub';
-    sub.textContent = (km ? '🛍 មីនុយ និងហាង · ' + d.shops.length + ' សាខា' : '🛍 Menu and shop · ' + d.shops.length + ' branch(es)') + (d.plan && d.plan.active ? (km ? ' · 💳 គម្រោង ' + d.plan.branches + ' សាខា' : ' · 💳 plan ' + d.plan.branches + ' branches') : '');
-    box.appendChild(sub);
-    var ST = { approved: km ? '✅ បើក' : '✅ Open', pending: km ? '⏳ កំពុងពិនិត្យ' : '⏳ Being checked', rejected: km ? '⚠️ ត្រូវកែ' : '⚠️ Needs a fix', blocked: km ? '⛔ បិទ' : '⛔ Closed' };
-    d.shops.forEach(function (x, i) {
-      var a = document.createElement('a'); a.href = 'shop.html?id=' + encodeURIComponent(x.id);
-      var lg = document.createElement('div'); lg.className = 'lg'; if (x.logo && /^https:\/\//.test(x.logo)) lg.style.backgroundImage = "url('" + String(x.logo).replace(/'/g, '%27') + "')"; else lg.textContent = '🛍';
-      var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = (i + 1) + '. ' + x.name;
-      var st = document.createElement('span'); st.className = 'st'; st.textContent = (ST[x.status] || '') + ' · ' + x.n_items + (km ? ' ផលិតផល · 👁 ' : ' products · 👁 ') + (x.views || 0); nm.appendChild(st);
+    rows.forEach(function (x) {
+      if (x.head) { var hh = document.createElement('div'); hh.className = 'sub'; hh.style.marginTop = '8px'; hh.textContent = x.head; box.appendChild(hh); return; }
+      var a = document.createElement('a'); a.href = x.href;
+      var lg = document.createElement('div'); lg.className = 'lg';
+      if (x.logo && /^https:\/\//.test(x.logo)) lg.style.backgroundImage = "url('" + String(x.logo).replace(/'/g, '%27') + "')"; else lg.textContent = x.icon;
+      var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = x.name;
+      var st = document.createElement('span'); st.className = 'st'; st.textContent = x.sub; nm.appendChild(st);
       var ar = document.createElement('div'); ar.textContent = '›'; ar.style.cssText = 'font-size:24px;color:#1877f2;font-weight:700';
       a.appendChild(lg); a.appendChild(nm); a.appendChild(ar); box.appendChild(a);
     });
-    if (!d.shops.length) sub.textContent = '';
-    if (help.length) {                                   // 👥 shops I help manage
-      var hh = document.createElement('div'); hh.className = 'sub'; hh.style.marginTop = '10px'; hh.textContent = km ? '👥 ហាងដែលខ្ញុំជួយគ្រប់គ្រង' : '👥 Shops I help manage'; box.appendChild(hh);
-      help.forEach(function (x) {
-        var a = document.createElement('a'); a.href = 'shop.html?id=' + encodeURIComponent(x.id);
-        var lg = document.createElement('div'); lg.className = 'lg'; lg.textContent = '👥';
-        var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = x.name;
-        var st = document.createElement('span'); st.className = 'st'; st.textContent = (x.owner ? (km ? 'ម្ចាស់៖ ' : 'Owner: ') + x.owner + ' · ' : '') + x.n_items + (km ? ' ផលិតផល' : ' products'); nm.appendChild(st);
-        var ar = document.createElement('div'); ar.textContent = '›'; ar.style.cssText = 'font-size:24px;color:#1877f2;font-weight:700';
-        a.appendChild(lg); a.appendChild(nm); a.appendChild(ar); box.appendChild(a);
-      });
-    }
-    bizMine();
-  }).catch(function () { bizMine(); });
-  function bizMine() {                                    // 📱 shop management I own or work in
-    fetch('/api/biz/me').then(function (r) { return r.json(); }).then(function (d) {
-      if (!d || !d.success || !d.biz) return;
-      var box = document.getElementById('mine');
-      if (!box.className) { box.className = 'mine'; var h = document.createElement('h2'); h.textContent = km ? '🗂 ប្រព័ន្ធគ្រប់គ្រងរបស់ខ្ញុំ' : '🗂 My management systems'; box.appendChild(h); }
-      var a = document.createElement('a'); a.href = 'biz.html';
-      var lg = document.createElement('div'); lg.className = 'lg'; lg.textContent = '📱';
-      var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = d.biz.name;
-      var st = document.createElement('span'); st.className = 'st'; st.textContent = (km ? 'គ្រប់គ្រងហាង · ' : 'Shop management · ') + (d.role === 'owner' ? (km ? 'ម្ចាស់' : 'Owner') : (km ? 'បុគ្គលិក' : 'Staff')) + ' · ' + (d.products || []).length + (km ? ' មុខទំនិញ' : ' goods');
-      nm.appendChild(st);
-      var ar = document.createElement('div'); ar.textContent = '›'; ar.style.cssText = 'font-size:24px;color:#1877f2;font-weight:700';
-      a.appendChild(lg); a.appendChild(nm); a.appendChild(ar); box.appendChild(a);
-    }).catch(function () {});
   }
+  var KEY = 'cf_my_systems', last = '';
+  try { var me = JSON.parse(localStorage.getItem('camfeed_user') || 'null'); KEY += '_' + String((me && (me.email || me.id)) || '').slice(0, 40); } catch (e) {}   // one list per account on this phone
+  try { last = localStorage.getItem(KEY) || ''; if (last) drawMine(JSON.parse(last)); } catch (e) {}
+  var get = function (u) { return fetch(u).then(function (r) { return r.json(); }).catch(function () { return null; }); };
+  Promise.all([get('/api/shop/mine'), get('/api/biz/me')]).then(function (res) {
+    var s = res[0], z = res[1];
+    if (!(s && s.success) && !(z && z.success)) return;                       // offline: keep what is shown
+    var rows = [], own = s && s.success && s.role !== 'staff' ? (s.shops || []) : [], help = s && s.success ? (s.helping || []) : [];
+    own.forEach(function (x, i) {
+      rows.push({ href: 'shop.html?id=' + encodeURIComponent(x.id), icon: '🛍', logo: x.logo, name: (own.length > 1 ? (i + 1) + '. ' : '') + x.name,
+        sub: (km ? '🛍 មីនុយ · ' : '🛍 Menu · ') + (ST[x.status] || '') + ' · ' + x.n_items + (km ? ' ផលិតផល · 👁 ' : ' products · 👁 ') + (x.views || 0) });
+    });
+    if (z && z.success && z.biz) rows.push({ href: 'biz.html', icon: '📱', name: z.biz.name,
+      sub: (km ? '📱 គ្រប់គ្រងហាង · ' : '📱 Shop management · ') + (z.biz.status && z.biz.status !== 'approved' ? (ST[z.biz.status] || '') : (z.role === 'owner' ? (km ? 'ម្ចាស់' : 'Owner') : (km ? 'បុគ្គលិក' : 'Staff')) + ' · ' + (z.products || []).length + (km ? ' មុខទំនិញ' : ' goods')) });
+    if (help.length) {
+      rows.push({ head: km ? '👥 ហាងដែលខ្ញុំជួយគ្រប់គ្រង' : '👥 Shops I help manage' });
+      help.forEach(function (x) { rows.push({ href: 'shop.html?id=' + encodeURIComponent(x.id), icon: '👥', name: x.name, sub: (x.owner ? (km ? 'ម្ចាស់៖ ' : 'Owner: ') + x.owner + ' · ' : '') + x.n_items + (km ? ' ផលិតផល' : ' products') }); });
+    }
+    var now = JSON.stringify(rows);
+    if (now !== last) { drawMine(rows); try { localStorage.setItem(KEY, now); } catch (e) {} }
+  });
 })();
 </script>
 </body>

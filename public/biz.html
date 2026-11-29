@@ -346,6 +346,7 @@ function draw() {
   var a = $('app'); a.textContent = '';
   $('tTitle').textContent = st.biz ? '📱 ' + st.biz.name : T('📱 គ្រប់គ្រងហាង', '📱 Shop management');
   if (!st.biz) { $('nav').style.display = 'none'; return setup(a); }
+  if (st.biz.status && st.biz.status !== 'approved') { $('nav').style.display = 'none'; return waiting(a); }
   drawNav();
   ({ home: home, stock: stock, hist: hist, rep: rep, set: settings, pawn: pawnPage, repair: repairPage })[st.tab](a);
 }
@@ -354,13 +355,21 @@ function drawNav() {
   [['home', '🏠', T('ទំព័រដើម', 'Home')], ['stock', '📦', T('ស្តុក', 'Stock')], ['hist', '🧾', T('ប្រវត្តិ', 'History')]].concat(can('money') ? [['rep', '📊', T('របាយការណ៍', 'Reports')]] : []).concat(st.role === 'owner' ? [['set', '⚙️', T('ការកំណត់', 'Settings')]] : [])
     .forEach(function (t) { var b = el('button', st.tab === t[0] ? 'on' : '', '<span>' + t[1] + '</span>' + esc(t[2])); b.onclick = function () { st.tab = t[0]; draw(); window.scrollTo({ top: 0 }); }; n.appendChild(b); });
 }
+// ⏳ every new shop is checked by CamFeed first
+function waiting(a) {
+  var b = st.biz, c = el('div', 'card');
+  if (b.status === 'pending') c.innerHTML = '<div class="h">⏳ ' + T('កំពុងពិនិត្យ', 'Being checked') + '</div><div class="banner w">' + T('CamFeed កំពុងពិនិត្យហាង «', 'CamFeed is checking the shop "') + esc(b.name) + T('»។ ជាធម្មតាក្នុង 1 ថ្ងៃ។ អ្នកនឹងទទួលបានការជូនដំណឹងពេលប្រើបាន។', '". Usually within 1 day. You will get a notification when it is ready.') + '</div>';
+  else if (b.status === 'rejected' && st.role === 'owner') { a.appendChild(el('div', 'banner e', '⚠️ ' + T('មិនទាន់អនុម័តទេ', 'Not approved yet') + (b.note ? ' — ' + esc(b.note) : '') + T('។ អ្នកអាចស្នើម្ដងទៀត។', '. You can ask again.'))); return setup(a); }
+  else c.innerHTML = '<div class="banner e">⛔ ' + T('ហាងនេះត្រូវបានបិទ', 'This shop is closed') + (b.note ? ' — ' + esc(b.note) : '') + T('។ សូមទាក់ទង CamFeed។', '. Please contact CamFeed.') + '</div>';
+  a.appendChild(c);
+}
 function setup(a) {
   var c = el('div', 'card');
   c.innerHTML = '<div class="h">' + T('📱 ចាប់ផ្ដើមប្រព័ន្ធគ្រប់គ្រងហាង', '📱 Start shop management') + '</div><div class="muted">' +
-    T('គ្រប់គ្រងស្តុក ការលក់ ការទិញចូល ចំណូល ចំណាយ និងលុយ (💵 លុយសុទ្ធ · 🏦 ធនាគារ · ៛ និង $) នៅកន្លែងតែមួយ។ បុគ្គលិកប្រើគណនីរបស់គេផ្ទាល់ ហើយធ្វើបានតែអ្វីដែលអ្នកអនុញ្ញាត។ រាល់សកម្មភាពត្រូវបានកត់ទុក។',
-      'Stock, sales, buying in, income, expenses and money (💵 cash · 🏦 bank · ៛ and $) in one place. Staff use their own account and can only do what you allow. Everything is recorded.') + '</div>' +
+    T('គ្រប់គ្រងស្តុក ការលក់ ការទិញចូល ចំណូល ចំណាយ និងលុយ (💵 លុយសុទ្ធ · 🏦 ធនាគារ · ៛ និង $) នៅកន្លែងតែមួយ។ បុគ្គលិកប្រើគណនីរបស់គេផ្ទាល់ ហើយធ្វើបានតែអ្វីដែលអ្នកអនុញ្ញាត។ រាល់សកម្មភាពត្រូវបានកត់ទុក។ CamFeed ពិនិត្យហាងថ្មីមុនប្រើ (ជាធម្មតាក្នុង 1 ថ្ងៃ)។',
+      'Stock, sales, buying in, income, expenses and money (💵 cash · 🏦 bank · ៛ and $) in one place. Staff use their own account and can only do what you allow. Everything is recorded. CamFeed checks a new shop before it is used (usually within 1 day).') + '</div>' +
     '<label>' + T('ឈ្មោះហាង', 'Shop name') + '</label><input type="text" id="sName" maxlength="80" placeholder="' + T('ឧ. ហាងទូរសព្ទ សុខា', 'e.g. Sokha Phone Shop') + '">' +
-    '<label>' + T('ប្រភេទហាង', 'Kind of shop') + '</label><div class="kinds" id="sKind"></div><div id="sOpts"></div><button class="btn" id="sGo">' + T('✅ ចាប់ផ្ដើម', '✅ Start') + '</button>';
+    '<label>' + T('ប្រភេទហាង', 'Kind of shop') + '</label><div class="kinds" id="sKind"></div><div class="muted" style="margin-top:6px">⚠️ ' + T('ប្រភេទហាងជ្រើសបានតែម្ដង។ បើចង់ប្ដូរក្រោយ ត្រូវទាក់ទង CamFeed។', 'The kind of shop is chosen once. To change it later, contact CamFeed.') + '</div><div id="sOpts"></div><button class="btn" id="sGo">' + T('📨 ស្នើសុំប្រើ', '📨 Ask to use it') + '</button>';
   a.appendChild(c);
   var kind = 'general', box = $('sKind');
   [['general', '🛒', T('ហាងលក់ទំនិញទូទៅ', 'General goods shop'), T('ចាប់ហួយ សម្លៀកបំពាក់ គ្រឿងសំណង់ ភេសជ្ជៈ…', 'Grocery, clothes, hardware, drinks…')], ['phone', '📱', T('ហាងទូរសព្ទ', 'Phone shop'), T('IMEI ជួសជុល បញ្ចាំ (ជ្រើសបាន)', 'IMEI, repairs, pawn (you choose)')]].forEach(function (k) {
@@ -376,8 +385,10 @@ function setup(a) {
       '<label class="ck"><input type="checkbox" id="oPawn"> ' + T('💸 ទទួលបញ្ចាំ', '💸 Pawn') + '</label><div class="muted">' + T('បើក ឬបិទបានគ្រប់ពេល នៅ ⚙️ ការកំណត់។', 'Turn on or off any time in ⚙️ Settings.') + '</div>';
   }
   $('sGo').onclick = async function () {
+    if (!$('sName').value.trim()) return toast(T('សូមដាក់ឈ្មោះហាង', 'Please add the shop name'), false);
+    if (!confirm((kind === 'general' ? T('🛒 ហាងលក់ទំនិញទូទៅ', '🛒 General goods shop') : T('📱 ហាងទូរសព្ទ', '📱 Phone shop')) + T(' — ប្ដូរក្រោយបានតែតាមរយៈ CamFeed ប៉ុណ្ណោះ។ បន្ត?', ' — only CamFeed can change this later. Go on?'))) return;
     var r = await api('/api/biz/setup', { name: $('sName').value, kind: kind, imei: $('oImei') ? $('oImei').checked : false, repair: $('oRep') ? $('oRep').checked : false, pawn: $('oPawn') ? $('oPawn').checked : false });
-    if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); load();
+    if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); toast(T('✅ បានផ្ញើ! CamFeed នឹងពិនិត្យ ហើយជូនដំណឹងអ្នក។', '✅ Sent! CamFeed will check it and let you know.'), true); load();
   };
 }
 function balCard() {
@@ -453,7 +464,7 @@ function productMenu(p) {
 var KIND = { sale: ['🛒', T('លក់', 'Sale')], buy: ['📥', T('ទិញចូល', 'Bought in')], income: ['➕', T('ចំណូល', 'Income')], expense: ['➖', T('ចំណាយ', 'Expense')], transfer: ['🔁', T('ផ្ទេរ', 'Move')], adjust: ['✏️', T('កែលុយ', 'Money set')],
   pawn_out: ['💸', T('ទទួលបញ្ចាំ', 'Pawn taken')], pawn_back: ['🔓', T('លស់ (ប្រាក់ដើម)', 'Redeemed (principal)')], pawn_int: ['💵', T('ការប្រាក់បញ្ចាំ', 'Pawn interest')], repair: ['🛠', T('ជួសជុល', 'Repair')] };
 var LOGK = { setup: T('ចាប់ផ្ដើម', 'Started'), settings: T('កែការកំណត់', 'Changed settings'), rate: T('ប្ដូរអត្រាប្ដូរប្រាក់', 'Changed the rate'), product_new: T('ទំនិញថ្មី', 'New goods'), product_edit: T('កែទំនិញ', 'Changed goods'),
-  product_hide: T('លុបទំនិញ', 'Deleted goods'), member_add: T('បន្ថែមបុគ្គលិក', 'Added staff'), member_perms: T('ប្ដូរសិទ្ធិបុគ្គលិក', 'Changed staff rights'), member_remove: T('ដកបុគ្គលិក', 'Removed staff'),
+  product_hide: T('លុបទំនិញ', 'Deleted goods'), member_add: T('បន្ថែមបុគ្គលិក', 'Added staff'), member_perms: T('ប្ដូរសិទ្ធិបុគ្គលិក', 'Changed staff rights'), member_remove: T('ដកបុគ្គលិក', 'Removed staff'), kind: T('CamFeed ប្ដូរប្រភេទហាង', 'CamFeed changed the kind of shop'), features: T('បើក/បិទមុខងារ', 'Turned parts on / off'),
   pawn_settings: T('ការកំណត់បញ្ចាំ', 'Pawn settings'), pawn_forfeit: T('បញ្ចាំផុតកំណត់ → ហាង', 'Pawn not redeemed → shop'), repair_stock: T('ជួសជុលរួច → ស្តុក', 'Repaired → stock') };
 function hist(a) {
   var c = el('div', 'card'); a.appendChild(c);
@@ -539,14 +550,17 @@ function pickPic(done) {
 }
 function featuresCard(a) {
   var b = st.biz, F = Object.assign({}, b.features || {}), kind = b.kind || 'phone', c = el('div', 'card'); a.appendChild(c);
-  c.innerHTML = '<div class="h">🧩 ' + T('ប្រភេទហាង និងមុខងារ', 'Kind of shop and parts') + '</div>';
-  var kb = el('div'); c.appendChild(kb); chooser(kb, [['general', '🛒 ' + T('ទំនិញទូទៅ', 'General goods')], ['phone', '📱 ' + T('ហាងទូរសព្ទ', 'Phone shop')]], kind, function (v) { kind = v; });
+  c.innerHTML = '<div class="h">🧩 ' + T('ប្រភេទហាង', 'Kind of shop') + '</div><div class="kind on" style="cursor:default;display:flex;align-items:center;gap:10px;text-align:left"><span style="font-size:26px">' + (kind === 'general' ? '🛒' : '📱') + '</span><b>' +
+    (kind === 'general' ? T('ហាងលក់ទំនិញទូទៅ', 'General goods shop') : T('ហាងទូរសព្ទ', 'Phone shop')) + '</b></div>';
+  c.appendChild(el('div', 'muted', T('ចង់ប្ដូរប្រភេទហាង? សូមទាក់ទង CamFeed។', 'Want another kind of shop? Please contact CamFeed.')));
+  if (kind !== 'phone') return;                                    // the kind is chosen once; only a phone shop has parts to turn on / off
+  c.appendChild(el('label', '', T('មុខងារ', 'Parts')));
   [['imei', T('📱 កត់ IMEI ម្ដងមួយគ្រឿង', '📱 IMEI for each phone')], ['repair', T('🛠 សេវាជួសជុល', '🛠 Repairs')], ['pawn', T('💸 ទទួលបញ្ចាំ', '💸 Pawn')]].forEach(function (k) {
     var l = el('label', 'ck', '<input type="checkbox"' + (F[k[0]] ? ' checked' : '') + '> ' + esc(k[1])); l.querySelector('input').onchange = function () { F[k[0]] = this.checked; }; c.appendChild(l);
   });
   c.appendChild(el('div', 'muted', T('បិទមុខងារ មិនលុបទិន្នន័យទេ។ បើកវិញ ឃើញដដែល។', 'Turning a part off deletes nothing. Turn it on again and it is all there.')));
   var sb = el('button', 'btn', T('💾 រក្សាទុក', '💾 Save')); c.appendChild(sb);
-  sb.onclick = async function () { var r = await api('/api/biz/features', { kind: kind, imei: !!F.imei, repair: !!F.repair, pawn: !!F.pawn }); if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); toast(T('✅ បានរក្សាទុក', '✅ Saved'), true); load(); };
+  sb.onclick = async function () { var r = await api('/api/biz/features', { imei: !!F.imei, repair: !!F.repair, pawn: !!F.pawn }); if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); toast(T('✅ បានរក្សាទុក', '✅ Saved'), true); load(); };
 }
 async function planCard(a) {
   var c = el('div', 'card'); a.appendChild(c); c.innerHTML = '<div class="h">💳 ' + T('គម្រោង', 'Plan') + '</div><div class="empty">…</div>';
