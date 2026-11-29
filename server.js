@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 292;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 293;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
 // Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
@@ -3547,10 +3547,14 @@ app.get('/api/people-suggestions', async (req, res) => {
       UNION
       SELECT f.follower_email, f.following_email FROM follows f WHERE f.following_email IN (SELECT e FROM mine)
     ),
-    m AS (SELECT cand_email, COUNT(DISTINCT via) AS mutual FROM cand WHERE cand_email <> $1 GROUP BY cand_email)
+    -- 👥 a "mutual friend" is a REAL friend of both (they follow each other with me AND with the other person), never a one-way follow
+    fr AS (SELECT a.following_email AS e FROM follows a JOIN follows b ON b.follower_email = a.following_email AND b.following_email = a.follower_email WHERE a.follower_email = $1),
+    mf AS (SELECT a.following_email AS cand_email, a.follower_email AS via FROM follows a JOIN follows b ON b.follower_email = a.following_email AND b.following_email = a.follower_email WHERE a.follower_email IN (SELECT e FROM fr) AND a.following_email <> $1),
+    m0 AS (SELECT DISTINCT cand_email FROM cand WHERE cand_email <> $1),
+    m AS (SELECT m0.cand_email, (SELECT COUNT(DISTINCT via) FROM mf WHERE mf.cand_email = m0.cand_email) AS mutual FROM m0)
     SELECT u.email, u.first_name, u.last_name, u.profile_pic, COALESCE(m.mutual, 0)::int AS mutual,
            EXISTS (SELECT 1 FROM follows fm WHERE fm.follower_email = u.email AND fm.following_email = $1) AS follows_me,
-           (SELECT COALESCE(json_agg(json_build_object('pic', x.profile_pic, 'name', x.first_name)), '[]'::json) FROM (SELECT DISTINCT mu.email, mu.profile_pic, mu.first_name FROM cand c2 JOIN users mu ON mu.email = c2.via WHERE c2.cand_email = u.email LIMIT 3) x) AS mutual_people
+           (SELECT COALESCE(json_agg(json_build_object('pic', x.profile_pic, 'name', x.first_name)), '[]'::json) FROM (SELECT DISTINCT mu.email, mu.profile_pic, mu.first_name FROM mf c2 JOIN users mu ON mu.email = c2.via WHERE c2.cand_email = u.email LIMIT 3) x) AS mutual_people
     FROM users u LEFT JOIN m ON m.cand_email = u.email
     WHERE ${notMine(withDismissed)}
       AND (m.mutual IS NOT NULL OR EXISTS (SELECT 1 FROM follows fm3 WHERE fm3.follower_email = u.email AND fm3.following_email = $1))
