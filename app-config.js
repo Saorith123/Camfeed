@@ -37,6 +37,10 @@ const DEFAULTS = {
   chatTtlHours: [0, 24, 168, 720, 4380, 8760],
   giftCounts: [1, 10],
   storySoundSeconds: 15,
+  // ⭐ the camera's ready-made styles (null = the ones inside the app). Changed HERE (a DEPLOY), no new app needed:
+  //    { women: [{ e: '🌸', n: 'ផ្អែម', look: 2, k: 0.6, lips: 0.45, color: 0, blush: 0.45, slim: 0.25, eyes: 0.2 }, …], men: [ … ] }
+  //    look: 0 none · 1 natural · 2 sweet · 3 fresh · 4 fair · 5 old film · lips colour: 0 rose · 1 red · 2 coral · 3 berry
+  camStyles: null,
   camRotFix: 0,       // 🎥 CamFeed's own camera: extra turn (0 / 90 / 180 / 270) if a phone shows the picture sideways
   party: { metMinutes: 10, metDays: 30, followNotifyMinutes: 60, challengeMinOthers: 1, ownerAwayHours: 6 },
   watchHistoryDays: 90,
