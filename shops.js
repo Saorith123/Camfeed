@@ -54,6 +54,15 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
           usd NUMERIC(10,2) NOT NULL, ref VARCHAR(80) DEFAULT '', receipt TEXT, status VARCHAR(10) NOT NULL DEFAULT 'pending', note TEXT DEFAULT '',
           decided_by VARCHAR(255), decided_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
         await pool.query(`CREATE TABLE IF NOT EXISTS shop_settings (k VARCHAR(40) PRIMARY KEY, v JSONB NOT NULL)`);
+        // 👥 helpers: people the owner lets manage products (1 free, more with a plan); 🧾 history: who changed what
+        await pool.query(`CREATE TABLE IF NOT EXISTS shop_staff (id SERIAL PRIMARY KEY, owner_email VARCHAR(255) NOT NULL, staff_email VARCHAR(255) NOT NULL,
+          shop_ids JSONB NOT NULL DEFAULT '[]', added_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), UNIQUE (owner_email, staff_email))`);
+        await pool.query('CREATE INDEX IF NOT EXISTS shop_staff_who_idx ON shop_staff (staff_email)');
+        await pool.query(`CREATE TABLE IF NOT EXISTS shop_logs (id BIGSERIAL PRIMARY KEY, shop_id INTEGER NOT NULL, actor_email VARCHAR(255) NOT NULL, action VARCHAR(30) NOT NULL,
+          detail TEXT DEFAULT '', at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+        await pool.query('CREATE INDEX IF NOT EXISTS shop_logs_shop_idx ON shop_logs (shop_id, id DESC)');
+        await pool.query('ALTER TABLE shop_plans ADD COLUMN IF NOT EXISTS staff INTEGER NOT NULL DEFAULT 1');
+        await pool.query('ALTER TABLE shop_plan_requests ADD COLUMN IF NOT EXISTS staff INTEGER NOT NULL DEFAULT 1');
       })().catch((e) => { ready = null; throw e; });
     }
     return ready;
@@ -69,17 +78,38 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
   const myShops = async (me) => (await pool.query(`SELECT s.id, s.name, s.slug, s.status, s.views, s.logo, (SELECT COUNT(*) FROM shop_items i WHERE i.shop_id = s.id)::int AS n_items
     FROM shops s WHERE LOWER(s.owner_email) = $1 ORDER BY s.id`, [norm(me)])).rows;
   // 💳 plans
-  const DEF_TIERS = [{ from: 2, to: 5, month: 0, year: 0 }, { from: 6, to: 10, month: 0, year: 0 }, { from: 11, to: 50, month: 0, year: 0 }];
+  const DEF_TIERS = [{ from: 2, to: 5, staff: 3, month: 0, year: 0 }, { from: 6, to: 10, staff: 5, month: 0, year: 0 }, { from: 11, to: 50, staff: 10, month: 0, year: 0 }];
+  const tierClean = (x) => ({ from: Math.max(2, parseInt(x.from, 10) || 2), to: Math.min(500, parseInt(x.to, 10) || 2), staff: Math.min(200, Math.max(1, parseInt(x.staff, 10) || 1)),
+    month: Math.round(Math.max(0, Number(x.month) || 0) * 100) / 100, year: Math.round(Math.max(0, Number(x.year) || 0) * 100) / 100 });
   async function tiers() {
     const r = (await pool.query("SELECT v FROM shop_settings WHERE k = 'tiers'")).rows[0];
     const t = r && Array.isArray(r.v) ? r.v : DEF_TIERS;
-    return t.map((x) => ({ from: Math.max(2, parseInt(x.from, 10) || 2), to: Math.min(500, parseInt(x.to, 10) || 2), month: Math.max(0, Number(x.month) || 0), year: Math.max(0, Number(x.year) || 0) })).filter((x) => x.to >= x.from);
+    return t.map(tierClean).filter((x) => x.to >= x.from);
   }
   async function planOf(me) {
     const p = (await pool.query('SELECT * FROM shop_plans WHERE owner_email = $1', [norm(me)])).rows[0];
     const active = !!(p && p.ends_at && new Date(p.ends_at) > new Date());
-    return { branches: active ? Math.max(1, p.branches) : 1, ends_at: p ? p.ends_at : null, active, had: p ? p.branches : 1 };
+    return { branches: active ? Math.max(1, p.branches) : 1, staff: active ? Math.max(1, p.staff || 1) : 1, ends_at: p ? p.ends_at : null, active, had: p ? p.branches : 1 };
   }
+  // 👥 the shops a helper may manage (all the owner's shops, or the ones chosen)
+  async function helpShops(me) {
+    const r = (await pool.query(`SELECT s.id, s.name, s.slug, s.status, s.views, s.logo, s.owner_email, (SELECT COUNT(*) FROM shop_items i WHERE i.shop_id = s.id)::int AS n_items,
+        u.first_name, u.last_name
+      FROM shop_staff f JOIN shops s ON LOWER(s.owner_email) = f.owner_email LEFT JOIN users u ON LOWER(u.email) = f.owner_email
+      WHERE f.staff_email = $1 AND (jsonb_array_length(f.shop_ids) = 0 OR f.shop_ids @> to_jsonb(s.id)) AND s.status <> 'blocked' ORDER BY s.owner_email, s.id`, [norm(me)])).rows;
+    return r.map((x) => ({ id: x.id, name: x.name, slug: x.slug, status: x.status, views: x.views, logo: x.logo, n_items: x.n_items, owner: ((x.first_name || '') + ' ' + (x.last_name || '')).trim() }));
+  }
+  // the shop I may work on: mine (owner) or one I help with (staff: products and groups only)
+  async function access(me, id) {
+    const own = await mine(me, id);
+    if (own) return { shop: own, role: 'owner' };
+    const n = parseInt(id, 10), list = await helpShops(me);
+    const h = n > 0 ? list.find((x) => x.id === n) : list[0];
+    if (!h) return { shop: null, role: '' };
+    return { shop: (await pool.query('SELECT * FROM shops WHERE id = $1', [h.id])).rows[0] || null, role: 'staff' };
+  }
+  const log = (shopId, who, action, detail) => pool.query('INSERT INTO shop_logs (shop_id, actor_email, action, detail) VALUES ($1, $2, $3, $4)', [shopId, norm(who), action, clip(detail, 300)]).catch(() => {});
+  const priceTxt = (it) => [it.price_usd != null ? '$' + Number(it.price_usd) : '', it.price_khr != null ? Number(it.price_khr) + '៛' : ''].filter(Boolean).join(' / ');
   const items = async (shopId) => (await pool.query('SELECT * FROM shop_items WHERE shop_id = $1 ORDER BY pos, id', [shopId])).rows;
   const usd = (v) => { if (v === '' || v == null) return null; const n = Number(String(v).replace(/[,\s$]/g, '')); return Number.isFinite(n) && n >= 0 && n < 1e9 ? Math.round(n * 100) / 100 : undefined; };
   const khr = (v) => { if (v === '' || v == null) return null; const n = Number(String(v).replace(/[,\s៛]/g, '')); return Number.isFinite(n) && n >= 0 && n < 1e12 ? Math.round(n) : undefined; };
@@ -92,8 +122,12 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
     const me = req.authEmail; if (!me) return res.status(401).json({ success: false });
     try {
       await ensure();
-      const s = await mine(me, req.query.shopId), list = await myShops(me), plan = await planOf(me);
-      res.json({ success: true, shop: s, items: s ? await items(s.id) : [], shops: list, plan, first: list[0] ? list[0].id : null });
+      const list = await myShops(me), helping = await helpShops(me);
+      const a = list.length || !helping.length ? { shop: await mine(me, req.query.shopId), role: 'owner' } : await access(me, req.query.shopId);
+      if (!a.shop && req.query.shopId) { const h = await access(me, req.query.shopId); if (h.shop) Object.assign(a, h); }
+      const owner = a.role === 'staff' ? a.shop.owner_email : me;
+      const plan = await planOf(owner);
+      res.json({ success: true, shop: a.shop, role: a.shop ? a.role : '', items: a.shop ? await items(a.shop.id) : [], shops: a.role === 'staff' ? helping : list, helping, plan, first: list[0] ? list[0].id : null });
     }
     catch (e) { console.error('[shops] mine:', e.message); res.status(500).json({ success: false, error: 'Could not load.' }); }
   });
@@ -137,6 +171,7 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
         s = (await pool.query(`UPDATE shops SET name = $1, slug = $2, about = $3, logo = $4, cover = $5, phone = $6, tg = $7, address = $8, map_url = $9, hours = $10, currency = $11,
           status = CASE WHEN status = 'rejected' THEN 'pending' ELSE status END, updated_at = NOW() WHERE id = $12 RETURNING *`, [...vals, old.id])).rows[0];
       }
+      log(s.id, me, old ? 'shop_edit' : 'shop_new', s.name);
       res.json({ success: true, shop: s });
     } catch (e) { console.error('[shops] save:', e.message); res.status(500).json({ success: false, error: 'Could not save.' }); }
   });
@@ -150,7 +185,7 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
     if (pu === undefined || pk === undefined) return res.status(400).json({ success: false, error: 'price', msg: 'តម្លៃមិនត្រឹមត្រូវ' });
     try {
       await ensure();
-      const s = await mine(me, b.shopId); if (!s) return res.status(400).json({ success: false, error: 'no_shop' });
+      const s = (await access(me, b.shopId)).shop; if (!s) return res.status(400).json({ success: false, error: 'no_shop' });
       if (s.status === 'blocked') return res.status(403).json({ success: false, error: 'blocked' });
       const pics = picList(b.pics, Array.isArray(b.pics) ? null : b.pic);
       let cat = line(b.cat, 40);
@@ -163,12 +198,24 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
       const id = parseInt(b.itemId, 10);
       let it;
       if (Number.isInteger(id) && id > 0) {
+        const before = (await pool.query('SELECT * FROM shop_items WHERE id = $1 AND shop_id = $2', [id, s.id])).rows[0];
         it = (await pool.query('UPDATE shop_items SET cat = $1, name = $2, about = $3, price_usd = $4, price_khr = $5, pic = $6, available = $7, pics = $8::jsonb, updated_at = NOW() WHERE id = $9 AND shop_id = $10 RETURNING *', [...vals, id, s.id])).rows[0];
         if (!it) return res.status(404).json({ success: false });
+        if (before) {                                                   // 🧾 only what really changed
+          const ch = [];
+          if (before.name !== it.name) ch.push('ឈ្មោះ: ' + before.name + ' → ' + it.name);
+          if (priceTxt(before) !== priceTxt(it)) ch.push('តម្លៃ: ' + (priceTxt(before) || '—') + ' → ' + (priceTxt(it) || '—'));
+          if ((before.cat || '') !== (it.cat || '')) ch.push('ប្រភេទ: ' + (before.cat || '—') + ' → ' + (it.cat || '—'));
+          if (before.available !== it.available) ch.push(it.available ? 'មានលក់វិញ' : 'អស់ហើយ');
+          if ((before.about || '') !== (it.about || '')) ch.push('ពណ៌នា');
+          if (JSON.stringify(before.pics || []) !== JSON.stringify(it.pics || [])) ch.push('រូបភាព');
+          if (ch.length) log(s.id, me, 'item_edit', it.name + ' — ' + ch.join(' · '));
+        }
       } else {
         const n = (await pool.query('SELECT COUNT(*)::int AS n, COALESCE(MAX(pos), 0)::int AS p FROM shop_items WHERE shop_id = $1', [s.id])).rows[0];
         if (n.n >= MAX_ITEMS) return res.status(400).json({ success: false, error: 'too_many', msg: 'ហាងមួយដាក់ផលិតផលបានច្រើនបំផុត ' + MAX_ITEMS });
         it = (await pool.query('INSERT INTO shop_items (cat, name, about, price_usd, price_khr, pic, available, pics, shop_id, pos) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10) RETURNING *', [...vals, s.id, n.p + 1])).rows[0];
+        log(s.id, me, 'item_new', it.name + (priceTxt(it) ? ' · ' + priceTxt(it) : ''));
       }
       await pool.query('UPDATE shops SET updated_at = NOW() WHERE id = $1', [s.id]);
       res.json({ success: true, item: it, cats: have });
@@ -179,8 +226,9 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
     const me = req.authEmail; if (!me) return res.status(401).json({ success: false });
     const id = parseInt((req.body || {}).itemId, 10);
     try {
-      await ensure(); const s = await mine(me, (req.body || {}).shopId); if (!s || !(id > 0)) return res.status(400).json({ success: false });
-      await pool.query('DELETE FROM shop_items WHERE id = $1 AND shop_id = $2', [id, s.id]);
+      await ensure(); const s = (await access(me, (req.body || {}).shopId)).shop; if (!s || !(id > 0)) return res.status(400).json({ success: false });
+      const gone = (await pool.query('DELETE FROM shop_items WHERE id = $1 AND shop_id = $2 RETURNING name, price_usd, price_khr', [id, s.id])).rows[0];
+      if (gone) log(s.id, me, 'item_delete', gone.name + (priceTxt(gone) ? ' · ' + priceTxt(gone) : ''));
       res.json({ success: true });
     } catch (e) { res.status(500).json({ success: false }); }
   });
@@ -189,7 +237,7 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
     const me = req.authEmail; if (!me) return res.status(401).json({ success: false });
     const ids = Array.isArray((req.body || {}).ids) ? req.body.ids.slice(0, MAX_ITEMS).map((x) => parseInt(x, 10)).filter((x) => x > 0) : [];
     try {
-      await ensure(); const s = await mine(me, (req.body || {}).shopId); if (!s) return res.status(400).json({ success: false });
+      await ensure(); const s = (await access(me, (req.body || {}).shopId)).shop; if (!s) return res.status(400).json({ success: false });
       await pool.query('UPDATE shop_items i SET pos = o.n FROM UNNEST($1::int[]) WITH ORDINALITY AS o(id, n) WHERE i.id = o.id AND i.shop_id = $2', [ids, s.id]);
       res.json({ success: true });
     } catch (e) { res.status(500).json({ success: false }); }
@@ -200,7 +248,7 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
     const me = req.authEmail; if (!me) return res.status(401).json({ success: false });
     const b = req.body || {}, cats = catList(b.cats);
     try {
-      await ensure(); const s = await mine(me, b.shopId); if (!s) return res.status(400).json({ success: false, error: 'no_shop' });
+      await ensure(); const s = (await access(me, b.shopId)).shop; if (!s) return res.status(400).json({ success: false, error: 'no_shop' });
       const ren = b.renames && typeof b.renames === 'object' ? b.renames : {};
       for (const [from, to] of Object.entries(ren).slice(0, MAX_CATS)) {
         const f = line(from, 60), t = line(to, 40);
@@ -208,6 +256,13 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
       }
       await pool.query("UPDATE shop_items SET cat = '' WHERE shop_id = $1 AND cat <> '' AND NOT (cat = ANY($2::text[]))", [s.id, cats]);
       const r = (await pool.query('UPDATE shops SET cats = $1::jsonb, updated_at = NOW() WHERE id = $2 RETURNING *', [JSON.stringify(cats), s.id])).rows[0];
+      {
+        const old = catList(s.cats), ch = [];
+        Object.entries(ren).forEach(([f, t]) => { if (f !== t) ch.push(f + ' → ' + t); });
+        cats.filter((c) => !old.includes(c) && !Object.values(ren).includes(c)).forEach((c) => ch.push('+ ' + c));
+        old.filter((c) => !cats.includes(c) && !ren[c]).forEach((c) => ch.push('− ' + c));
+        log(s.id, me, 'cats', ch.length ? ch.join(' · ') : 'រៀបលំដាប់');
+      }
       res.json({ success: true, shop: r, items: await items(s.id) });
     } catch (e) { console.error('[shops] cats:', e.message); res.status(500).json({ success: false, error: 'Could not save.' }); }
   });
@@ -231,6 +286,7 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
       }
       const cats = catList([].concat(Array.isArray(to.cats) ? to.cats : [], (Array.isArray(from.cats) ? from.cats : []).filter((c) => src.some((it) => it.cat === c))));
       await pool.query('UPDATE shops SET cats = $1::jsonb, updated_at = NOW() WHERE id = $2', [JSON.stringify(cats), to.id]);
+      log(to.id, me, 'copy', src.length + ' ពី «' + from.name + '»');
       res.json({ success: true, copied: src.length });
     } catch (e) { console.error('[shops] copy:', e.message); res.status(500).json({ success: false, error: 'Could not copy.' }); }
   });
@@ -246,6 +302,64 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
       await pool.query('DELETE FROM shop_items WHERE shop_id = $1', [s.id]);
       await pool.query('DELETE FROM shops WHERE id = $1', [s.id]);
       res.json({ success: true });
+    } catch (e) { res.status(500).json({ success: false }); }
+  });
+
+  // 👥 helpers (owner only): list, add by CamFeed ID (15 digits) or e-mail, remove. 1 is free; more need a plan
+  app.get('/api/shop/staff', async (req, res) => {
+    const me = req.authEmail; if (!me) return res.status(401).json({ success: false });
+    try {
+      await ensure();
+      const r = (await pool.query(`SELECT f.id, f.shop_ids, f.added_at, u.first_name, u.last_name, u.public_id, u.profile_pic FROM shop_staff f
+        LEFT JOIN users u ON LOWER(u.email) = f.staff_email WHERE f.owner_email = $1 ORDER BY f.id`, [norm(me)])).rows;
+      res.json({ success: true, staff: r, limit: (await planOf(me)).staff });
+    } catch (e) { res.status(500).json({ success: false }); }
+  });
+  app.post('/api/shop/staff-add', async (req, res) => {
+    const me = req.authEmail; if (!me) return res.status(401).json({ success: false });
+    const b = req.body || {}, who = String(b.who || '').trim();
+    try {
+      await ensure();
+      const list = await myShops(me); if (!list.length) return res.status(400).json({ success: false });
+      const u = /^\d{15}$/.test(who) ? (await pool.query('SELECT email, first_name, last_name FROM users WHERE public_id = $1', [who])).rows[0]
+        : /@/.test(who) ? (await pool.query('SELECT email, first_name, last_name FROM users WHERE LOWER(email) = LOWER($1)', [who])).rows[0] : null;
+      if (!u) return res.status(404).json({ success: false, msg: 'រកគណនីនេះមិនឃើញ។ សូមដាក់លេខ ID CamFeed 15 ខ្ទង់ (មើលនៅប្រវត្តិរូប ឬ QR របស់គាត់)។' });
+      if (norm(u.email) === norm(me)) return res.status(400).json({ success: false, msg: 'នេះជាគណនីរបស់អ្នកផ្ទាល់' });
+      const have = (await pool.query('SELECT COUNT(*)::int AS n FROM shop_staff WHERE owner_email = $1', [norm(me)])).rows[0].n;
+      const lim = (await planOf(me)).staff;
+      if (have >= lim) return res.status(402).json({ success: false, error: 'plan', msg: 'គម្រោងបច្ចុប្បន្នបន្ថែមអ្នកជួយគ្រប់គ្រងបាន ' + lim + ' នាក់។ សូមជ្រើសគម្រោង ដើម្បីបន្ថែមទៀត។' });
+      const ids = (Array.isArray(b.shopIds) ? b.shopIds : []).map((x) => parseInt(x, 10)).filter((x) => list.some((s) => s.id === x));
+      const r = await pool.query(`INSERT INTO shop_staff (owner_email, staff_email, shop_ids) VALUES ($1, $2, $3::jsonb) ON CONFLICT (owner_email, staff_email) DO UPDATE SET shop_ids = EXCLUDED.shop_ids RETURNING id`,
+        [norm(me), norm(u.email), JSON.stringify(ids.length === list.length ? [] : ids)]);
+      const nm = ((u.first_name || '') + ' ' + (u.last_name || '')).trim();
+      (ids.length ? ids : list.map((s) => s.id)).forEach((sid) => log(sid, me, 'staff_add', nm));
+      sendNotice(me, u.email, '🛍 អ្នកត្រូវបានបន្ថែមជាអ្នកជួយគ្រប់គ្រងហាង «' + list[0].name + '»។ បើកនៅ Menu › ប្រព័ន្ធគ្រប់គ្រង។').catch(() => {});
+      res.json({ success: true, id: r.rows[0].id });
+    } catch (e) { console.error('[shops] staff add:', e.message); res.status(500).json({ success: false, msg: 'បន្ថែមមិនបាន' }); }
+  });
+  app.post('/api/shop/staff-remove', async (req, res) => {
+    const me = req.authEmail; if (!me) return res.status(401).json({ success: false });
+    const id = parseInt((req.body || {}).staffId, 10);
+    try {
+      await ensure();
+      const r = (await pool.query('DELETE FROM shop_staff WHERE id = $1 AND owner_email = $2 RETURNING staff_email', [id, norm(me)])).rows[0];
+      if (r) {
+        const u = (await pool.query('SELECT first_name, last_name FROM users WHERE LOWER(email) = $1', [r.staff_email])).rows[0] || {};
+        (await myShops(me)).forEach((s) => log(s.id, me, 'staff_remove', ((u.first_name || '') + ' ' + (u.last_name || '')).trim()));
+      }
+      res.json({ success: true });
+    } catch (e) { res.status(500).json({ success: false }); }
+  });
+  // 🧾 history of one shop (owner only): who added / changed / deleted what, newest first
+  app.get('/api/shop/logs', async (req, res) => {
+    const me = req.authEmail; if (!me) return res.status(401).json({ success: false });
+    try {
+      await ensure();
+      const s = await mine(me, req.query.shopId); if (!s) return res.status(403).json({ success: false });
+      const before = parseInt(req.query.before, 10);
+      const r = (await pool.query(`SELECT l.id, l.action, l.detail, l.at, (LOWER(l.actor_email) = LOWER($2)) AS me, u.first_name, u.last_name FROM shop_logs l
+        LEFT JOIN users u ON LOWER(u.email) = l.actor_email WHERE l.shop_id = $1 ${before > 0 ? 'AND l.id < ' + before : ''} ORDER BY l.id DESC LIMIT 60`, [s.id, me])).rows;
+      res.json({ success: true, logs: r });
     } catch (e) { res.status(500).json({ success: false }); }
   });
 
@@ -271,8 +385,8 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
       if (!receipt && !ref) return res.status(400).json({ success: false, msg: 'សូមដាក់រូបវិក្កយបត្រ ឬលេខប្រតិបត្តិការ' });
       const open = (await pool.query("SELECT COUNT(*)::int AS n FROM shop_plan_requests WHERE owner_email = $1 AND status = 'pending'", [norm(me)])).rows[0].n;
       if (open >= 3) return res.status(400).json({ success: false, msg: 'អ្នកមានសំណើកំពុងរង់ចាំហើយ សូមរង់ចាំ CamFeed ពិនិត្យ' });
-      const r = (await pool.query('INSERT INTO shop_plan_requests (owner_email, branches, period, usd, ref, receipt) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
-        [norm(me), t.to, period, usd, ref, receipt])).rows[0];
+      const r = (await pool.query('INSERT INTO shop_plan_requests (owner_email, branches, period, usd, ref, receipt, staff) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id',
+        [norm(me), t.to, period, usd, ref, receipt, t.staff])).rows[0];
       res.json({ success: true, id: r.id });
     } catch (e) { console.error('[shops] plan request:', e.message); res.status(500).json({ success: false, msg: 'ផ្ញើមិនបាន' }); }
   });
@@ -317,8 +431,7 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
       }
       if (act === 'tiers') {
         if (!a.isSuperAdmin) return res.status(403).json({ success: false, error: 'Only a Super Admin can change prices.' });
-        const t = (Array.isArray(b.tiers) ? b.tiers : []).slice(0, 10).map((x) => ({ from: Math.max(2, parseInt(x.from, 10) || 2), to: Math.min(500, parseInt(x.to, 10) || 2),
-          month: Math.round(Math.max(0, Number(x.month) || 0) * 100) / 100, year: Math.round(Math.max(0, Number(x.year) || 0) * 100) / 100 })).filter((x) => x.to >= x.from);
+        const t = (Array.isArray(b.tiers) ? b.tiers : []).slice(0, 10).map(tierClean).filter((x) => x.to >= x.from);
         await pool.query("INSERT INTO shop_settings (k, v) VALUES ('tiers', $1::jsonb) ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v", [JSON.stringify(t)]);
         audit(a.adminEmail, 'shop_tiers', '', JSON.stringify(t).slice(0, 400));
         return res.json({ success: true, tiers: t });
@@ -329,12 +442,12 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
           [ok ? 'approved' : 'rejected', note, a.adminEmail, id])).rows[0];
         if (!q) return res.status(400).json({ success: false, error: 'Already decided.' });
         if (ok) {                                                   // the time is added after what is left (paying early loses nothing)
-          await pool.query(`INSERT INTO shop_plans (owner_email, branches, ends_at) VALUES ($1, $2, NOW() + $3::interval)
-            ON CONFLICT (owner_email) DO UPDATE SET branches = EXCLUDED.branches, updated_at = NOW(),
-              ends_at = GREATEST(COALESCE(shop_plans.ends_at, NOW()), NOW()) + $3::interval`, [q.owner_email, q.branches, q.period === 'year' ? '1 year' : '1 month']);
+          await pool.query(`INSERT INTO shop_plans (owner_email, branches, ends_at, staff) VALUES ($1, $2, NOW() + $3::interval, $4)
+            ON CONFLICT (owner_email) DO UPDATE SET branches = EXCLUDED.branches, staff = EXCLUDED.staff, updated_at = NOW(),
+              ends_at = GREATEST(COALESCE(shop_plans.ends_at, NOW()), NOW()) + $3::interval`, [q.owner_email, q.branches, q.period === 'year' ? '1 year' : '1 month', q.staff || 1]);
         }
         audit(a.adminEmail, ok ? 'shop_plan_ok' : 'shop_plan_no', q.owner_email, q.branches + ' branches / ' + q.period + ' $' + q.usd + (note ? ' · ' + note : ''));
-        sendNotice(a.adminEmail, q.owner_email, ok ? '🏬 គម្រោងសាខារបស់អ្នក (រហូតដល់ ' + q.branches + ' សាខា · ' + (q.period === 'year' ? '1 ឆ្នាំ' : '1 ខែ') + ') ចាប់ផ្ដើមហើយ។ អរគុណ!'
+        sendNotice(a.adminEmail, q.owner_email, ok ? '🏬 គម្រោងរបស់អ្នក (រហូតដល់ ' + q.branches + ' សាខា · ' + (q.staff || 1) + ' អ្នកជួយគ្រប់គ្រង · ' + (q.period === 'year' ? '1 ឆ្នាំ' : '1 ខែ') + ') ចាប់ផ្ដើមហើយ។ អរគុណ!'
           : '🏬 CamFeed មិនទាន់អាចបើកគម្រោងសាខាបានទេ' + (note ? '៖ ' + note : '។') + ' សូមទាក់ទង CamFeed។').catch(() => {});
         return res.json({ success: true });
       }

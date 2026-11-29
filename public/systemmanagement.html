@@ -118,7 +118,10 @@
   // 🗂 my systems: what this person already has (the shop and its branches), at the top
   var km = lang !== 'en';
   fetch('/api/shop/mine').then(function (r) { return r.json(); }).then(function (d) {
-    if (!d || !d.success || !d.shops || !d.shops.length) return;
+    if (!d || !d.success) return;
+    var help = d.helping || [];
+    if (d.role === 'staff') d.shops = [];
+    if (!d.shops.length && !help.length) return;
     var box = document.getElementById('mine'); box.className = 'mine';
     var h = document.createElement('h2'); h.textContent = km ? '🗂 ប្រព័ន្ធគ្រប់គ្រងរបស់ខ្ញុំ' : '🗂 My management systems'; box.appendChild(h);
     var sub = document.createElement('div'); sub.className = 'sub';
@@ -133,6 +136,18 @@
       var ar = document.createElement('div'); ar.textContent = '›'; ar.style.cssText = 'font-size:24px;color:#1877f2;font-weight:700';
       a.appendChild(lg); a.appendChild(nm); a.appendChild(ar); box.appendChild(a);
     });
+    if (!d.shops.length) sub.textContent = '';
+    if (help.length) {                                   // 👥 shops I help manage
+      var hh = document.createElement('div'); hh.className = 'sub'; hh.style.marginTop = '10px'; hh.textContent = km ? '👥 ហាងដែលខ្ញុំជួយគ្រប់គ្រង' : '👥 Shops I help manage'; box.appendChild(hh);
+      help.forEach(function (x) {
+        var a = document.createElement('a'); a.href = 'shop.html?id=' + encodeURIComponent(x.id);
+        var lg = document.createElement('div'); lg.className = 'lg'; lg.textContent = '👥';
+        var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = x.name;
+        var st = document.createElement('span'); st.className = 'st'; st.textContent = (x.owner ? (km ? 'ម្ចាស់៖ ' : 'Owner: ') + x.owner + ' · ' : '') + x.n_items + (km ? ' ផលិតផល' : ' products'); nm.appendChild(st);
+        var ar = document.createElement('div'); ar.textContent = '›'; ar.style.cssText = 'font-size:24px;color:#1877f2;font-weight:700';
+        a.appendChild(lg); a.appendChild(nm); a.appendChild(ar); box.appendChild(a);
+      });
+    }
   }).catch(function () {});
 })();
 </script>

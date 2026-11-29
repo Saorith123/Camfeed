@@ -112,7 +112,7 @@ var T = function (km, en) { return EN ? en : km; };
 var $ = function (id) { return document.getElementById(id); };
 var esc = window.esc;
 var SITE = location.origin.replace(/^http:/, 'https:');
-var st = { shop: null, items: [], editInfo: false, shops: [], plan: { branches: 1 }, first: null, newBranch: false };
+var st = { shop: null, items: [], editInfo: false, shops: [], plan: { branches: 1 }, first: null, newBranch: false, role: 'owner', helping: [] };
 document.title = 'CamFeed - ' + T('ហាងរបស់ខ្ញុំ', 'My shop'); $('tTitle').textContent = T('🛍 ហាងរបស់ខ្ញុំ', '🛍 My shop');
 
 async function api(path, body) {
@@ -184,12 +184,14 @@ function draw() {
   var a = $('app'); a.textContent = '';
   var m = document.createElement('div'); m.className = 'msg'; m.id = 'msg'; a.appendChild(m);
   if (!st.shop) { a.appendChild(intro()); a.appendChild(infoForm()); return; }
-  a.appendChild(branchCard());
+  var staff = st.role === 'staff';
+  if (staff) a.appendChild(helperCard()); else a.appendChild(branchCard());
   if (st.newBranch) { a.appendChild(infoForm()); return; }
   a.appendChild(stateCard());
-  a.appendChild(st.editInfo ? infoForm() : infoSmall());
+  if (!staff) a.appendChild(st.editInfo ? infoForm() : infoSmall());
   a.appendChild(catsCard());
   a.appendChild(itemsCard());
+  if (!staff) { a.appendChild(staffCard()); a.appendChild(historyCard()); }
   var add = document.createElement('button'); add.className = 'btn fab'; add.textContent = T('➕ បន្ថែមផលិតផល', '➕ Add a product');
   add.onclick = function () { itemSheet(null); }; a.appendChild(add);
 }
@@ -220,6 +222,109 @@ function branchCard() {
   pl.appendChild(pb); c.appendChild(pl);
   return c;
 }
+// ---------- 👥 for a helper: whose shop this is, and the shops I help with ----------
+function helperCard() {
+  var c = document.createElement('div'); c.className = 'card';
+  c.innerHTML = '<div class="h">' + T('👥 ហាងដែលខ្ញុំជួយគ្រប់គ្រង', '👥 Shops I help manage') + '</div><div class="muted">' +
+    T('អ្នកអាចបន្ថែម កែ និងលុបផលិតផល និងប្រភេទ។ ការកែទាំងអស់ត្រូវបានកត់ទុកឲ្យម្ចាស់ហាងឃើញ។', 'You can add, change and delete products and groups. Every change is recorded for the shop owner.') + '</div>';
+  var bar = document.createElement('div'); bar.className = 'br'; bar.style.marginTop = '10px';
+  st.shops.forEach(function (x) {
+    var b = document.createElement('button'); b.type = 'button'; b.className = st.shop.id === x.id ? 'on' : '';
+    b.textContent = x.name + (x.owner ? ' · ' + x.owner : ''); b.onclick = function () { if (st.shop.id !== x.id) load(x.id); };
+    bar.appendChild(b);
+  });
+  c.appendChild(bar);
+  var own = document.createElement('button'); own.className = 'btn g'; own.textContent = T('🛍 បង្កើតហាងរបស់ខ្ញុំផ្ទាល់', '🛍 Make my own shop');
+  own.onclick = function () { st.shop = null; st.items = []; st.role = 'owner'; st.shops = []; draw(); };
+  c.appendChild(own);
+  return c;
+}
+// ---------- 👥 the owner's helpers (1 free; more with a plan) ----------
+function staffCard() {
+  var c = document.createElement('div'); c.className = 'card';
+  c.innerHTML = '<div class="h">' + T('👥 អ្នកជួយគ្រប់គ្រង', '👥 Helpers') + '</div><div class="muted">' +
+    T('ឲ្យបុគ្គលិកប្រើគណនី CamFeed របស់គេផ្ទាល់ ដើម្បីកែផលិតផល — មិនចាំបាច់ឲ្យពាក្យសម្ងាត់របស់អ្នកទេ។ គេមិនអាចកែព័ត៌មានហាង លុបសាខា ឬបង់ប្រាក់បានទេ។', 'Let your staff use their own CamFeed account to change products — no need to give your password. They can not change the shop details, delete branches or pay.') + '</div><div id="stList" class="empty">…</div>';
+  setTimeout(drawStaff, 0);
+  return c;
+}
+async function drawStaff() {
+  var box = $('stList'); if (!box) return;
+  var d = await api('/api/shop/staff');
+  box = $('stList'); if (!box) return;
+  box.className = ''; box.textContent = '';
+  if (!d.success) { box.textContent = T('បណ្ដាញមានបញ្ហា', 'Network problem'); return; }
+  (d.staff || []).forEach(function (x) {
+    var r = document.createElement('div'); r.className = 'crow';
+    var ids = Array.isArray(x.shop_ids) ? x.shop_ids : [];
+    var where = !ids.length ? T('គ្រប់សាខា', 'All branches') : st.shops.filter(function (s) { return ids.indexOf(s.id) >= 0; }).map(function (s) { return s.name; }).join(', ');
+    var t = document.createElement('div'); t.className = 'n'; t.textContent = (((x.first_name || '') + ' ' + (x.last_name || '')).trim() || '—') + ' ';
+    var sm = document.createElement('span'); sm.className = 'c'; sm.textContent = (x.public_id ? 'ID ' + x.public_id + ' · ' : '') + where; t.appendChild(document.createElement('br')); t.appendChild(sm);
+    var rm = document.createElement('button'); rm.className = 'ib'; rm.textContent = '🗑'; rm.title = T('ដកចេញ', 'Remove');
+    rm.onclick = async function () { if (!confirm(T('ដកអ្នកនេះចេញពីការជួយគ្រប់គ្រង?', 'Remove this helper?'))) return; await api('/api/shop/staff-remove', { staffId: x.id }); drawStaff(); };
+    r.appendChild(t); r.appendChild(rm); box.appendChild(r);
+  });
+  var lim = d.limit || 1, n = (d.staff || []).length;
+  var info = document.createElement('div'); info.className = 'muted'; info.style.marginTop = '8px';
+  info.textContent = T('បានបន្ថែម ' + n + ' / ' + lim + ' នាក់', n + ' / ' + lim + ' added'); box.appendChild(info);
+  if (n >= lim) {
+    var up = document.createElement('button'); up.className = 'btn g'; up.textContent = T('💳 ចង់បានច្រើនជាងនេះ? មើលគម្រោង', '💳 Need more? See the plans'); up.onclick = planSheet; box.appendChild(up);
+    return;
+  }
+  var add = document.createElement('div');
+  add.innerHTML = '<label>' + T('ID CamFeed របស់បុគ្គលិក (15 ខ្ទង់)', 'Staff CamFeed ID (15 digits)') + '</label><input type="text" id="stWho" inputmode="numeric" maxlength="60" placeholder="111099119685954">' +
+    '<div class="muted" style="margin-top:4px">' + T('គាត់មើល ID បាននៅប្រវត្តិរូប ឬ QR របស់គាត់។', 'They can find the ID on their profile or QR.') + '</div>' +
+    (st.shops.length > 1 ? '<label>' + T('សាខាដែលគាត់អាចគ្រប់គ្រង', 'Branches they can manage') + '</label><div class="cp" id="stShops">' +
+      st.shops.map(function (s) { return '<label><input type="checkbox" checked value="' + s.id + '"> ' + esc(s.name) + '</label>'; }).join('') + '</div>' : '') +
+    '<button class="btn" id="stAdd">' + T('➕ បន្ថែមអ្នកជួយគ្រប់គ្រង', '➕ Add a helper') + '</button>';
+  box.appendChild(add);
+  $('stAdd').onclick = async function () {
+    var who = $('stWho').value.trim().replace(/\s+/g, ''); if (!who) return toast(T('សូមដាក់ ID', 'Please add the ID'), false);
+    var ids = $('stShops') ? [].map.call(document.querySelectorAll('#stShops input:checked'), function (x) { return +x.value; }) : st.shops.map(function (s) { return s.id; });
+    if (!ids.length) return toast(T('សូមជ្រើសយ៉ាងហោចណាស់ 1 សាខា', 'Please choose at least 1 branch'), false);
+    this.disabled = true;
+    var r = await api('/api/shop/staff-add', { who: who, shopIds: ids });
+    this.disabled = false;
+    if (!r.success) { if (r.error === 'plan') planSheet(); return toast(r.msg || T('បន្ថែមមិនបាន', 'Could not add'), false); }
+    toast(T('✅ បានបន្ថែមហើយ! គាត់នឹងទទួលបានការជូនដំណឹង។', '✅ Added! They will get a notification.'), true); drawStaff();
+  };
+}
+// ---------- 🧾 history: who added, changed or deleted what ----------
+var ACT = { item_new: ['➕', 'បន្ថែមផលិតផល', 'Added a product'], item_edit: ['✏️', 'កែផលិតផល', 'Changed a product'], item_delete: ['🗑', 'លុបផលិតផល', 'Deleted a product'],
+  cats: ['📂', 'កែប្រភេទ', 'Changed groups'], shop_edit: ['🏪', 'កែព័ត៌មានហាង', 'Changed the shop details'], shop_new: ['🏬', 'បង្កើតហាង/សាខា', 'Made the shop / branch'],
+  copy: ['📋', 'យកមីនុយ', 'Took the menu'], staff_add: ['👥', 'បន្ថែមអ្នកជួយគ្រប់គ្រង', 'Added a helper'], staff_remove: ['👥', 'ដកអ្នកជួយគ្រប់គ្រង', 'Removed a helper'] };
+function historyCard() {
+  var c = document.createElement('div'); c.className = 'card';
+  c.innerHTML = '<div class="h">' + T('🧾 ប្រវត្តិការកែ', '🧾 Change history') + '</div><div class="muted">' + T('មើលថាអ្នកណាបានបន្ថែម កែ ឬលុបអ្វី និងពេលណា។', 'See who added, changed or deleted what, and when.') + '</div>';
+  var b = document.createElement('button'); b.className = 'btn g'; b.textContent = T('🧾 មើលប្រវត្តិ', '🧾 See the history'); b.onclick = historySheet; c.appendChild(b);
+  return c;
+}
+async function historySheet() {
+  var ov = document.createElement('div'); ov.className = 'ov';
+  var sh = document.createElement('div'); sh.className = 'sheet'; ov.appendChild(sh);
+  sh.innerHTML = '<div class="sh"><span>' + T('🧾 ប្រវត្តិ · ', '🧾 History · ') + esc(st.shop.name) + '</span><button class="x" id="hX">✕</button></div><div id="hList"></div><button class="btn g" id="hMore" style="display:none">' + T('មើលបន្ថែម', 'See more') + '</button>';
+  document.body.appendChild(ov);
+  ov.addEventListener('click', function (e) { if (e.target === ov) ov.remove(); }); $('hX').onclick = function () { ov.remove(); };
+  var last = 0;
+  async function more() {
+    var d = await api('/api/shop/logs?shopId=' + st.shop.id + (last ? '&before=' + last : ''));
+    var box = $('hList'); if (!box) return;
+    if (!d.success) { box.textContent = T('បណ្ដាញមានបញ្ហា', 'Network problem'); return; }
+    if (!last && !d.logs.length) box.innerHTML = '<div class="empty">' + T('មិនទាន់មានការកែទេ', 'No changes yet') + '</div>';
+    d.logs.forEach(function (l) {
+      var a = ACT[l.action] || ['•', l.action, l.action], who = l.me ? T('អ្នក', 'You') : (((l.first_name || '') + ' ' + (l.last_name || '')).trim() || '—');
+      var x = new Date(l.at), when = isNaN(x) ? '' : day(l.at) + ' ' + ('0' + x.getHours()).slice(-2) + ':' + ('0' + x.getMinutes()).slice(-2);
+      var r = document.createElement('div'); r.style.cssText = 'padding:9px 0;border-bottom:1px solid #f0f2f5';
+      var h = document.createElement('div'); h.style.cssText = 'font-weight:700;font-size:14px'; h.textContent = a[0] + ' ' + who + ' · ' + T(a[1], a[2]);
+      var dt = document.createElement('div'); dt.style.cssText = 'font-size:13.5px;margin-top:2px;word-break:break-word'; dt.textContent = l.detail || '';
+      var tm = document.createElement('div'); tm.className = 'muted'; tm.style.fontSize = '12px'; tm.textContent = when;
+      r.appendChild(h); if (l.detail) r.appendChild(dt); r.appendChild(tm); box.appendChild(r);
+      last = l.id;
+    });
+    $('hMore').style.display = d.logs.length >= 60 ? 'block' : 'none';
+  }
+  $('hMore').onclick = more;
+  more();
+}
 function day(d) { if (!d) return ''; var x = new Date(d); return isNaN(x) ? '' : ('0' + x.getDate()).slice(-2) + '/' + ('0' + (x.getMonth() + 1)).slice(-2) + '/' + x.getFullYear(); }
 async function planSheet() {
   var ov = document.createElement('div'); ov.className = 'ov';
@@ -235,11 +340,12 @@ async function planSheet() {
   function money(n) { return '$' + Number(n).toFixed(2).replace(/\.00$/, ''); }
   function render() {
     var h = '<div class="sh"><span>' + T('💳 គម្រោងសាខា', '💳 Branch plans') + '</span><button class="x" id="pX">✕</button></div>' +
-      '<div class="muted" style="margin:6px 0">' + T('សាខាទី 1 ឥតគិតថ្លៃជានិច្ច។ ចង់មានសាខាច្រើន សូមជ្រើសគម្រោងខាងក្រោម។ សាខាមួយៗមានមីនុយ លីង និង QR ផ្ទាល់ខ្លួន។', 'Branch 1 is always free. For more branches, choose a plan below. Each branch has its own menu, link and QR.') + '</div>';
+      '<div class="muted" style="margin:6px 0">' + T('សាខាទី 1 និងអ្នកជួយគ្រប់គ្រង 1 នាក់ ឥតគិតថ្លៃជានិច្ច។ ចង់មានសាខា ឬអ្នកជួយគ្រប់គ្រងច្រើន សូមជ្រើសគម្រោងខាងក្រោម។ សាខាមួយៗមានមីនុយ លីង និង QR ផ្ទាល់ខ្លួន។', 'Branch 1 and 1 helper are always free. For more branches or helpers, choose a plan below. Each branch has its own menu, link and QR.') + '</div>';
     if (!tiers.length) h += '<div class="empty">' + T('គម្រោងសាខាមិនទាន់បើកលក់នៅឡើយទេ។ សូមទាក់ទង CamFeed។', 'Branch plans are not on sale yet. Please contact CamFeed.') + '</div>';
     tiers.forEach(function (t, i) {
       var real = (d.tiers || []).indexOf(t);
       h += '<div class="tier' + (pick.tier === real ? ' on' : '') + '" data-t="' + real + '"><b>' + T('🏬 ' + t.from + ' ដល់ ' + t.to + ' សាខា', '🏬 ' + t.from + ' to ' + t.to + ' branches') + '</b>' +
+        '<div class="muted">' + T('👥 អ្នកជួយគ្រប់គ្រង ' + (t.staff || 1) + ' នាក់', '👥 ' + (t.staff || 1) + ' helpers') + '</div>' +
         '<div class="pp">' + [t.month > 0 ? money(t.month) + T(' / ខែ', ' / month') : '', t.year > 0 ? money(t.year) + T(' / ឆ្នាំ', ' / year') : ''].filter(Boolean).join(' · ') + '</div></div>';
     });
     if (pick.tier >= 0) {
@@ -308,7 +414,7 @@ function stateCard() {
   b(T('↗️ ចែករំលែក', '↗️ Share'), function () { if (navigator.share) navigator.share({ title: s.name, url: link() }).catch(function () {}); else copy(link()); });
   b(T('👁 មើលហាង', '👁 View shop'), function () { if (s.status !== 'approved') return toast(T('មើលបានពេលហាងបើករួច', 'You can view it once the shop is open'), false); location.href = '/s/' + s.slug; });
   b(T('🔳 QR កូដ', '🔳 QR code'), function () { qrSheet(); });
-  b(T('🚀 ផ្សព្វផ្សាយ', '🚀 Promote'), function () { promote(null); }, 'p');
+  if (st.role !== 'staff') b(T('🚀 ផ្សព្វផ្សាយ', '🚀 Promote'), function () { promote(null); }, 'p');
   c.appendChild(acts);
   return c;
 }
@@ -557,7 +663,7 @@ function itemSheet(it) {
     '<label>' + T('ពណ៌នា (ស្រេចចិត្ត)', 'Description (optional)') + '</label><textarea id="iAbout" rows="2" maxlength="400"></textarea>' +
     '<label style="display:flex;align-items:center;gap:10px;margin-top:14px"><span class="sw"><input type="checkbox" id="iOn"><span></span></span>' + T('មានលក់', 'Available') + '</label>' +
     '<button class="btn" id="iSave">' + T('💾 រក្សាទុក', '💾 Save') + '</button>' +
-    (it && st.shop.status === 'approved' ? '<button class="btn g" id="iPromo">' + T('🚀 ផ្សព្វផ្សាយផលិតផលនេះ', '🚀 Promote this product') + '</button>' : '') +
+    (it && st.shop.status === 'approved' && st.role !== 'staff' ? '<button class="btn g" id="iPromo">' + T('🚀 ផ្សព្វផ្សាយផលិតផលនេះ', '🚀 Promote this product') + '</button>' : '') +
     (it ? '<button class="del" id="iDel">' + T('🗑 លុបផលិតផលនេះ', '🗑 Delete this product') + '</button>' : '');
   document.body.appendChild(ov);
   var close = function () { ov.remove(); };
@@ -621,6 +727,7 @@ async function load(id) {
   var d = await api('/api/shop/mine' + (id ? '?shopId=' + id : ''));
   if (!d.success) { var l = $('loading'); if (l) l.textContent = d.msg || T('បណ្ដាញមានបញ្ហា សូមព្យាយាមម្ដងទៀត', 'Network problem, please try again'); else toast(d.msg || T('បណ្ដាញមានបញ្ហា', 'Network problem'), false); return; }
   st.shop = d.shop; st.items = d.items || []; st.shops = d.shops || []; st.plan = d.plan || { branches: 1 }; st.first = d.first; st.editInfo = false; st.newBranch = false;
+  st.role = d.role || 'owner'; st.helping = d.helping || [];
   try { history.replaceState(null, '', location.pathname + (st.shop && st.shops.length > 1 ? '?id=' + st.shop.id : '')); } catch (e) {}
   draw(); window.scrollTo({ top: 0 });
 }
