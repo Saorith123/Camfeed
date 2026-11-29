@@ -210,6 +210,7 @@ window.ADMIN_KM = {
   '⚡ Auto ✓': '⚡ ដាក់ស្វ័យប្រវត្តិ ✓',
   'From a video of ': 'ពីវីដេអូរបស់ ',
   '⚡ Auto = this sound may be added by itself to new photos (when none is marked, the most used sounds are chosen).': '⚡ ដាក់ស្វ័យប្រវត្តិ = សំឡេងនេះអាចត្រូវដាក់ឱ្យរូបថតថ្មីដោយស្វ័យប្រវត្តិ (បើមិនបានជ្រើសណាមួយទេ ប្រព័ន្ធជ្រើសសំឡេងដែលគេប្រើច្រើនជាងគេ)។',
+  "🧪 Weak phones: voice engine without the phone's video chips": '🧪 ទូរស័ព្ទខ្សោយ៖ ម៉ាស៊ីនសំឡេង ដោយមិនប្រើបន្ទះវីដេអូរបស់ទូរស័ព្ទ',
   '🧪 Weak phones: voice played like music (not like a phone call)': '🧪 ទូរស័ព្ទខ្សោយ៖ សំឡេងដូចចាក់ចម្រៀង (មិនដូចការហៅទូរស័ព្ទ)',
   '🎬 Rate videos': '🎬 វាយតម្លៃវីដេអូ',
   'No video waiting.': 'គ្មានវីដេអូរង់ចាំទេ។',
