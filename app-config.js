@@ -8,7 +8,7 @@ const DEFAULTS = {
     beauty: false,      // ✨ off until it is safe on every phone (it closed the app on some)
     chatBubbles: true,  // 💬 a new chat message pops up as a round picture over other apps (Android)
     // 🧪 Party Room tests, only on weak phones (≤ 3 GB, or after the app closed in a room): to find what closes the app
-    liteNoMusic: false, liteNoVoiceFx: false, liteNoVoice: false, liteHwOff: false, liteMediaAudio: false, nativeCamera: true, cameraLong: true, cameraPhoto: true, mirrorFront: true, autoSound: true, glEditor: true, editorBeauty: true,
+    liteNoMusic: false, liteNoVoiceFx: false, liteNoVoice: false, liteHwOff: false, liteMediaAudio: false, nativeCamera: true, cameraLong: true, cameraPhoto: true, mirrorFront: true, autoSound: true, glEditor: true, editorBeauty: true, glCamera: true,
   },
   reportReasons: {
     post: [
@@ -37,6 +37,7 @@ const DEFAULTS = {
   chatTtlHours: [0, 24, 168, 720, 4380, 8760],
   giftCounts: [1, 10],
   storySoundSeconds: 15,
+  camRotFix: 0,       // 🎥 CamFeed's own camera: extra turn (0 / 90 / 180 / 270) if a phone shows the picture sideways
   party: { metMinutes: 10, metDays: 30, followNotifyMinutes: 60, challengeMinOthers: 1, ownerAwayHours: 6 },
   watchHistoryDays: 90,
   feed: { reshowDays: 7, oldMax: 3, mix: { friends: 25, follow: 20, trending: 20, interest: 15, fresh: 10, discover: 10, freshHours: 24, trendMin: 3 } },
@@ -77,6 +78,7 @@ function clean(raw) {
   if (Array.isArray(r.chatTtlHours)) { const l = [...new Set(r.chatTtlHours.map((v) => num(v, 0, 87600, -1)).filter((v) => v >= 0))].sort((a, b) => a - b).slice(0, 10); if (l.length) o.chatTtlHours = l; }
   if (Array.isArray(r.giftCounts)) { const l = [...new Set(r.giftCounts.map((v) => num(v, 1, 9999, 0)).filter((v) => v > 0))].sort((a, b) => a - b).slice(0, 6); if (l.length) o.giftCounts = l; }
   if (r.storySoundSeconds !== undefined) o.storySoundSeconds = num(r.storySoundSeconds, 5, 30, 15);
+  if (r.camRotFix !== undefined) o.camRotFix = [0, 90, 180, 270].includes(Number(r.camRotFix)) ? Number(r.camRotFix) : 0;
   if (r.watchHistoryDays !== undefined) o.watchHistoryDays = num(r.watchHistoryDays, 1, 3650, 90);
   if (r.feed && typeof r.feed === 'object') {
     o.feed = {};
@@ -138,7 +140,7 @@ function merge(saved) {
   if (s.people) Object.assign(c.people, s.people);
   if (s.notice) Object.assign(c.notice, s.notice);
   if (s.update) Object.assign(c.update, s.update);
-  for (const k of ['chatTtlHours', 'giftCounts', 'storySoundSeconds', 'watchHistoryDays']) if (s[k] !== undefined) c[k] = s[k];
+  for (const k of ['chatTtlHours', 'giftCounts', 'storySoundSeconds', 'watchHistoryDays', 'camRotFix']) if (s[k] !== undefined) c[k] = s[k];
   return c;
 }
 
