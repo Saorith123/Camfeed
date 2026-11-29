@@ -49,13 +49,22 @@ async function pickFromList(key) {
 // 429 (the limit of this model is used up) → a spare model too (each model has its own limit). opts.background: no spares (kept for people).
 async function generate(key, body, signal, opts) {
   const bg = !!(opts && opts.background);
-  let busyTries = 0, useSpare = '', switched = false;
+  let busyTries = 0, useSpare = '', switched = false, netTries = 0;
   const tried = [];
   let lastBusy = null;                          // the real reason to show (busy / limit), not a retired spare's 404
   for (let attempt = 0; attempt < 8; attempt++) {
     const m = useSpare || model();
     if (!tried.includes(m)) tried.push(m);
-    const resp = await fetch(`${BASE}/models/${m}:generateContent?key=${key}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal });
+    // ⏳ Google sometimes does not answer at all ("HeadersTimeout"): at most 60 s, then once more (the category was lost before)
+    let resp;
+    try {
+      const sig = signal || (AbortSignal.timeout ? AbortSignal.timeout(60000) : undefined);
+      resp = await fetch(`${BASE}/models/${m}:generateContent?key=${key}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: sig });
+    } catch (e) {
+      if (signal && signal.aborted) throw e;                       // the caller gave up: stop
+      if (netTries < 1) { netTries++; console.log('[gemini] no answer (' + String(e && (e.code || e.name) || e).slice(0, 60) + '): trying once more'); await wait(2000); continue; }
+      throw e;
+    }
     const data = await resp.json().catch(() => null);
     if (resp.status === 429 || resp.status === 503 || resp.status === 500) lastBusy = { status: resp.status, ok: false, data, model: m };
     if (resp.status === 429 && !bg && busyTries < 6) {

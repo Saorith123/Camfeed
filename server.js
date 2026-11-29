@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 266;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 268;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🛠️ Maintenance (e.g. while the database moves): Render › Environment › MAINTENANCE_MODE = 1 → nothing is read or written.
 // The app shows "CamFeed is being improved" and tries again by itself; the website shows maintenance.html. Remove it (or 0) to open again.
@@ -5701,7 +5701,9 @@ app.get('/api/monetization/status', async (req, res) => {
       // 👛 the two pockets: 🎁 gift money (from $1, only the Admin's check) and 🎬 content money (its own smallest amount, waits N days)
       // 🎬 the content pocket holds only APPROVED money (views money of this month / of months not approved yet is not in the wallet)
       pockets: await walletPockets(email).then((p) => ({ gift: p.gift / 100, giftReady: p.giftReady / 100, giftWait: p.giftWait / 100, content: p.contentReady / 100, contentReady: p.contentReady / 100, contentWait: 0, contentReadyAt: p.contentReadyAt,
-        contentMonth: 0, contentReview: 0, monthly: true, notInWallet: p.contentWait / 100,
+        // 📅 the 3 steps of views money, shown in the pocket (only ③ is in the wallet and can leave): ① this month, counting ·
+        //    ② past months, CamFeed checking · ③ approved
+        contentMonth: p.contentMonth / 100, contentReview: p.contentReview / 100, monthly: true, steps: true, notInWallet: 0,
         giftMin: rules.giftMinCents / 100, contentMin: rules.contentMinCents / 100, contentHoldDays: rules.contentHoldDays })).catch(() => null),
       heldAmount: Math.min(held, cents) / 100, availableAmount: Math.max(0, cents - held) / 100, sources, payoutMethods: PAYOUT_METHODS, carriers: CARRIERS, carrierLogos: await carrierLogos(), topupAmounts: await topupAmounts() });
   } catch (err) { console.error('[monetization] status error:', err.message); res.status(500).json({ success: false, error: 'Could not load.' }); }

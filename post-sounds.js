@@ -43,6 +43,7 @@ module.exports = function postSounds({ soundCaption, app, pool, pubMedia, r2PutB
       overlay: typeof e.overlay === 'string' && mediaBase && e.overlay.startsWith(mediaBase()) && e.overlay.length < 500 && !/[\s"'<>`\\]/.test(e.overlay) ? e.overlay : '',
       soundId: parseInt(e.soundId || (b && b.soundId), 10) || 0,
       soundStart: Math.round(num(e.soundStart !== undefined ? e.soundStart : (b && b.soundStart), 0, 3600, 0)),
+      soundEnd: Math.round(num(e.soundEnd, 0, 36000, 0)),                    // ✂️ the end of the part chosen (0 = the song's end): the part goes round
       soundStartMs: e.soundStartMs !== undefined ? Math.round(num(e.soundStartMs, 0, 3600000, 0)) : null,   // 🎵 the exact point of the song when recording began
       recMs: e.recMs !== undefined ? Math.round(num(e.recMs, 0, 3600000, 0)) : null,                       // ⏱ how long the phone's clock says it recorded
       soundVoice: e.soundVoice === true || (b && b.soundVoice === true),
@@ -156,6 +157,12 @@ module.exports = function postSounds({ soundCaption, app, pool, pubMedia, r2PutB
     return { audio: /Stream #[^\n]*Audio:/.test(t), secs: d ? Number(d[1]) * 3600 + Number(d[2]) * 60 + Number(d[3]) : 0 };
   }
 
+  // ✂️🔁 the part [a, b] of the song (seconds), round and round, starting at [at] inside it
+  function partLoop(mi, a, b, at) {
+    const len = b - a, off = (((at - a) % len) + len) % len;
+    return `[${mi}:a]atrim=start=${a.toFixed(3)}:end=${b.toFixed(3)},asetpts=PTS-STARTPTS,aresample=44100,aloop=loop=-1:size=${Math.round(len * 44100)},atrim=start=${off.toFixed(3)},asetpts=PTS-STARTPTS`;
+  }
+
   // the ffmpeg words for one job → a new mp4 file at [out]
   async function make(src, e, musicUrl, out) {
     if (e.photo) return makePhoto(src, e, musicUrl, out);
@@ -171,13 +178,18 @@ module.exports = function postSounds({ soundCaption, app, pool, pubMedia, r2PutB
     //    when the first picture was taken, so the song starts that much later (only a sane amount: 0–2 s)
     const lateBy = e.soundStartMs != null && e.recMs && info.secs > 0 ? Math.max(0, Math.min(2, e.recMs / 1000 - info.secs)) : 0;
     const at = e.soundStartMs != null ? e.soundStartMs / 1000 + lateBy + (e.trimStart || 0) / 1000 : (e.soundStart || 0);
-    if (musicUrl) { args.push('-stream_loop', '-1', '-ss', at.toFixed(3), '-i', musicUrl); mi = n++; }
+    // ✂️🔁 a part with two ends (up to 90 s): that part goes round and round, from the point the video began in it
+    const seg = musicUrl && e.soundEnd > (e.soundStart || 0) + 1 && e.soundEnd - (e.soundStart || 0) <= 90;
+    if (musicUrl && seg) { args.push('-i', musicUrl); mi = n++; }
+    else if (musicUrl) { args.push('-stream_loop', '-1', '-ss', at.toFixed(3), '-i', musicUrl); mi = n++; }
     if (e.overlay) { args.push('-loop', '1', '-i', e.overlay); oi = n++; }
     const voice = (e.voiceVol > 0.001) && info.audio;
     // the exact length of the new video (the music and the picture go round forever: they are cut here)
     const len = e.trimEnd ? (e.trimEnd - e.trimStart) / 1000 : Math.max(0.5, info.secs - e.trimStart / 1000);
     const fc = [];
     let vmap = '0:v:0', amap = null, vin = '[0:v]';
+    let mIn = `[${mi}:a]`;
+    if (seg) { fc.push(partLoop(mi, e.soundStart || 0, e.soundEnd, at) + '[ms]'); mIn = '[ms]'; }
     // 🪞 front camera: turned left-right so it looks as it did on the screen (the text / stickers are laid on after, so they read normally)
     // ✨ the look (beauty / colour) when the phone could not put it in itself
     const vf = [...(e.mirror ? ['hflip'] : []), ...lookFilters(e.look)];
@@ -190,8 +202,8 @@ module.exports = function postSounds({ soundCaption, app, pool, pubMedia, r2PutB
       fc.push(`[${oi}:v]${vin}scale2ref[ov][base]`, `[base][ov]overlay=0:0:shortest=1,format=yuv420p[v]`);
       vmap = '[v]';
     }
-    if (mi >= 0 && voice) { fc.push(`[0:a]volume=${e.voiceVol.toFixed(2)}[me]`, `[${mi}:a]volume=${e.musicVol.toFixed(2)}[mu]`, '[me][mu]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]'); amap = '[a]'; }
-    else if (mi >= 0) { fc.push(`[${mi}:a]volume=${e.musicVol.toFixed(2)}[a]`); amap = '[a]'; }
+    if (mi >= 0 && voice) { fc.push(`[0:a]volume=${e.voiceVol.toFixed(2)}[me]`, `${mIn}volume=${e.musicVol.toFixed(2)}[mu]`, '[me][mu]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]'); amap = '[a]'; }
+    else if (mi >= 0) { fc.push(`${mIn}volume=${e.musicVol.toFixed(2)}[a]`); amap = '[a]'; }
     else if (voice && Math.abs(e.voiceVol - 1) > 0.01) { fc.push(`[0:a]volume=${e.voiceVol.toFixed(2)}[a]`); amap = '[a]'; }
     else if (voice) amap = '0:a:0';
     if (fc.length) args.push('-filter_complex', fc.join(';'));
@@ -209,8 +221,9 @@ module.exports = function postSounds({ soundCaption, app, pool, pubMedia, r2PutB
   async function makePhoto(img, e, musicUrl, out) {
     if (!musicUrl) throw new Error('no sound');
     const secs = Math.max(3, Math.min(30, e.photoSecs || 10));
-    const args = ['-y', '-loop', '1', '-framerate', '30', '-i', img, '-stream_loop', '-1', '-ss', String(e.soundStart || 0), '-i', musicUrl,
-      '-filter_complex', `[0:v]scale='trunc(min(1080,iw)/2)*2':-2,format=yuv420p[v];[1:a]volume=${(e.musicVol || 1).toFixed(2)}[a]`,
+    const seg = e.soundEnd > (e.soundStart || 0) + 1 && e.soundEnd - (e.soundStart || 0) <= 90;
+    const args = ['-y', '-loop', '1', '-framerate', '30', '-i', img, ...(seg ? [] : ['-stream_loop', '-1', '-ss', String(e.soundStart || 0)]), '-i', musicUrl,
+      '-filter_complex', `[0:v]scale='trunc(min(1080,iw)/2)*2':-2,format=yuv420p[v];${seg ? partLoop(1, e.soundStart || 0, e.soundEnd, e.soundStart || 0) + ',' : '[1:a]'}volume=${(e.musicVol || 1).toFixed(2)}[a]`,
       '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'stillimage', '-crf', '23', '-r', '30',
       '-c:a', 'aac', '-b:a', '128k', '-ac', '2', '-t', String(secs), '-movflags', '+faststart', '-threads', '1', out];
     await run(args);
