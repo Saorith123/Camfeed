@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 283;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 285;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🛠️ Maintenance (e.g. while the database moves): Render › Environment › MAINTENANCE_MODE = 1 → nothing is read or written.
 // The app shows "CamFeed is being improved" and tries again by itself; the website shows maintenance.html. Remove it (or 0) to open again.
@@ -2733,16 +2733,16 @@ function adminNeed(path, body) {
     live: 'live', sounds: 'sounds', ads: 'ads', 'ad-requests': 'ads',
     withdrawals: 'money', wallet: 'money', 'monetization-action': 'money', 'monetization-requests': 'money', 'monetization-rules': 'money',
     'creator-earning': 'money', 'creator-path': 'money', 'earn-report': 'money', 'earn-months': 'money', 'video-rating': 'money', 'creator-rate': 'money', referrals: 'money',
-    coins: 'coins', party: 'party', 'party-access': 'party', 'view-guard': 'money', challenges: 'challenges', stars: 'stars', 'app-config': 'system', copyright: 'content', keywords: 'content', 'tg-pay': 'money', 'ad-rules': 'ads', shops: 'ads', verify: 'users', 'ad-wallet': 'money', apk: 'system' })[first];
+    coins: 'coins', party: 'party', 'party-access': 'party', 'view-guard': 'money', challenges: 'challenges', stars: 'stars', 'app-config': 'system', copyright: 'content', keywords: 'content', 'tg-pay': 'money', 'ad-rules': 'ads', shops: 'ads', biz: 'ads', verify: 'users', 'ad-wallet': 'money', apk: 'system' })[first];
   if (!sec) return null;
   const b = body || {}, act = String(b.action || '');
   const keys = Object.keys(b).filter((k) => !['adminEmail', 'adminKey', 'action'].includes(k));
   const FILTER = ['status', 'target', 'q', 'query', 'page', 'limit', 'offset', 'before', 'from', 'to', 'mode', 'kind', 'type', 'days', 'search', 'sort', 'user', 'id', 'email', 'targetEmail', 'filter'];
   const READ_PATHS = /^(video-rating\/list|earn-months$|app\/withdrawal$|app\/home|app\/reports|app\/push|app\/crashes|inbox|dashboard|overview|audit|system$|users\/search|users\/detail|posts\/search|comments\/search|chat\/conversations|chat\/thread|chat\/status|live\/requests|live$|ads\/list|ads\/report|ad-requests\/list|withdrawals$|monetization-requests|referrals$|sounds$)/;
   const MONEY = /^(video-rating\/rate|video-rating\/category|earn-months\/approve|withdrawals\/decide|withdrawals\/reissue|wallet\/credit|referrals\/decide|ad-requests\/activate)/.test(p)
-    || (sec === 'coins' && ['decide', 'adjust'].includes(act)) || (sec === 'stars' && act === 'bonus') || (sec === 'challenges' && act === 'pay') || (first === 'shops' && act === 'plan_decide');
+    || (sec === 'coins' && ['decide', 'adjust'].includes(act)) || (sec === 'stars' && act === 'bonus') || (sec === 'challenges' && act === 'pay') || (first === 'shops' && act === 'plan_decide') || (first === 'biz' && act === 'decide');
   if (MONEY) return { sec, level: 'approve' };
-  const single = ['coins', 'party', 'party-access', 'view-guard', 'challenges', 'stars', 'chat-reports', 'app-config', 'copyright', 'keywords', 'tg-pay', 'ad-rules', 'shops', 'verify', 'ad-wallet', 'apk'].includes(first);
+  const single = ['coins', 'party', 'party-access', 'view-guard', 'challenges', 'stars', 'chat-reports', 'app-config', 'copyright', 'keywords', 'tg-pay', 'ad-rules', 'shops', 'biz', 'verify', 'ad-wallet', 'apk'].includes(first);
   const read = single ? (['list', 'people', 'days', 'doc', 'search', 'detail', 'plans'].includes(act) || (first === 'keywords' && act === 'posts') || (!act && keys.every((k) => FILTER.includes(k))))
     : READ_PATHS.test(p) && (p !== 'system' || keys.length === 0) && (first !== 'sounds' || keys.length === 0) && (first !== 'live' || p !== 'live' || keys.length === 0);
   return { sec, level: read ? 'view' : 'edit' };
@@ -2853,7 +2853,7 @@ const chatFiles = require('./chat-files')({ app, pool });   // 📎 files in cha
 const stars = require('./stars')({ app, pool, adminGate: (req, res) => adminGate(req, res), audit: (...a) => audit(...a),
   sendNotice: (from, to, text) => sendAdminNotice(from, to, text, 'admin_notice') });
 // 📱 shop management (stock + cash / bank money, helpers with rights): its own database when BIZ_DATABASE_URL is set
-const biz = require('./biz')({ app, pool, Pool, sendNotice: (from, to, text) => sendAdminNotice(from, to, text, 'admin_notice') });
+const biz = require('./biz')({ app, pool, Pool, adminGate: (req, res) => adminGate(req, res), audit: (...a) => audit(...a), sendNotice: (from, to, text) => sendAdminNotice(from, to, text, 'admin_notice') });
 // 🛍 shops: a menu / product list with one link for customers (camfeedkh.com/s/<name>); CamFeed checks a new shop first
 const shops = require('./shops')({ app, pool, security, adminGate: (req, res) => adminGate(req, res), audit: (...a) => audit(...a),
   sendNotice: (from, to, text) => sendAdminNotice(from, to, text, 'admin_notice'), pubEsc, pubCut, pubLimited });
@@ -6193,7 +6193,8 @@ app.post('/api/admin/inbox', async (req, res) => {
       copyrightClaims: await cnt("SELECT COUNT(*) AS n FROM copyright_claims WHERE status = 'pending'"),
       copyrightDups: await cnt("SELECT COUNT(*) AS n FROM dup_flags WHERE status = 'pending'"),
       viewReviews: await cnt("SELECT COUNT(*) AS n FROM view_reviews WHERE status = 'open'"),
-      shops: await shops.pendingCount()
+      shops: await shops.pendingCount(),
+      biz: await biz.pendingCount()
     };
     const nm = (x) => ((x.first_name || '') + ' ' + (x.last_name || '')).trim() || 'User';
     const items = [].concat(
@@ -6211,6 +6212,7 @@ app.post('/api/admin/inbox', async (req, res) => {
       stb.rows.map((x) => ({ kind: 'star', tab: 'stars', title: '💵 ' + nm(x) + ' · $' + (Number(x.amount_cents || 0) / 100).toFixed(2), sub: 'Star bonus to pay (' + x.month + ')', at: x.at })),
       (counts.copyrightClaims ? [{ kind: 'report', tab: 'copyright', title: '©️ ' + counts.copyrightClaims + ' copyright claim(s)', sub: 'Somebody says a post uses their work', at: new Date() }] : []),
       (counts.copyrightDups ? [{ kind: 'report', tab: 'copyright', title: '🔁 ' + counts.copyrightDups + ' possible copies', sub: 'Posts that look like somebody else\'s older post', at: new Date() }] : []),
+      (counts.biz ? [{ kind: 'ad', tab: 'biz', title: '📱 ' + counts.biz + ' shop management plan(s)', sub: 'ABA payments to check', at: new Date() }] : []),
       (counts.shops ? [{ kind: 'ad', tab: 'shops', title: '🛍 ' + counts.shops + ' shop request(s)', sub: 'New shops to check, or branch plans paid by ABA', at: new Date() }] : []),
       (counts.viewReviews ? [{ kind: 'report', tab: 'views', title: '🔍 ' + counts.viewReviews + ' views to check', sub: 'Views that jumped in a strange way, or a person counting too many views', at: new Date() }] : [])
     ).sort((p, q2) => new Date(q2.at) - new Date(p.at)).slice(0, 40);

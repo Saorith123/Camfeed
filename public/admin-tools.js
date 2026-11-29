@@ -2,13 +2,13 @@
    Everything shown comes from the server as TEXT (never inserted as HTML). Uses the page's currentUser / savedAdminKey. */
 (function () {
   'use strict';
-  var TABS = [['inbox', '🔔 Inbox'], ['overview', '📊 Overview'], ['umanage', '👥 Users'], ['chats', '💬 Chats'], ['content', '📝 Content'], ['audit', '🧾 Activity Log'], ['live', '🔴 Live'], ['sounds', '🎵 Sounds'], ['ads', '📢 Ads'], ['party', '🎉 Party Room'], ['coins', '💎 Diamonds & Gifts'], ['stars', '⭐ Stars'], ['challenges', '🎯 Challenges'], ['system', '⚙️ System'], ['appcfg', '🧩 App features & lists'], ['perms', '👮 Admins & rights'], ['copyright', '©️ Copyright'], ['views', '🔍 Views check'], ['keywords', '🏷️ AI Keywords'], ['verify', '✔ Official accounts'], ['shops', '🛍 Shops']];
+  var TABS = [['inbox', '🔔 Inbox'], ['overview', '📊 Overview'], ['umanage', '👥 Users'], ['chats', '💬 Chats'], ['content', '📝 Content'], ['audit', '🧾 Activity Log'], ['live', '🔴 Live'], ['sounds', '🎵 Sounds'], ['ads', '📢 Ads'], ['party', '🎉 Party Room'], ['coins', '💎 Diamonds & Gifts'], ['stars', '⭐ Stars'], ['challenges', '🎯 Challenges'], ['system', '⚙️ System'], ['appcfg', '🧩 App features & lists'], ['perms', '👮 Admins & rights'], ['copyright', '©️ Copyright'], ['views', '🔍 Views check'], ['keywords', '🏷️ AI Keywords'], ['verify', '✔ Official accounts'], ['shops', '🛍 Shops'], ['biz', '📱 Shop management']];
   // the menu, in groups (left side on a computer, on top on a phone)
   var GROUPS = [
     ['🏠 Start', ['inbox', 'overview', 'audit']],
     ['👥 People', ['umanage', 'users', 'accounts', 'verify', 'chats']],
     ['🛡️ Content & safety', ['reports', 'copyright', 'content', 'keywords', 'posts', 'live']],
-    ['💰 Money', ['monetization', 'views', 'coins', 'ads', 'shops']],
+    ['💰 Money', ['monetization', 'views', 'coins', 'ads', 'shops', 'biz']],
     ['🎉 Fun', ['party', 'challenges', 'stars', 'sounds']],
     ['⚙️ Settings', ['system', 'appcfg', 'perms']],
   ];
@@ -1128,6 +1128,71 @@
                 el('div', { style: 'font-size:12.5px;color:#65676b', text: '👤 ' + (((x.first_name || '') + ' ' + (x.last_name || '')).trim() || '—') + (x.public_id ? ' · ' + x.public_id : '') + ' · ' + x.n_items + AT(' ផលិតផល', ' products') + ' · 👁 ' + (x.views || 0) + ' · ' + ago(x.updated_at) })])]),
             x.note ? el('div', { style: 'font-size:12.5px;color:#9b1229;margin-top:4px', text: '📝 ' + x.note }) : null,
             acts, more].filter(Boolean)));
+        });
+      });
+    }
+    load();
+  }
+
+  // ---------- 📱 Shop management (stock + money + repairs + pawn): one price for the whole system, ABA payments, the shops ----------
+  function bizAdmin(body) {
+    var st = { status: 'pending' };
+    var top = el('div', { class: 'at-card' }), reqs = el('div', { class: 'at-card', style: 'margin-top:14px' }), list = el('div', { class: 'at-card', style: 'margin-top:14px' });
+    body.appendChild(top); body.appendChild(reqs); body.appendChild(list);
+    function num(v, w) { return el('input', { class: 'at-in', type: 'number', min: '0', step: 'any', value: String(v), style: 'width:' + (w || 90) + 'px' }); }
+    function load() {
+      adm('/api/admin/biz', { action: 'list', status: st.status }).then(function (d) {
+        if (!d.success) { top.textContent = d.error || 'Failed'; return; }
+        var c = d.cfg || {};
+        top.textContent = '';
+        top.appendChild(el('div', { class: 'at-h', text: AT('📱 ប្រព័ន្ធគ្រប់គ្រងហាង · តម្លៃ', '📱 Shop management · price') }));
+        top.appendChild(el('div', { style: 'color:#65676b;font-size:13.5px;line-height:1.6', text: AT('តម្លៃតែមួយ រួមមុខងារទាំងអស់ (ស្តុក លុយ ជួសជុល បញ្ចាំ)។ ដាច់ពីតម្លៃមីនុយ។ ខែ និងឆ្នាំ = 0 → ឥតគិតថ្លៃ (មិនពិនិត្យ)។ ពេលផុតកំណត់ ហាងមើលទិន្នន័យបាន តែកត់ថ្មីមិនបាន (មិនលុបអ្វីទេ)។',
+          'One price for every part (stock, money, repairs, pawn). Separate from the menu price. Month and year = 0 → free (nothing checked). When it ends, the shop can still look at its data but not record new things (nothing is deleted).') }));
+        var tr = num(c.trial, 70), m = num(c.month), y = num(c.year), sf = num(c.staff, 70);
+        function row(t, i) { return el('div', { style: 'display:flex;gap:8px;align-items:center;margin:5px 0' }, [el('span', { style: 'min-width:220px', text: t }), i]); }
+        top.appendChild(row(AT('🎁 សាកល្បងឥតគិតថ្លៃ (ថ្ងៃ)', '🎁 Free trial (days)'), tr));
+        top.appendChild(row(AT('💵 តម្លៃ $ / ខែ', '💵 Price $ / month'), m));
+        top.appendChild(row(AT('💵 តម្លៃ $ / ឆ្នាំ', '💵 Price $ / year'), y));
+        top.appendChild(row(AT('👥 បុគ្គលិករួមក្នុងគម្រោង', '👥 Staff included'), sf));
+        top.appendChild(el('button', { class: 'btn-sm', text: AT('💾 រក្សាទុកតម្លៃ', '💾 Save prices'), onclick: function () {
+          adm('/api/admin/biz', { action: 'cfg', trial: tr.value, month: m.value, year: y.value, staff: sf.value }).then(function (r) { if (r.success) load(); else alert(r.error || 'Failed'); });
+        } }));
+        // payments
+        reqs.textContent = '';
+        reqs.appendChild(el('div', { class: 'at-h', text: AT('💳 ការបង់ប្រាក់ (ABA)', '💳 Payments (ABA)') }));
+        var tabs = el('div', { class: 'at-row', style: 'gap:8px;flex-wrap:wrap' });
+        [['pending', AT('⏳ ត្រូវពិនិត្យ', '⏳ To check')], ['approved', AT('✅ បានអនុម័ត', '✅ Approved')], ['rejected', AT('✖ មិនអនុម័ត', '✖ Not approved')]].forEach(function (t) {
+          tabs.appendChild(el('button', { class: 'btn-sm' + (st.status === t[0] ? '' : ' btn-gray'), text: t[1], onclick: function () { st.status = t[0]; load(); } }));
+        });
+        reqs.appendChild(tabs);
+        if (!d.requests.length) reqs.appendChild(empty(AT('គ្មាន', 'Nothing here')));
+        d.requests.forEach(function (q) {
+          function decide(ok) {
+            var note = ''; if (!ok) { note = prompt(AT('មូលហេតុ (ម្ចាស់ហាងនឹងឃើញ)៖', 'Reason (the owner will see it):'), AT('មិនទាន់ឃើញប្រាក់ចូល', 'The money has not arrived')); if (note === null) return; }
+            adm('/api/admin/biz', { action: 'decide', id: q.id, ok: ok, note: note }).then(function (r) { if (r.success) load(); else alert(r.error || 'Failed'); });
+          }
+          reqs.appendChild(el('div', { style: 'border-bottom:1px solid #eee;padding:10px 0' }, [
+            el('div', { style: 'font-weight:800', text: '📱 ' + q.shop + ' · 👤 ' + (q.owner || '—') }),
+            el('div', { style: 'font-size:13.5px', text: (q.period === 'year' ? AT('1 ឆ្នាំ', '1 year') : AT('1 ខែ', '1 month')) + ' · $' + Number(q.usd).toFixed(2) + ' · 👥 ' + q.staff + (q.ref ? ' · Ref: ' + q.ref : '') + ' · ' + ago(q.created_at) }),
+            q.receipt ? el('a', { href: q.receipt, target: '_blank', rel: 'noopener' }, [el('img', { src: q.receipt, loading: 'lazy', style: 'max-width:200px;max-height:260px;border-radius:8px;margin-top:6px;display:block' })]) : null,
+            q.note ? el('div', { style: 'font-size:12.5px;color:#9b1229', text: '📝 ' + q.note }) : null,
+            q.status === 'pending' ? el('div', { class: 'at-row', style: 'gap:6px;margin-top:6px' }, [
+              el('button', { class: 'btn-sm btn-green', text: AT('✅ ប្រាក់ចូលហើយ · បើកគម្រោង', '✅ Money arrived · start the plan'), onclick: function () { decide(true); } }),
+              el('button', { class: 'btn-sm btn-gray', text: AT('✖ មិនអនុម័ត', '✖ Not approve'), onclick: function () { decide(false); } })]) : null].filter(Boolean)));
+        });
+        // the shops
+        list.textContent = '';
+        list.appendChild(el('div', { class: 'at-h', text: AT('🏪 ហាងដែលប្រើ (', '🏪 Shops using it (') + d.shops.length + ')' }));
+        d.shops.forEach(function (z) {
+          var F = z.features || {};
+          list.appendChild(el('div', { style: 'border-bottom:1px solid #eee;padding:9px 0;font-size:13.5px' }, [
+            el('div', { style: 'font-weight:800', text: (z.kind === 'general' ? '🛒 ' : '📱 ') + z.name + ' · 👤 ' + (z.owner || '—') }),
+            el('div', { style: 'color:#65676b', text: z.goods + AT(' ទំនិញ · 👥 ', ' goods · 👥 ') + z.staff + ' · ' + [F.imei ? 'IMEI' : '', F.repair ? '🛠' : '', F.pawn ? '💸' : ''].filter(Boolean).join(' ') + ' · ' + AT('ចាប់ផ្ដើម ', 'since ') + fmt(z.created_at) + (z.plan_ends ? AT(' · គម្រោងដល់ ', ' · plan until ') + fmt(z.plan_ends) : '') + (z.last_at ? AT(' · ប្រើចុងក្រោយ ', ' · last used ') + ago(z.last_at) : '') }),
+            el('button', { class: 'btn-sm btn-gray', style: 'margin-top:4px', text: AT('🎁 ផ្ដល់ថ្ងៃ / បុគ្គលិក', '🎁 Give days / staff'), onclick: function () {
+              var days = prompt(AT('ប្រើបានរហូតដល់ប៉ុន្មានថ្ងៃទៀត?', 'Usable for how many more days?'), '30'); if (days === null) return;
+              var staff = prompt(AT('បុគ្គលិកបានប៉ុន្មាននាក់?', 'How many staff?'), '3'); if (staff === null) return;
+              adm('/api/admin/biz', { action: 'give', id: z.id, days: days, staff: staff }).then(function (r) { if (r.success) load(); else alert(r.error || 'Failed'); });
+            } })]));
         });
       });
     }
@@ -3003,7 +3068,7 @@
 
   // ---------- wiring ----------
   window.onAdminTab = function (tab) {
-    if (tab === 'inbox') loadInbox(); else if (tab === 'overview') loadOverview(); else if (tab === 'umanage') { if (!document.getElementById('uQuery')) buildUsers(); } else if (tab === 'content') { if (!document.getElementById('cQuery')) buildContent(); } else if (tab === 'audit') loadAudit(true); else if (tab === 'system') loadSystem(); else if (tab === 'monetization') loadMonetizationAdmin(); else if (tab === 'ads') loadAdsAdmin(); else if (tab === 'live') loadLiveAdmin(); else if (tab === 'sounds') loadSoundsAdmin(); else if (tab === 'party') { var pp = document.getElementById('panel-party'); pp.textContent = ''; partyAdmin(pp); } else if (tab === 'coins') { var pc = document.getElementById('panel-coins'); pc.textContent = ''; coinsAdmin(pc); } else if (tab === 'stars') { var ps = document.getElementById('panel-stars'); ps.textContent = ''; starsAdmin(ps); } else if (tab === 'challenges') { var pg = document.getElementById('panel-challenges'); pg.textContent = ''; challengesAdmin(pg); } else if (tab === 'appcfg') { var pa = document.getElementById('panel-appcfg'); pa.textContent = ''; appConfigAdmin(pa); } else if (tab === 'perms') { var pp2 = document.getElementById('panel-perms'); pp2.textContent = ''; permsAdmin(pp2); } else if (tab === 'reports') { chatReportsAdmin(); } else if (tab === 'copyright') { var pcr = document.getElementById('panel-copyright'); pcr.textContent = ''; copyrightAdmin(pcr); } else if (tab === 'views') { var pvw = document.getElementById('panel-views'); pvw.textContent = ''; viewsAdmin(pvw); } else if (tab === 'chats') { if (!document.getElementById('chatQ')) loadChatsAdmin(); } else if (tab === 'keywords') { var pkw = document.getElementById('panel-keywords'); pkw.textContent = ''; keywordsAdmin(pkw); } else if (tab === 'verify') { var pvf = document.getElementById('panel-verify'); pvf.textContent = ''; verifyAdmin(pvf); } else if (tab === 'shops') { var psh = document.getElementById('panel-shops'); psh.textContent = ''; shopsAdmin(psh); }
+    if (tab === 'inbox') loadInbox(); else if (tab === 'overview') loadOverview(); else if (tab === 'umanage') { if (!document.getElementById('uQuery')) buildUsers(); } else if (tab === 'content') { if (!document.getElementById('cQuery')) buildContent(); } else if (tab === 'audit') loadAudit(true); else if (tab === 'system') loadSystem(); else if (tab === 'monetization') loadMonetizationAdmin(); else if (tab === 'ads') loadAdsAdmin(); else if (tab === 'live') loadLiveAdmin(); else if (tab === 'sounds') loadSoundsAdmin(); else if (tab === 'party') { var pp = document.getElementById('panel-party'); pp.textContent = ''; partyAdmin(pp); } else if (tab === 'coins') { var pc = document.getElementById('panel-coins'); pc.textContent = ''; coinsAdmin(pc); } else if (tab === 'stars') { var ps = document.getElementById('panel-stars'); ps.textContent = ''; starsAdmin(ps); } else if (tab === 'challenges') { var pg = document.getElementById('panel-challenges'); pg.textContent = ''; challengesAdmin(pg); } else if (tab === 'appcfg') { var pa = document.getElementById('panel-appcfg'); pa.textContent = ''; appConfigAdmin(pa); } else if (tab === 'perms') { var pp2 = document.getElementById('panel-perms'); pp2.textContent = ''; permsAdmin(pp2); } else if (tab === 'reports') { chatReportsAdmin(); } else if (tab === 'copyright') { var pcr = document.getElementById('panel-copyright'); pcr.textContent = ''; copyrightAdmin(pcr); } else if (tab === 'views') { var pvw = document.getElementById('panel-views'); pvw.textContent = ''; viewsAdmin(pvw); } else if (tab === 'chats') { if (!document.getElementById('chatQ')) loadChatsAdmin(); } else if (tab === 'keywords') { var pkw = document.getElementById('panel-keywords'); pkw.textContent = ''; keywordsAdmin(pkw); } else if (tab === 'verify') { var pvf = document.getElementById('panel-verify'); pvf.textContent = ''; verifyAdmin(pvf); } else if (tab === 'shops') { var psh = document.getElementById('panel-shops'); psh.textContent = ''; shopsAdmin(psh); } else if (tab === 'biz') { var pbz = document.getElementById('panel-biz'); pbz.textContent = ''; bizAdmin(pbz); }
   };
   window.onAdminUnlocked = function () {
     switchAdminTab('inbox');
