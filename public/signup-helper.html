@@ -111,6 +111,9 @@
     <div class="row3"><select id="dd"></select><select id="mm"></select><select id="yy"></select></div>
     <label for="pw">ពាក្យសម្ងាត់</label>
     <div class="pw"><input id="pw" type="text" autocomplete="off" placeholder="ទុកទទេ = បង្កើតឲ្យដោយស្វ័យប្រវត្តិ"><button type="button" id="gen">🎲</button></div>
+    <label for="ref">👥 អ្នកណែនាំ <span style="font-weight:500">(មិនចាំបាច់ · លេខណែនាំ ៦ ខ្ទង់ ឬលេខទូរសព្ទរបស់អ្នកណែនាំ)</span></label>
+    <input id="ref" autocomplete="off" inputmode="numeric" placeholder="ឧ. 482915 ឬ 012 345 678">
+    <div class="hint" id="refName" style="margin:6px 2px 0;font-weight:700"></div>
     <button class="btn" id="go">✅ បង្កើតគណនី</button>
     <div class="msg" id="msg"></div>
   </div>
@@ -248,19 +251,22 @@
     if (!first || !last) return bad('សូមបញ្ចូលនាមត្រកូល និងនាមខ្លួន');
     if (!d || !m || !y) return bad('សូមជ្រើសថ្ងៃខែឆ្នាំកំណើត');
     var pw = $('pw').value.trim(); if (pw && pw.length < 6) return bad('ពាក្យសម្ងាត់ត្រូវមានយ៉ាងតិច ៦ តួ');
+    var ref = $('ref').value.trim();
+    if (ref && refOk === false) return bad('រកអ្នកណែនាំមិនឃើញ · សូមពិនិត្យលេខណែនាំ ឬលេខទូរសព្ទ');
     var btn = $('go'); btn.disabled = true; btn.textContent = 'កំពុងបង្កើត…';
     fetch('/api/admin/create-user', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
       adminEmail: user.email, adminKey: pin(), kind: kind, phone: phone, loginEmail: email, firstName: last, lastName: first, gender: gender, country: 'Cambodia',
-      birthdate: d + '-' + m + '-' + y, password: pw }) })
+      birthdate: d + '-' + m + '-' + y, password: pw, ref: ref }) })
       .then(function (r) { return r.json(); })
       .then(function (x) {
         btn.disabled = false; btn.textContent = '✅ បង្កើតគណនី';
         if (!x.success) {
           var e = x.error || '';
           if (/PIN|Denied/i.test(e)) { try { sessionStorage.removeItem(KEY_S); localStorage.removeItem(KEY_L); } catch (z) {} showGate('pin'); return; }
-          return bad(/already/i.test(e) ? (kind === 'phone' ? 'លេខនេះមានគណនីរួចហើយ' : 'Gmail នេះមានគណនីរួចហើយ') : /phone number is not valid/i.test(e) ? 'លេខទូរសព្ទមិនត្រឹមត្រូវ' : (e || 'បង្កើតមិនបាន'));
+          return bad(x.code === 'ref' ? 'រកអ្នកណែនាំមិនឃើញ · សូមពិនិត្យ ID ឬលេខទូរសព្ទ' : /already/i.test(e) ? (kind === 'phone' ? 'លេខនេះមានគណនីរួចហើយ' : 'Gmail នេះមានគណនីរួចហើយ') : /phone number is not valid/i.test(e) ? 'លេខទូរសព្ទមិនត្រឹមត្រូវ' : (e || 'បង្កើតមិនបាន'));
         }
         showDone(x.name, x.kind === 'phone' ? ('0' + String(x.login).replace(/^\+855/, '')) : x.login, x.tempPassword || pw, false);
+        if (x.referrer) $('dHint').textContent += ' · 👥 អ្នកណែនាំ៖ ' + x.referrer;
         addStat();
       }).catch(function () { btn.disabled = false; btn.textContent = '✅ បង្កើតគណនី'; bad('មានបញ្ហាបណ្ដាញ សូមព្យាយាមម្ដងទៀត'); });
   };
@@ -268,7 +274,19 @@
   function credText() { var r = lastResult; return (r.reset ? 'ពាក្យសម្ងាត់ CamFeed ថ្មីរបស់អ្នក៖' : 'សួស្ដី ' + r.name + '! គណនី CamFeed របស់អ្នក៖') + '\nឈ្មោះចូល៖ ' + r.login + '\nពាក្យសម្ងាត់៖ ' + r.pw + '\nចូលនៅ៖ ' + SITE + '\nសូមប្ដូរពាក្យសម្ងាត់ក្នុង ការកំណត់ ក្រោយចូលលើកដំបូង។'; }
   $('copy').onclick = function () { if (!lastResult) return; (navigator.clipboard ? navigator.clipboard.writeText(credText()) : Promise.reject()).then(function () { toast('✅ បានចម្លង'); }, function () { toast('ចម្លងមិនបាន'); }); };
   $('share').onclick = function () { if (!lastResult) return; if (navigator.share) navigator.share({ title: 'CamFeed', text: credText() }).catch(function () {}); else $('copy').onclick(); };
-  $('again').onclick = function () { ['phone', 'email', 'first', 'last', 'pw', 'rId', 'rPw'].forEach(function (id) { $(id).value = ''; }); $('dd').value = ''; $('mm').value = ''; $('yy').value = ''; lastResult = null; showForm(); $('phone').focus(); };
+  // 👥 the inviter: their name is shown as soon as the ID / phone number is typed (to be sure it is the right person)
+  var refOk = null, refT = null;
+  $('ref').oninput = function () {
+    clearTimeout(refT); refOk = null; var v = $('ref').value.trim(); $('refName').textContent = '';
+    if (!v) return;
+    refT = setTimeout(function () {
+      fetch('/api/admin/referrer-lookup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ adminEmail: user.email, adminKey: pin(), ref: v }) })
+        .then(function (r) { return r.json(); })
+        .then(function (x) { if ($('ref').value.trim() !== v) return; refOk = !!x.found; $('refName').style.color = x.found ? '#15803d' : '#dc2626'; $('refName').textContent = x.found ? '✅ ' + x.name : '❌ រកមិនឃើញ'; })
+        .catch(function () {});
+    }, 500);
+  };
+  $('again').onclick = function () { $('ref').value = ''; $('refName').textContent = ''; refOk = null; ['phone', 'email', 'first', 'last', 'pw', 'rId', 'rPw'].forEach(function (id) { $(id).value = ''; }); $('dd').value = ''; $('mm').value = ''; $('yy').value = ''; lastResult = null; showForm(); $('phone').focus(); };
 
   fillDates();
   if (!user || !user.email) showGate('login'); else if (!pin()) showGate('pin'); else showForm();

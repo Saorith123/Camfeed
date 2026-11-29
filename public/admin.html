@@ -209,6 +209,7 @@
                         <option value="Cambodia">Cambodia</option><option value="Thailand">Thailand</option><option value="Vietnam">Vietnam</option><option value="China">China</option><option value="Japan">Japan</option><option value="South Korea">South Korea</option><option value="France">France</option><option value="Australia">Australia</option><option value="United States">United States</option><option value="Canada">Canada</option><option value="United Kingdom">United Kingdom</option><option value="Other">Other</option>
                     </select>
                     <input id="acPassword" type="text" maxlength="128" placeholder="Password (leave empty to make a random one)" style="padding:10px;border:1px solid #ccd0d5;border-radius:8px;">
+                    <input id="acRef" type="text" maxlength="80" placeholder="👥 Invited by (optional): their 6-digit invite number or phone number" style="padding:10px;border:1px solid #ccd0d5;border-radius:8px;">
                     <button type="button" id="acCreateBtn" onclick="adminCreateUser()" style="padding:11px;border:0;border-radius:8px;background:#1877f2;color:#fff;font-weight:700;cursor:pointer;">Create account</button>
                 </div>
                 <hr style="margin:22px 0;border:0;border-top:1px solid #e4e6eb;">
@@ -305,7 +306,8 @@
                 phone: document.getElementById('acPhone').value.trim(), loginEmail: document.getElementById('acEmail').value.trim(),
                 firstName: document.getElementById('acLast').value.trim(), lastName: document.getElementById('acFirst').value.trim(),   // 🇰🇭 surname first
                 gender: document.getElementById('acGender').value, country: document.getElementById('acCountry').value,
-                birthdate: b ? `${b.slice(8, 10)}-${b.slice(5, 7)}-${b.slice(0, 4)}` : '', password: document.getElementById('acPassword').value
+                birthdate: b ? `${b.slice(8, 10)}-${b.slice(5, 7)}-${b.slice(0, 4)}` : '', password: document.getElementById('acPassword').value,
+                ref: document.getElementById('acRef').value.trim()
             };
             btn.disabled = true;
             try {
@@ -314,9 +316,10 @@
                 if (d.success) {
                     const lines = ['✅ Account created for ' + d.name, 'Login: ' + d.login + (d.kind === 'phone' ? ' (log in with this phone number)' : '')];
                     lines.push(d.tempPassword ? 'Temporary password: ' + d.tempPassword : 'Password: the one you typed');
+                    if (d.referrer) lines.push('👥 Invited by: ' + d.referrer + ' (they get the invite reward when this person finishes the steps)');
                     lines.push('Send these to the person on Telegram. Tell them to change the password in Settings → Login and security → Change password.');
                     showAcResult(true, lines);
-                    ['acPhone', 'acEmail', 'acFirst', 'acLast', 'acPassword'].forEach(id => { document.getElementById(id).value = ''; });
+                    ['acPhone', 'acEmail', 'acFirst', 'acLast', 'acPassword', 'acRef'].forEach(id => { document.getElementById(id).value = ''; });
                 } else showAcResult(false, ['❌ ' + (d.error || 'Could not create the account.')]);
             } catch (e) { showAcResult(false, ['❌ Server connection error.']); }
             btn.disabled = false;

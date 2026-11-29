@@ -614,7 +614,7 @@
                 needEmailOrPhone: 'Please enter a valid Gmail / email or phone number.',
                 pickCountryFirst: 'Please choose your country below so we can read your phone number.',
                 tabEmail: 'Gmail / Email', tabPhone: 'Phone number', needPhone: 'Please enter a valid phone number.',
-                badRef: 'The referral number must be 15 digits (or leave it empty).',
+                badRef: 'The referral number must be 6 digits (or leave it empty).',
                 phoneSoon: 'Sign-up with a phone number will be available soon. If you want to use a phone number, please contact the admin directly on Telegram @Camfeed, or use Gmail for now.',
             phoneResetPaused: 'Password reset by phone number will be available soon. Please contact the admin directly on Telegram @Camfeed.',
             contactTg: '💬 Contact admin on Telegram @Camfeed',
@@ -634,7 +634,7 @@
                 needEmailOrPhone: 'សូមបញ្ចូល Gmail / អ៊ីមែល ឬលេខទូរស័ព្ទត្រឹមត្រូវ។',
                 pickCountryFirst: 'សូមជ្រើសរើសប្រទេសរបស់អ្នកខាងក្រោម ដើម្បីឱ្យយើងអានលេខទូរស័ព្ទរបស់អ្នក។',
                 tabEmail: 'Gmail / អ៊ីមែល', tabPhone: 'លេខទូរស័ព្ទ', needPhone: 'សូមបញ្ចូលលេខទូរស័ព្ទត្រឹមត្រូវ។',
-                badRef: 'លេខណែនាំត្រូវមាន 15 ខ្ទង់ (ឬទុកឱ្យទទេក៏បាន)។',
+                badRef: 'លេខណែនាំត្រូវមាន 6 ខ្ទង់ (ឬទុកឱ្យទទេក៏បាន)។',
                 phoneSoon: 'ការចុះឈ្មោះដោយលេខទូរស័ព្ទ នឹងបើកឱ្យដំណើរការនៅពេលឆាប់ៗនេះ។ បងប្អូនចង់ប្រើដោយលេខទូរស័ព្ទ សូមទាក់ទង admin ផ្ទាល់តាម Telegram @Camfeed ឬប្រើ Gmail សិន។',
             phoneResetPaused: 'ការកំណត់ពាក្យសម្ងាត់ដោយលេខទូរស័ព្ទ នឹងបើកឱ្យដំណើរការនៅពេលឆាប់ៗនេះ។ សូមទាក់ទង admin ផ្ទាល់តាម Telegram @Camfeed។',
             contactTg: '💬 ទាក់ទង admin តាម Telegram @Camfeed',
@@ -1314,7 +1314,7 @@
                     country: document.getElementById('country').value,
                     turnstileToken: getTurnstileToken(),
                     emailToken: signupEmailToken,
-                    ref: (function () { try { var typed = ((document.getElementById('regRef') || {}).value || '').replace(/[\u17E0-\u17E9]/g, function (c) { return String(c.charCodeAt(0) - 0x17E0); }).replace(/[\s\-\u200B-\u200D\uFEFF]/g, ''); return (/^\d{15}$/.test(typed) ? typed : '') || localStorage.getItem('camfeed_ref') || undefined; } catch (e) { return undefined; } })()
+                    ref: (function () { try { var typed = ((document.getElementById('regRef') || {}).value || '').replace(/[\u17E0-\u17E9]/g, function (c) { return String(c.charCodeAt(0) - 0x17E0); }).replace(/[\s\-\u200B-\u200D\uFEFF]/g, ''); return (/^(\d{6}|\d{15})$/.test(typed) ? typed : '') || localStorage.getItem('camfeed_ref') || undefined; } catch (e) { return undefined; } })()
                 };
                 if (signupChannel === 'phone') {     // phone sign-up: the verified number is the identity, no e-mail
                     latestUserData.phone = latestUserData.email;
@@ -1495,7 +1495,7 @@
     </script>
     <script>
     // an invitation link (…/index.html?ref=<15-digit code>) is remembered until the new account is created
-    (function () { try { var r = new URLSearchParams(location.search).get('ref'); if (/^\d{15}$/.test(r || '')) { localStorage.setItem('camfeed_ref', r); var ri = document.getElementById('regRef'); if (ri) ri.value = r; } } catch (e) {} })();
+    (function () { try { var r = new URLSearchParams(location.search).get('ref'); if (/^(\d{6}|\d{15})$/.test(r || '')) { localStorage.setItem('camfeed_ref', r); var ri = document.getElementById('regRef'); if (ri) ri.value = r; } } catch (e) {} })();
     </script>
 <script>
 /* the phone app opens this page with ?start=register (sign up) or ?start=reset (forgot password) */

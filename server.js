@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 270;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 272;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🛠️ Maintenance (e.g. while the database moves): Render › Environment › MAINTENANCE_MODE = 1 → nothing is read or written.
 // The app shows "CamFeed is being improved" and tries again by itself; the website shows maintenance.html. Remove it (or 0) to open again.
@@ -3604,11 +3604,38 @@ function makeTempPassword() {
 }
 const cleanName = (v) => String(v || '').replace(/\s+/g, ' ').trim().slice(0, 60);
 
+// 👥 the person who invited a new account (an account made by hand by CamFeed): their CamFeed ID (15 digits, or a link with it),
+//    their phone number or their e-mail → { email, name } or null
+async function findReferrer(raw) {
+  const v = String(raw || '').trim();
+  if (!v) return null;
+  const id = (v.match(/\d{15}/) || [])[0];
+  let r = null;
+  if (id) r = (await pool.query('SELECT email, first_name, last_name FROM users WHERE public_id = $1 LIMIT 1', [id])).rows[0];
+  const short = v.replace(/[\s-]/g, '');
+  if (!r && /^\d{6}$/.test(short)) { await refCodeCol(); r = (await pool.query('SELECT email, first_name, last_name FROM users WHERE ref_code = $1 LIMIT 1', [short])).rows[0]; }
+  if (!r && /@/.test(v)) r = (await pool.query('SELECT email, first_name, last_name FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1', [v])).rows[0];
+  if (!r) { const ph = normalizePhone(v, 'Cambodia'); if (ph) r = (await pool.query('SELECT email, first_name, last_name FROM users WHERE phone = $1 OR email = $2 LIMIT 1', [ph, phoneEmail(ph)])).rows[0]; }
+  return r ? { email: r.email, name: `${r.first_name || ''} ${r.last_name || ''}`.trim() } : null;
+}
+app.post('/api/admin/referrer-lookup', async (req, res) => {
+  const b = req.body || {};
+  try {
+    const access = await verifyAdminAccess(b.adminEmail, b.adminKey);
+    if (!access.allowed) return res.status(403).json({ success: false, error: access.error });
+    const r = await findReferrer(b.ref);
+    res.json({ success: true, found: !!r, name: r ? r.name : '' });
+  } catch (e) { res.status(500).json({ success: false }); }
+});
+
 app.post('/api/admin/create-user', async (req, res) => {
   const b = req.body || {};
   try {
     const access = await verifyAdminAccess(b.adminEmail, b.adminKey);
     if (!access.allowed) return res.status(403).json({ success: false, error: access.error });
+    // 👥 who invited this person (optional): they get the invite reward when the new person completes the steps, as usual
+    const referrer = b.ref ? await findReferrer(b.ref) : null;
+    if (b.ref && String(b.ref).trim() && !referrer) return res.status(400).json({ success: false, code: 'ref', error: 'The inviter was not found. Check the CamFeed ID or phone number.' });
     const firstName = cleanName(b.firstName), lastName = cleanName(b.lastName);
     if (!firstName || !lastName) return res.status(400).json({ success: false, error: 'Please enter the first and the last name.' });
     const gender = ['Male', 'Female', 'Other'].includes(b.gender) ? b.gender : 'Male';
@@ -3639,9 +3666,13 @@ app.post('/api/admin/create-user', async (req, res) => {
        VALUES ($1, $2, $3, $4, $5, $6, $7, '', 'private', 'private', 'user', $8) RETURNING email`,
       [email, hashed, firstName, lastName, birth, gender, country, phoneE164]);
     if (phoneE164 === null) pool.query('UPDATE users SET email_verified = TRUE WHERE email = $1', [ins.rows[0].email]).catch(() => {});
+    // (no network mark: every account made by hand comes from CamFeed's own phone — that must not look like a trick)
+    if (referrer && referrer.email.toLowerCase() !== String(ins.rows[0].email).toLowerCase()) {
+      await pool.query("INSERT INTO referrals (referred_email, referrer_email, ip_hash, note) VALUES ($1, $2, NULL, 'made by CamFeed') ON CONFLICT (referred_email) DO NOTHING", [ins.rows[0].email, referrer.email]).catch((e) => console.error('[admin] referral:', e.message));
+    }
     console.log('[admin] an admin created an account by hand (' + (phoneE164 ? 'phone' : 'e-mail') + ')');
     audit(b.adminEmail, 'create-account', login, kind_for_audit(phoneE164));
-    res.status(201).json({ success: true, login, kind: phoneE164 ? 'phone' : 'email', name: `${firstName} ${lastName}`, tempPassword: generated ? password : undefined });
+    res.status(201).json({ success: true, login, kind: phoneE164 ? 'phone' : 'email', name: `${firstName} ${lastName}`, tempPassword: generated ? password : undefined, referrer: referrer ? referrer.name : '' });
   } catch (err) {
     if (err && err.code === '23505') return res.status(409).json({ success: false, error: 'This login already has an account.' });
     console.error('[admin] create-user error:', err.message);
@@ -5610,11 +5641,36 @@ function markActive(req, res, next) {
   } catch (e) { /* never block a request */ }
   next();
 }
+// 👥 a short invite number (6 digits, easy to say and type) for each person — made the first time it is needed;
+//    the old long CamFeed ID (15 digits) still works everywhere
+let refCodeReady = null;
+const refCodeCol = () => refCodeReady || (refCodeReady = pool.query('ALTER TABLE users ADD COLUMN IF NOT EXISTS ref_code VARCHAR(10)')
+  .then(() => pool.query('CREATE UNIQUE INDEX IF NOT EXISTS users_ref_code_uq ON users (ref_code) WHERE ref_code IS NOT NULL'))
+  .catch((e) => { refCodeReady = null; throw e; }));
+async function refCodeOf(email) {
+  await refCodeCol();
+  const cur = (await pool.query('SELECT ref_code FROM users WHERE email = $1', [email])).rows[0];
+  if (!cur) return '';
+  if (cur.ref_code) return cur.ref_code;
+  for (let i = 0; i < 12; i++) {
+    const c = String(100000 + require('crypto').randomInt(900000));            // 100000…999999 (never starts with 0)
+    try {
+      const u = await pool.query('UPDATE users SET ref_code = $2 WHERE email = $1 AND ref_code IS NULL RETURNING ref_code', [email, c]);
+      if (u.rows.length) return u.rows[0].ref_code;
+      return (await pool.query('SELECT ref_code FROM users WHERE email = $1', [email])).rows[0].ref_code || '';
+    } catch (e) { if (e.code !== '23505') throw e; }                            // taken: another number
+  }
+  return '';
+}
+// the invite number typed / in a link → the column to look it up in
+const refWhere = (code) => (/^\d{6}$/.test(code) ? 'ref_code' : /^\d{15}$/.test(code) ? 'public_id' : '');
+
 function recordReferral(newEmail, ref, ip) {
   const code = String(ref || '').trim();
-  if (!/^\d{15}$/.test(code)) return;
+  const col = refWhere(code);
+  if (!col) return;
   const ipHash = require('crypto').createHash('sha256').update(String(ip || '') + '|' + (process.env.JWT_SECRET || '')).digest('hex').slice(0, 32);   // only a hash is kept: to notice many "friends" from one network
-  pool.query('INSERT INTO referrals (referred_email, referrer_email, ip_hash) SELECT $1, email, $3 FROM users WHERE public_id = $2 AND email <> $1 ON CONFLICT (referred_email) DO NOTHING', [newEmail, code, ipHash]).catch(() => {});
+  refCodeCol().then(() => pool.query(`INSERT INTO referrals (referred_email, referrer_email, ip_hash) SELECT $1, email, $3 FROM users WHERE ${col} = $2 AND email <> $1 ON CONFLICT (referred_email) DO NOTHING`, [newEmail, code, ipHash])).catch(() => {});
 }
 async function creditReferral(referrer, cents) {
   await pool.query("INSERT INTO wallet_ledger (user_email, amount_cents, kind, note, created_by) VALUES ($1, $2, 'referral', $3, 'system')", [referrer, cents, 'A friend you invited finished the challenge']);
@@ -5684,7 +5740,7 @@ app.get('/api/monetization/status', async (req, res) => {
     const pk = await walletPockets(email).catch(() => null);
     const sources = (await pool.query("SELECT kind, SUM(amount_cents)::bigint AS cents FROM wallet_ledger WHERE user_email = $1 AND amount_cents > 0 AND kind NOT IN ('withdrawal_refund') GROUP BY kind ORDER BY 2 DESC", [email])).rows
       .map((x) => ({ kind: x.kind, amount: (Number(x.cents) - (x.kind === 'revenue_share' && pk ? pk.contentWait : 0)) / 100 })).filter((x) => x.amount > 0);   // views money not yet approved is not counted
-    res.json({ success: true, creatorProgramOpen: process.env.CREATOR_PROGRAM_OPEN === 'true', walletBalance: cents / 100, referralCount: Number(refs.rows[0] && refs.rows[0].n) || 0, referralCode: (me.rows[0] && me.rows[0].public_id) || '',
+    res.json({ success: true, creatorProgramOpen: process.env.CREATOR_PROGRAM_OPEN === 'true', walletBalance: cents / 100, referralCount: Number(refs.rows[0] && refs.rows[0].n) || 0, referralCode: (await refCodeOf(email).catch(() => '')) || (me.rows[0] && me.rows[0].public_id) || '',
       referralRules: { reward: rr.rewardCents / 100, days: rr.days, posts: rr.posts, windowDays: rr.windowDays }, referralEarned: earned / 100,
       referrals: invited.map((x) => { const done = Math.min(steps, (x.days_done || 0) + (x.posts_done || 0)); return { name: `${x.first_name || ''} ${x.last_name || ''}`.trim(), status: x.status, daysDone: x.days_done || 0, postsDone: x.posts_done || 0, joined: x.created_at, note: x.status === 'review' || x.status === 'rejected' ? '' : '', progress: x.status === 'rewarded' ? rr.rewardCents / 100 : (x.status === 'progress' ? Math.round(rr.rewardCents * done / steps) / 100 : 0), reward: rr.rewardCents / 100 }; }),
       followersCount: st.followers, totalViews: st.views, postsCount: st.posts, accountAgeDays: st.ageDays,
