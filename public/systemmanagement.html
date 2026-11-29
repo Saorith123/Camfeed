@@ -74,7 +74,7 @@
     <div id="mine"></div>
 
     <a class="card go" href="shop.html"><div class="ic">🛍</div><div style="flex:1"><h3 data-t="r1"></h3><p data-t="r1d"></p><span class="open" data-t="openS"></span></div><div class="arr">›</div></a>
-    <div class="card"><div class="ic">📦</div><div><h3 data-t="s1"></h3><p data-t="s1d"></p><span class="soon" data-t="soonS"></span></div></div>
+    <a class="card go" href="biz.html"><div class="ic">📱</div><div style="flex:1"><h3 data-t="s1"></h3><p data-t="s1d"></p><span class="open" data-t="openB"></span></div><div class="arr">›</div></a>
     <div class="card"><div class="ic">🏪</div><div><h3 data-t="o1"></h3><p data-t="o1d"></p><span class="soon" data-t="soonS"></span></div></div>
 
 
@@ -85,24 +85,24 @@
 (function () {
   var T = {
     km: {
-      title: 'ប្រព័ន្ធគ្រប់គ្រង', soon: '🆕 មីនុយ និងហាងប្រើបានហើយ', soonS: 'មកដល់ឆាប់ៗ', openS: '✅ ប្រើបានហើយ · ឥតគិតថ្លៃ',
+      title: 'ប្រព័ន្ធគ្រប់គ្រង', soon: '🆕 មីនុយ និងគ្រប់គ្រងហាង ប្រើបានហើយ', soonS: 'មកដល់ឆាប់ៗ', openS: '✅ ប្រើបានហើយ · ឥតគិតថ្លៃ',
       intro: 'ឧបករណ៍គ្រប់គ្រងអាជីវកម្មរបស់អ្នក នៅក្នុង CamFeed តែមួយ — សម្រាប់ហាង ភោជនីយដ្ឋាន និងអាជីវកម្មគ្រប់ប្រភេទ។',
       r1: 'មីនុយ និងហាងរបស់ខ្ញុំ', r1d: 'ដាក់រូប ឈ្មោះ និងតម្លៃផលិតផល ឬម្ហូប ហើយទទួលលីងមួយ សម្រាប់ផ្ញើឲ្យអតិថិជនមើល។',
-      s1: 'គ្រប់គ្រងទំនិញក្នុងស្តុក', s1d: 'ទំនិញចូល-ចេញ ចំនួននៅសល់ ការជូនដំណឹងពេលទំនិញជិតអស់។',
+      s1: 'គ្រប់គ្រងហាង · ស្តុក និងលុយ', s1d: 'ស្តុក (IMEI) ការលក់ ការទិញចូល ចំណូល ចំណាយ កាបូប 💵 លុយសុទ្ធ និង 🏦 ធនាគារ (៛ និង $) បុគ្គលិក និងសិទ្ធិ ប្រវត្តិ និងរបាយការណ៍ចំណេញ។', openB: '✅ ប្រើបានហើយ',
       o1: 'ការគ្រប់គ្រងប្រភេទផ្សេងៗ', o1d: 'អតិថិជន បុគ្គលិក ចំណូល-ចំណាយ និងឧបករណ៍ផ្សេងទៀតសម្រាប់ហាងធំៗ។',
       free: 'គណនីធម្មតា', freeL: '<li>មុខងារមូលដ្ឋាន</li><li>ឥតគិតថ្លៃ</li>',
       pro: '⭐ Upgrade', proL: '<li>មុខងារពេញលេញ</li><li>ច្រើនហាង និងច្រើនបុគ្គលិក</li><li>របាយការណ៍លម្អិត</li>',
-      note: 'ស្តុក និងចំណូល-ចំណាយ កំពុងរៀបចំ។ សូមរង់ចាំការជូនដំណឹងពី CamFeed!'
+      note: 'ជួសជុល បញ្ចាំ និងបិទបញ្ជីចុងវេន កំពុងរៀបចំ។ សូមរង់ចាំការជូនដំណឹងពី CamFeed!'
     },
     en: {
-      title: 'System Management', soon: '🆕 Menu and shop are ready', soonS: 'Coming soon', openS: '✅ Ready · free',
+      title: 'System Management', soon: '🆕 Menu and shop management are ready', soonS: 'Coming soon', openS: '✅ Ready · free',
       intro: 'Tools to run your business, inside CamFeed — for shops, restaurants and every kind of business.',
       r1: 'My menu and shop', r1d: 'Add pictures, names and prices of your products or food, and get one link to send to customers.',
-      s1: 'Stock management', s1d: 'Goods in and out, what is left, alerts when something is running low.',
+      s1: 'Shop management · stock and money', s1d: 'Stock (IMEI), sales, buying in, income, expenses, 💵 cash and 🏦 bank wallets (៛ and $), staff with rights, history and profit reports.', openB: '✅ Ready',
       o1: 'Other management tools', o1d: 'Customers, staff, income and expenses, and more for big shops.',
       free: 'Normal account', freeL: '<li>Basic features</li><li>Free</li>',
       pro: '⭐ Upgrade', proL: '<li>All features</li><li>Several shops / staff</li><li>Detailed reports</li>',
-      note: 'Stock and income-expense are being prepared. Watch for news from CamFeed!'
+      note: 'Repairs, pawn and end-of-shift closing are being prepared. Watch for news from CamFeed!'
     }
   };
   var lang = 'km';
@@ -121,7 +121,7 @@
     if (!d || !d.success) return;
     var help = d.helping || [];
     if (d.role === 'staff') d.shops = [];
-    if (!d.shops.length && !help.length) return;
+    if (!d.shops.length && !help.length) return bizMine();
     var box = document.getElementById('mine'); box.className = 'mine';
     var h = document.createElement('h2'); h.textContent = km ? '🗂 ប្រព័ន្ធគ្រប់គ្រងរបស់ខ្ញុំ' : '🗂 My management systems'; box.appendChild(h);
     var sub = document.createElement('div'); sub.className = 'sub';
@@ -148,7 +148,22 @@
         a.appendChild(lg); a.appendChild(nm); a.appendChild(ar); box.appendChild(a);
       });
     }
-  }).catch(function () {});
+    bizMine();
+  }).catch(function () { bizMine(); });
+  function bizMine() {                                    // 📱 shop management I own or work in
+    fetch('/api/biz/me').then(function (r) { return r.json(); }).then(function (d) {
+      if (!d || !d.success || !d.biz) return;
+      var box = document.getElementById('mine');
+      if (!box.className) { box.className = 'mine'; var h = document.createElement('h2'); h.textContent = km ? '🗂 ប្រព័ន្ធគ្រប់គ្រងរបស់ខ្ញុំ' : '🗂 My management systems'; box.appendChild(h); }
+      var a = document.createElement('a'); a.href = 'biz.html';
+      var lg = document.createElement('div'); lg.className = 'lg'; lg.textContent = '📱';
+      var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = d.biz.name;
+      var st = document.createElement('span'); st.className = 'st'; st.textContent = (km ? 'គ្រប់គ្រងហាង · ' : 'Shop management · ') + (d.role === 'owner' ? (km ? 'ម្ចាស់' : 'Owner') : (km ? 'បុគ្គលិក' : 'Staff')) + ' · ' + (d.products || []).length + (km ? ' មុខទំនិញ' : ' goods');
+      nm.appendChild(st);
+      var ar = document.createElement('div'); ar.textContent = '›'; ar.style.cssText = 'font-size:24px;color:#1877f2;font-weight:700';
+      a.appendChild(lg); a.appendChild(nm); a.appendChild(ar); box.appendChild(a);
+    }).catch(function () {});
+  }
 })();
 </script>
 </body>

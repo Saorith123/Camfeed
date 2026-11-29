@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 281;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 283;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🛠️ Maintenance (e.g. while the database moves): Render › Environment › MAINTENANCE_MODE = 1 → nothing is read or written.
 // The app shows "CamFeed is being improved" and tries again by itself; the website shows maintenance.html. Remove it (or 0) to open again.
@@ -67,7 +67,7 @@ app.use((req, res, next) => {
 });
 
 // Server files must never be downloadable, even if one is dropped into /public by mistake
-const NEVER_SERVE = /^\/(server|auth|cleanup|mailer|signup-verification|telegram-login|telegram-gateway|tg-verify|phone-verification|public-ids|security|migrate-passwords|videoRecommendationRoutes|interests|tg-pay|coins|ad-rules|media-reacts|country|verify|gemini|ad-wallet|google-play|apk|cloudinary|wallet-pockets|admin-app|shops|earn-months|video-rating|post-sounds|package(-lock)?)\.(js|json)$|^\/\.|\.(env|map|log|sql|bak)$/i;
+const NEVER_SERVE = /^\/(server|auth|cleanup|mailer|signup-verification|telegram-login|telegram-gateway|tg-verify|phone-verification|public-ids|security|migrate-passwords|videoRecommendationRoutes|interests|tg-pay|coins|ad-rules|media-reacts|country|verify|gemini|ad-wallet|google-play|apk|cloudinary|wallet-pockets|admin-app|shops|biz|earn-months|video-rating|post-sounds|package(-lock)?)\.(js|json)$|^\/\.|\.(env|map|log|sql|bak)$/i;
 app.use((req, res, next) => (NEVER_SERVE.test(req.path) ? res.status(404).end() : next()));
 // 🔗 an old profile link (profile.html?email=…) opened by a chat app's link preview robot: the public profile page (with its picture)
 const LINK_ROBOT = /facebookexternalhit|facebot|meta-externalagent|telegrambot|twitterbot|whatsapp|slackbot|linkedinbot|discordbot|viber|line\/|zalo|skypeuripreview|googlebot|bingbot|pinterest|vkshare|embedly|quora link preview|redditbot|applebot/i;
@@ -2852,6 +2852,8 @@ appConfig.install({ app, pool, adminGate: (req, res) => adminGate(req, res), aud
 const chatFiles = require('./chat-files')({ app, pool });   // 📎 files in chat
 const stars = require('./stars')({ app, pool, adminGate: (req, res) => adminGate(req, res), audit: (...a) => audit(...a),
   sendNotice: (from, to, text) => sendAdminNotice(from, to, text, 'admin_notice') });
+// 📱 shop management (stock + cash / bank money, helpers with rights): its own database when BIZ_DATABASE_URL is set
+const biz = require('./biz')({ app, pool, Pool, sendNotice: (from, to, text) => sendAdminNotice(from, to, text, 'admin_notice') });
 // 🛍 shops: a menu / product list with one link for customers (camfeedkh.com/s/<name>); CamFeed checks a new shop first
 const shops = require('./shops')({ app, pool, security, adminGate: (req, res) => adminGate(req, res), audit: (...a) => audit(...a),
   sendNotice: (from, to, text) => sendAdminNotice(from, to, text, 'admin_notice'), pubEsc, pubCut, pubLimited });

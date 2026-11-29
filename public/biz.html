@@ -1,0 +1,529 @@
+<!DOCTYPE html>
+<html lang="km">
+<head>
+<meta charset="UTF-8">
+<script src="auth-client.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#0f766e">
+<title>CamFeed - Shop management</title>
+<link rel="icon" type="image/png" href="logo-icon.png">
+<link href="https://fonts.googleapis.com/css2?family=Battambang:wght@400;700;900&family=Noto+Color+Emoji&display=swap" rel="stylesheet">
+<!-- 📱 Shop management: stock + 💵 cash / 🏦 bank money (៛ and $), sales, purchases, income, expenses, helpers with rights, history, reports. Server: biz.js -->
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body, input, button, select, textarea { font-family: 'Battambang', -apple-system, 'Segoe UI', Roboto, Arial, 'Noto Color Emoji', sans-serif; }
+  body { background: #f0f2f5; color: #050505; min-height: 100vh; padding-bottom: 76px; }
+  .top { background: #fff; height: 54px; display: flex; align-items: center; gap: 10px; padding: 0 14px; box-shadow: 0 1px 3px rgba(0,0,0,.08); position: sticky; top: 0; z-index: 10; }
+  body.in-app .top { display: none; }
+  .back { background: #f0f2f5; border: none; width: 36px; height: 36px; border-radius: 50%; font-size: 18px; cursor: pointer; }
+  .title { font-size: 16.5px; font-weight: 800; color: #0f766e; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wrap { max-width: 720px; margin: 10px auto; padding: 0 10px; display: flex; flex-direction: column; gap: 10px; }
+  .card { background: #fff; border-radius: 14px; padding: 14px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+  .h { font-size: 15.5px; font-weight: 800; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+  .muted { color: #65676b; font-size: 13px; line-height: 1.5; }
+  label { display: block; font-weight: 700; font-size: 13.5px; margin: 10px 0 4px; }
+  input[type=text], input[type=number], input[type=date], textarea, select { width: 100%; border: 1px solid #ccd0d5; border-radius: 10px; padding: 10px 12px; font-size: 15px; background: #fff; color: inherit; }
+  .btn { border: none; border-radius: 12px; padding: 13px; font-size: 15.5px; font-weight: 800; color: #fff; background: #0f766e; cursor: pointer; width: 100%; margin-top: 12px; }
+  .btn.g { background: #e6f4f1; color: #0f766e; } .btn.r { background: #fdecee; color: #b91c1c; } .btn:disabled { opacity: .5; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { border: 2px solid #e4e6eb; border-radius: 18px; padding: 6px 12px; font-weight: 700; cursor: pointer; background: #fff; font-size: 13.5px; color: inherit; }
+  .chip.on { border-color: #0f766e; color: #0f766e; background: #e6f4f1; }
+  .wal { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .wb { border-radius: 14px; padding: 12px; color: #fff; }
+  .wb.cash { background: linear-gradient(135deg, #0f766e, #14b8a6); } .wb.bank { background: linear-gradient(135deg, #1e3a8a, #3b82f6); }
+  .wb .t { font-size: 13px; opacity: .9; font-weight: 700; } .wb .v { font-size: 19px; font-weight: 900; margin-top: 4px; line-height: 1.3; } .wb .v.neg { color: #fecaca; }
+  .tot { text-align: center; margin-top: 8px; font-weight: 800; font-size: 14px; color: #0f766e; }
+  .qa { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .qa button { border: none; background: #fff; border-radius: 14px; padding: 14px 4px; font-weight: 800; font-size: 13.5px; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.08); color: inherit; }
+  .qa button span { display: block; font-size: 26px; margin-bottom: 4px; }
+  .stat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .stat div { background: #f7f8fa; border-radius: 10px; padding: 8px; text-align: center; font-size: 12px; color: #65676b; }
+  .stat b { display: block; font-size: 15px; color: #050505; margin-top: 2px; }
+  .nav { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; display: flex; box-shadow: 0 -1px 6px rgba(0,0,0,.1); z-index: 20; }
+  .nav button { flex: 1; border: none; background: none; padding: 8px 2px 10px; font-size: 11.5px; font-weight: 700; color: #65676b; cursor: pointer; }
+  .nav button span { display: block; font-size: 21px; } .nav button.on { color: #0f766e; }
+  .pr { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid #f0f2f5; cursor: pointer; }
+  .pr:last-child { border-bottom: none; }
+  .pr .tx { flex: 1; min-width: 0; } .pr .nm { font-weight: 700; font-size: 14.5px; } .pr .sb { color: #65676b; font-size: 12.5px; }
+  .q { min-width: 46px; text-align: center; font-weight: 900; border-radius: 10px; padding: 6px 8px; background: #e6f4f1; color: #0f766e; }
+  .q.low { background: #fdecee; color: #b91c1c; }
+  .tr { padding: 10px 0; border-bottom: 1px solid #f0f2f5; display: flex; gap: 10px; }
+  .tr .ic { font-size: 22px; } .tr .tx { flex: 1; min-width: 0; } .tr .a { font-weight: 900; white-space: nowrap; text-align: right; }
+  .plus { color: #15803d; } .minus { color: #b91c1c; } .tr.void { opacity: .45; } .tr.void .a { text-decoration: line-through; }
+  .ov { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 50; display: flex; align-items: flex-end; justify-content: center; }
+  .sheet { background: #fff; width: 100%; max-width: 560px; max-height: 94vh; overflow-y: auto; border-radius: 18px 18px 0 0; padding: 14px 14px 22px; }
+  .sh { display: flex; justify-content: space-between; align-items: center; font-weight: 800; font-size: 17px; margin-bottom: 4px; }
+  .x { border: none; background: #f0f2f5; border-radius: 50%; width: 34px; height: 34px; font-size: 16px; cursor: pointer; }
+  .pick { max-height: 230px; overflow-y: auto; border: 1px solid #e4e6eb; border-radius: 10px; margin-top: 6px; }
+  .pick div { padding: 10px 12px; border-bottom: 1px solid #f0f2f5; cursor: pointer; font-size: 14px; display: flex; justify-content: space-between; gap: 8px; }
+  .pick div.on { background: #e6f4f1; font-weight: 700; }
+  .imeis label { display: flex; gap: 8px; align-items: center; font-weight: 400; margin: 6px 0; font-size: 14px; }
+  .msg { display: none; padding: 11px 13px; border-radius: 10px; font-size: 14px; position: fixed; left: 12px; right: 12px; top: 12px; z-index: 99; box-shadow: 0 4px 14px rgba(0,0,0,.15); max-width: 600px; margin: 0 auto; }
+  .stp { display: flex; align-items: center; gap: 10px; } .stp button { width: 42px; height: 42px; border-radius: 10px; border: none; background: #e6f4f1; font-size: 20px; font-weight: 900; color: #0f766e; cursor: pointer; }
+  .stp input { text-align: center; font-weight: 800; }
+  .perm { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .empty { text-align: center; padding: 22px 8px; color: #65676b; font-size: 14px; }
+  .bar { display: flex; gap: 8px; } .bar input { flex: 1; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #18191a; color: #e4e6eb; }
+    .top, .card, .sheet, .nav, .qa button { background: #242526; }
+    input[type=text], input[type=number], input[type=date], textarea, select, .chip { background: #3a3b3c; border-color: #3e4042; }
+    .stat div, .x { background: #3a3b3c; } .stat b { color: #e4e6eb; } .pr, .tr, .pick div { border-color: #3a3b3c; } .muted, .pr .sb { color: #b0b3b8; }
+  }
+</style>
+</head>
+<body>
+<div class="top"><button class="back" onclick="history.length > 1 ? history.back() : (location.href = 'systemmanagement.html')">←</button><div class="title" id="tTitle">📱</div></div>
+<div class="msg" id="msg"></div>
+<div class="wrap" id="app"><div class="card empty">…</div></div>
+<div class="nav" id="nav" style="display:none"></div>
+<script>
+(function () {
+'use strict';
+var currentUser = null; try { currentUser = JSON.parse(localStorage.getItem('camfeed_user')); } catch (e) {}
+if (!currentUser) { location.href = 'index.html'; return; }
+if (/CamFeedApp/.test(navigator.userAgent)) document.body.classList.add('in-app');
+var EN = false; try { EN = localStorage.getItem('camfeed_lang') === 'en'; } catch (e) {}
+var T = function (km, en) { return EN ? en : km; };
+var $ = function (id) { return document.getElementById(id); };
+var esc = window.esc;
+var st = { biz: null, role: '', perms: [], bal: null, products: [], today: null, tab: 'home', stockQ: '', stockCat: '' };
+document.title = 'CamFeed - ' + T('គ្រប់គ្រងហាង', 'Shop management');
+
+async function api(path, body) {
+  try { var r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined); return await r.json(); }
+  catch (e) { return { success: false, msg: T('បណ្ដាញមានបញ្ហា សូមព្យាយាមម្ដងទៀត', 'Network problem, please try again') }; }
+}
+function toast(text, ok) {
+  var b = $('msg'); b.textContent = text; b.style.display = text ? 'block' : 'none';
+  b.style.background = ok ? '#e6f4ea' : '#fdecee'; b.style.color = ok ? '#176f35' : '#9b1229';
+  clearTimeout(toast.t); toast.t = setTimeout(function () { b.style.display = 'none'; }, 3500);
+}
+var can = function (p) { return st.role === 'owner' || st.perms.indexOf(p) >= 0; };
+function fmt(n, cur) { n = Number(n) || 0; return cur === 'usd' ? (n < 0 ? '-$' : '$') + Math.abs(n).toFixed(2).replace(/\.00$/, '') : Math.round(n).toLocaleString('en-US') + '៛'; }
+function day(d) { var x = new Date(d); return isNaN(x) ? '' : ('0' + x.getDate()).slice(-2) + '/' + ('0' + (x.getMonth() + 1)).slice(-2) + ' ' + ('0' + x.getHours()).slice(-2) + ':' + ('0' + x.getMinutes()).slice(-2); }
+function el(tag, cls, html) { var e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
+var WAL = { cash: T('💵 លុយសុទ្ធ', '💵 Cash'), bank: T('🏦 ធនាគារ', '🏦 Bank') };
+var PERM = { sell: T('🛒 លក់', '🛒 Sell'), buy: T('📥 ទិញចូល', '📥 Buy in'), income: T('➕ ចំណូល', '➕ Income'), expense: T('➖ ចំណាយ', '➖ Expense'), transfer: T('🔁 ផ្ទេរលុយ', '🔁 Move money'),
+  stock: T('📦 កែទំនិញ/តម្លៃ', '📦 Edit goods/prices'), money: T('💰 មើលលុយ/របាយការណ៍', '💰 See money/reports'), void: T('✖ លុបចោលកំណត់ត្រា', '✖ Cancel records') };
+
+// ---------- sheets ----------
+function sheet(title, build) {
+  var ov = el('div', 'ov'), sh = el('div', 'sheet'); ov.appendChild(sh);
+  var head = el('div', 'sh'); head.appendChild(el('span', '', esc(title))); var x = el('button', 'x', '✕'); head.appendChild(x); sh.appendChild(head);
+  var body = el('div'); sh.appendChild(body);
+  var close = function () { ov.remove(); };
+  x.onclick = close; ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+  document.body.appendChild(ov);
+  build(body, close);
+  return close;
+}
+function chooser(box, opts, val, onPick) {          // a row of chips; returns get()
+  var cur = val; box.className = 'chips'; box.textContent = '';
+  opts.forEach(function (o) { var b = el('button', 'chip' + (o[0] === cur ? ' on' : ''), esc(o[1])); b.type = 'button'; b.onclick = function () { cur = o[0]; chooser(box, opts, cur, onPick); if (onPick) onPick(cur); }; box.appendChild(b); });
+  box.get = function () { return cur; };
+  return box;
+}
+function walletCur(body, defCur, onChange) {          // 💵/🏦 + ៛/$
+  body.appendChild(el('label', '', T('ចូល/ចេញពីកាបូប', 'Wallet')));
+  var w = chooser(el('div'), [['cash', WAL.cash], ['bank', WAL.bank]], 'cash', onChange); body.appendChild(w);
+  body.appendChild(el('label', '', T('រូបិយប័ណ្ណ', 'Currency')));
+  var c = chooser(el('div'), [['khr', T('៛ រៀល', '៛ Riel')], ['usd', T('$ ដុល្លារ', '$ Dollar')]], defCur || 'khr', onChange); body.appendChild(c);
+  return { w: w, c: c };
+}
+function conv(amount, from, to) { var r = st.biz.rate || 4100; if (from === to) return amount; return to === 'usd' ? Math.round(amount / r * 100) / 100 : Math.round(amount * r / 100) * 100; }
+function productPicker(body, onPick, filter) {
+  var q = el('input'); q.type = 'text'; q.placeholder = T('🔍 ស្វែងរកម៉ូដែល ម៉ាក ប្រភេទ…', '🔍 Search model, brand, group…'); body.appendChild(q);
+  var box = el('div', 'pick'); body.appendChild(box);
+  var sel = null;
+  function draw() {
+    var v = q.value.trim().toLowerCase(); box.textContent = '';
+    var ls = st.products.filter(function (p) { return (!filter || filter(p)) && (!v || (p.model + ' ' + p.brand + ' ' + p.cat).toLowerCase().indexOf(v) >= 0); }).slice(0, 80);
+    if (!ls.length) box.appendChild(el('div', '', '<span class="muted">' + T('រកមិនឃើញ', 'Nothing found') + '</span>'));
+    ls.forEach(function (p) {
+      var d = el('div', sel === p ? 'on' : '', '<span>' + esc(p.model) + (p.brand ? ' <span class="muted">· ' + esc(p.brand) + '</span>' : '') + '</span><span class="muted">' + T('នៅ ', 'left ') + p.qty + ' · ' + fmt(p.price, p.cur) + '</span>');
+      d.onclick = function () { sel = p; draw(); onPick(p); }; box.appendChild(d);
+    });
+  }
+  q.oninput = draw; draw();
+}
+
+// ---------- 🛒 sell ----------
+function sellSheet() {
+  sheet(T('🛒 លក់', '🛒 Sell'), function (body, close) {
+    var p = null, form = el('div');
+    productPicker(body, function (x) { p = x; drawForm(); }, function (x) { return x.qty > 0; });
+    body.appendChild(form);
+    async function drawForm() {
+      form.textContent = ''; if (!p) return;
+      var qty = 1, chosen = [];
+      form.appendChild(el('div', 'h', '✅ ' + esc(p.model)));
+      var amount = el('input'); amount.type = 'number'; amount.inputMode = 'decimal';
+      var wcBox = el('div');
+      function setAmount() { var c = wc.c.get(), q = p.track_imei ? chosen.length : qty; amount.value = q ? conv(Number(p.price) * q, p.cur, c) : ''; }
+      if (p.track_imei) {
+        form.appendChild(el('label', '', T('ជ្រើស IMEI គ្រឿងដែលលក់', 'Choose the IMEI sold')));
+        var box = el('div', 'imeis', '…'); form.appendChild(box);
+        var u = await api('/api/biz/units?productId=' + p.id); box.textContent = '';
+        (u.imeis || []).forEach(function (im) { var l = el('label', '', '<input type="checkbox" value="' + esc(im) + '"> ' + esc(im)); l.querySelector('input').onchange = function () { chosen = [].map.call(box.querySelectorAll('input:checked'), function (x) { return x.value; }); setAmount(); }; box.appendChild(l); });
+        if (!(u.imeis || []).length) box.appendChild(el('div', 'muted', T('គ្មាន IMEI ក្នុងស្តុក', 'No IMEI in stock')));
+      } else {
+        form.appendChild(el('label', '', T('ចំនួន (នៅសល់ ', 'Quantity (left ') + p.qty + ')'));
+        var s = el('div', 'stp'), m = el('button', '', '−'), n = el('input'), pl = el('button', '', '+'); n.type = 'number'; n.value = 1; m.type = pl.type = 'button';
+        m.onclick = function () { qty = Math.max(1, qty - 1); n.value = qty; setAmount(); }; pl.onclick = function () { qty = Math.min(p.qty, qty + 1); n.value = qty; setAmount(); };
+        n.oninput = function () { qty = Math.max(1, Math.min(p.qty, parseInt(n.value, 10) || 1)); setAmount(); };
+        s.appendChild(m); s.appendChild(n); s.appendChild(pl); form.appendChild(s);
+      }
+      form.appendChild(wcBox);
+      var wc = walletCur(wcBox, p.cur === 'usd' ? 'usd' : 'khr', setAmount);
+      form.appendChild(el('label', '', T('លុយដែលទទួលបាន', 'Money received')));
+      form.appendChild(amount);
+      form.appendChild(el('label', '', T('កំណត់ចំណាំ (ស្រេចចិត្ត)', 'Note (optional)'))); var note = el('input'); note.type = 'text'; note.maxLength = 200; form.appendChild(note);
+      var go = el('button', 'btn', T('✅ លក់', '✅ Sell')); form.appendChild(go);
+      setAmount();
+      go.onclick = async function () {
+        if (p.track_imei && !chosen.length) return toast(T('សូមជ្រើស IMEI', 'Please choose the IMEI'), false);
+        go.disabled = true;
+        var r = await api('/api/biz/sell', { productId: p.id, qty: qty, imeis: chosen, amount: amount.value, wallet: wc.w.get(), cur: wc.c.get(), note: note.value });
+        go.disabled = false;
+        if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false);
+        close(); toast(T('✅ លក់រួច · ', '✅ Sold · ') + fmt(amount.value, wc.c.get()), true); load();
+      };
+    }
+  });
+}
+// ---------- 📥 buy into stock ----------
+function buySheet(pre) {
+  sheet(T('📥 ទិញចូលស្តុក', '📥 Buy into stock'), function (body, close) {
+    var p = null, form = el('div');
+    productPicker(body, function (x) { p = x; drawForm(); });
+    if (can('stock')) { var nw = el('button', 'btn g', T('➕ ទំនិញថ្មី (មិនទាន់មានក្នុងបញ្ជី)', '➕ New goods (not in the list yet)')); nw.onclick = function () { close(); productSheet(null, true); }; body.appendChild(nw); }
+    body.appendChild(form);
+    function drawForm() {
+      form.textContent = ''; if (!p) return;
+      form.appendChild(el('div', 'h', '📦 ' + esc(p.model)));
+      var qty = el('input'), imeis = el('textarea'), cost = el('input'), total = el('input'), note = el('input');
+      qty.type = cost.type = total.type = 'number'; note.type = 'text'; qty.value = 1; cost.value = p.cost != null ? Number(p.cost) : '';
+      if (p.track_imei) { form.appendChild(el('label', '', T('IMEI (មួយបន្ទាត់ មួយគ្រឿង)', 'IMEI (one per line)'))); imeis.rows = 4; imeis.inputMode = 'numeric'; form.appendChild(imeis); }
+      else { form.appendChild(el('label', '', T('ចំនួន', 'Quantity'))); form.appendChild(qty); }
+      form.appendChild(el('label', '', T('តម្លៃដើមមួយ (', 'Cost each (') + (p.cur === 'usd' ? '$' : '៛') + ')')); form.appendChild(cost);
+      var paid = el('label', '', '<input type="checkbox" checked> ' + T('បានបង់លុយហើយ (ដកពីកាបូប)', 'Paid (take from a wallet)')); paid.style.cssText = 'display:flex;gap:8px;align-items:center;font-weight:700'; form.appendChild(paid);
+      var payBox = el('div'); form.appendChild(payBox);
+      var n = function () { return p.track_imei ? imeis.value.split(/\s+/).filter(function (x) { return x.replace(/\D/g, '').length >= 8; }).length : (parseInt(qty.value, 10) || 0); };
+      var wc = walletCur(payBox, p.cur === 'usd' ? 'usd' : 'khr', function () { calc(); });
+      payBox.appendChild(el('label', '', T('សរុបដែលបង់', 'Total paid'))); payBox.appendChild(total);
+      function calc() { total.value = conv((Number(cost.value) || 0) * n(), p.cur, wc.c.get()); }
+      qty.oninput = cost.oninput = imeis.oninput = calc; calc();
+      paid.querySelector('input').onchange = function () { payBox.style.display = this.checked ? '' : 'none'; };
+      form.appendChild(el('label', '', T('កំណត់ចំណាំ (ស្រេចចិត្ត)', 'Note (optional)'))); form.appendChild(note);
+      var go = el('button', 'btn', T('✅ បញ្ចូលស្តុក', '✅ Add to stock')); form.appendChild(go);
+      go.onclick = async function () {
+        go.disabled = true;
+        var r = await api('/api/biz/buy', { productId: p.id, qty: qty.value, imeis: imeis.value.split(/\s+/), cost: cost.value, paid: paid.querySelector('input').checked, wallet: wc.w.get(), cur: wc.c.get(), total: total.value, note: note.value });
+        go.disabled = false;
+        if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false);
+        close(); toast(T('✅ បានបញ្ចូលស្តុក', '✅ Added to stock'), true); load();
+      };
+    }
+    if (pre) { p = pre; drawForm(); }
+  });
+}
+// ---------- ➕➖ income / expense ----------
+function moneySheet(kind) {
+  sheet(kind === 'income' ? T('➕ ចំណូលផ្សេងៗ', '➕ Other income') : T('➖ ចំណាយ', '➖ Expense'), function (body, close) {
+    var cats = (kind === 'income' ? st.biz.inc_cats : st.biz.exp_cats) || [];
+    body.appendChild(el('label', '', T('ប្រភេទ', 'Type')));
+    var cat = chooser(el('div'), cats.map(function (c) { return [c, c]; }), cats[0] || ''); body.appendChild(cat);
+    var wc = walletCur(body, 'khr');
+    body.appendChild(el('label', '', T('ចំនួនលុយ', 'Amount'))); var a = el('input'); a.type = 'number'; a.inputMode = 'decimal'; body.appendChild(a);
+    body.appendChild(el('label', '', T('ពិពណ៌នា', 'Details'))); var note = el('input'); note.type = 'text'; note.maxLength = 200; body.appendChild(note);
+    var go = el('button', 'btn' + (kind === 'income' ? '' : ' r'), kind === 'income' ? T('✅ កត់ចំណូល', '✅ Record income') : T('✅ កត់ចំណាយ', '✅ Record expense')); body.appendChild(go);
+    go.onclick = async function () {
+      go.disabled = true;
+      var r = await api('/api/biz/money', { kind: kind, cat: cat.get(), amount: a.value, wallet: wc.w.get(), cur: wc.c.get(), note: note.value });
+      go.disabled = false;
+      if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false);
+      close(); toast(T('✅ បានកត់', '✅ Recorded'), true); load();
+    };
+  });
+}
+function transferSheet() {
+  sheet(T('🔁 ផ្ទេរលុយរវាងកាបូប', '🔁 Move money between wallets'), function (body, close) {
+    body.appendChild(el('label', '', T('ពី', 'From')));
+    var from = chooser(el('div'), [['cash', WAL.cash + ' → ' + WAL.bank], ['bank', WAL.bank + ' → ' + WAL.cash]], 'cash'); body.appendChild(from);
+    body.appendChild(el('label', '', T('រូបិយប័ណ្ណ', 'Currency')));
+    var c = chooser(el('div'), [['khr', '៛'], ['usd', '$']], 'khr'); body.appendChild(c);
+    body.appendChild(el('label', '', T('ចំនួនលុយ', 'Amount'))); var a = el('input'); a.type = 'number'; body.appendChild(a);
+    body.appendChild(el('label', '', T('កំណត់ចំណាំ', 'Note'))); var note = el('input'); note.type = 'text'; body.appendChild(note);
+    var go = el('button', 'btn', T('✅ ផ្ទេរ', '✅ Move')); body.appendChild(go);
+    go.onclick = async function () {
+      var f = from.get(); go.disabled = true;
+      var r = await api('/api/biz/transfer', { from: f, to: f === 'cash' ? 'bank' : 'cash', cur: c.get(), amount: a.value, note: note.value });
+      go.disabled = false;
+      if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false);
+      close(); toast(T('✅ បានផ្ទេរ', '✅ Moved'), true); load();
+    };
+  });
+}
+function findSheet() {
+  sheet(T('🔍 រក IMEI', '🔍 Find an IMEI'), function (body) {
+    var q = el('input'); q.type = 'text'; q.inputMode = 'numeric'; q.placeholder = T('វាយលេខ IMEI យ៉ាងតិច 4 ខ្ទង់', 'Type at least 4 digits'); body.appendChild(q);
+    var box = el('div'); body.appendChild(box); var t = null;
+    q.oninput = function () { clearTimeout(t); t = setTimeout(async function () {
+      var r = await api('/api/biz/find-imei?imei=' + encodeURIComponent(q.value)); box.textContent = '';
+      (r.units || []).forEach(function (u) {
+        box.appendChild(el('div', 'pr', '<div class="tx"><div class="nm">' + esc(u.imei) + '</div><div class="sb">' + esc((u.brand ? u.brand + ' ' : '') + u.model) + ' · ' +
+          (u.status === 'in' ? T('📦 នៅក្នុងស្តុក', '📦 In stock') : T('🛒 លក់ ', '🛒 Sold ') + day(u.sold_at) + (u.amount ? ' · ' + fmt(u.amount, u.cur) : '')) + '</div></div>'));
+      });
+      if (!(r.units || []).length && q.value.length >= 4) box.appendChild(el('div', 'empty', T('រកមិនឃើញ', 'Nothing found')));
+    }, 350); };
+  });
+}
+
+// ---------- 📦 a product (new / change) ----------
+function productSheet(p, thenBuy) {
+  sheet(p ? T('✏️ កែទំនិញ', '✏️ Change goods') : T('➕ ទំនិញថ្មី', '➕ New goods'), function (body, close) {
+    var b = st.biz, ed = p || { cur: 'usd', cat: (b.cats || [])[0] || '' };
+    body.appendChild(el('label', '', T('ប្រភេទ', 'Group')));
+    var cat = chooser(el('div'), (b.cats || []).map(function (c) { return [c, c]; }), ed.cat); body.appendChild(cat);
+    body.appendChild(el('label', '', T('ម៉ាក', 'Brand')));
+    var br = chooser(el('div'), [['', T('គ្មាន', 'None')]].concat((b.brands || []).map(function (c) { return [c, c]; })), ed.brand || ''); body.appendChild(br);
+    body.appendChild(el('label', '', T('ម៉ូដែល / ឈ្មោះ *', 'Model / name *'))); var m = el('input'); m.type = 'text'; m.maxLength = 100; m.value = ed.model || ''; m.placeholder = T('ឧ. Galaxy A15 128GB ខ្មៅ', 'e.g. Galaxy A15 128GB black'); body.appendChild(m);
+    body.appendChild(el('label', '', T('រូបិយប័ណ្ណតម្លៃ', 'Price currency')));
+    var cur = chooser(el('div'), [['usd', '$'], ['khr', '៛']], ed.cur); body.appendChild(cur);
+    var r2 = el('div', 'row2'); body.appendChild(r2);
+    var cb = el('div'), pb = el('div'); r2.appendChild(cb); r2.appendChild(pb);
+    var cost = el('input'), price = el('input'), low = el('input'); cost.type = price.type = low.type = 'number';
+    cb.appendChild(el('label', '', T('តម្លៃដើម', 'Cost'))); cb.appendChild(cost); pb.appendChild(el('label', '', T('តម្លៃលក់', 'Price'))); pb.appendChild(price);
+    cost.value = ed.cost != null ? Number(ed.cost) : ''; price.value = ed.price != null ? Number(ed.price) : '';
+    body.appendChild(el('label', '', T('ប្រាប់ពេលនៅសល់តិចជាង (0 = មិនប្រាប់)', 'Warn when this few are left (0 = never)'))); low.value = ed.low || 0; body.appendChild(low);
+    var imei = null;
+    if (!p) { imei = el('label', '', '<input type="checkbox"> ' + T('📱 កត់ IMEI ម្ដងមួយគ្រឿង (សម្រាប់ទូរសព្ទ)', '📱 Record an IMEI for each one (for phones)')); imei.style.cssText = 'display:flex;gap:8px;align-items:center;margin-top:12px'; body.appendChild(imei);
+      if (/ទូរសព្ទ|phone/i.test(ed.cat || '')) imei.querySelector('input').checked = true;
+      cat.onclick = function () { imei.querySelector('input').checked = /ទូរសព្ទ|phone/i.test(cat.get() || ''); }; }
+    else if (p.track_imei) body.appendChild(el('div', 'muted', '📱 ' + T('កត់ IMEI ម្ដងមួយគ្រឿង', 'IMEI recorded for each one')));
+    var go = el('button', 'btn', T('💾 រក្សាទុក', '💾 Save')); body.appendChild(go);
+    go.onclick = async function () {
+      go.disabled = true;
+      var r = await api('/api/biz/product', { productId: p ? p.id : '', cat: cat.get(), brand: br.get(), model: m.value, cur: cur.get(), cost: cost.value, price: price.value, low: low.value, track_imei: imei ? imei.querySelector('input').checked : undefined });
+      go.disabled = false;
+      if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false);
+      close(); toast(T('✅ បានរក្សាទុក', '✅ Saved'), true); await load();
+      if (!p && can('buy')) { var np = st.products.filter(function (x) { return x.id === r.product.id; })[0]; if (np) buySheet(np); }
+    };
+    if (p && can('stock') && p.qty === 0) { var del = el('button', 'btn r', T('🗑 លុបទំនិញនេះ', '🗑 Delete these goods')); body.appendChild(del);
+      del.onclick = async function () { if (!confirm(T('លុប «' + p.model + '»?', 'Delete "' + p.model + '"?'))) return; var r = await api('/api/biz/product-hide', { productId: p.id }); if (!r.success) return toast(r.msg, false); close(); load(); }; }
+  });
+}
+
+// ---------- pages ----------
+function draw() {
+  var a = $('app'); a.textContent = '';
+  $('tTitle').textContent = st.biz ? '📱 ' + st.biz.name : T('📱 គ្រប់គ្រងហាង', '📱 Shop management');
+  if (!st.biz) { $('nav').style.display = 'none'; return setup(a); }
+  drawNav();
+  ({ home: home, stock: stock, hist: hist, rep: rep, set: settings })[st.tab](a);
+}
+function drawNav() {
+  var n = $('nav'); n.style.display = 'flex'; n.textContent = '';
+  [['home', '🏠', T('ទំព័រដើម', 'Home')], ['stock', '📦', T('ស្តុក', 'Stock')], ['hist', '🧾', T('ប្រវត្តិ', 'History')]].concat(can('money') ? [['rep', '📊', T('របាយការណ៍', 'Reports')]] : []).concat(st.role === 'owner' ? [['set', '⚙️', T('ការកំណត់', 'Settings')]] : [])
+    .forEach(function (t) { var b = el('button', st.tab === t[0] ? 'on' : '', '<span>' + t[1] + '</span>' + esc(t[2])); b.onclick = function () { st.tab = t[0]; draw(); window.scrollTo({ top: 0 }); }; n.appendChild(b); });
+}
+function setup(a) {
+  var c = el('div', 'card');
+  c.innerHTML = '<div class="h">' + T('📱 ចាប់ផ្ដើមប្រព័ន្ធគ្រប់គ្រងហាង', '📱 Start shop management') + '</div><div class="muted">' +
+    T('គ្រប់គ្រងស្តុក ការលក់ ការទិញចូល ចំណូល ចំណាយ និងលុយ (💵 លុយសុទ្ធ · 🏦 ធនាគារ · ៛ និង $) នៅកន្លែងតែមួយ។ បុគ្គលិកប្រើគណនីរបស់គេផ្ទាល់ ហើយធ្វើបានតែអ្វីដែលអ្នកអនុញ្ញាត។ រាល់សកម្មភាពត្រូវបានកត់ទុក។',
+      'Stock, sales, buying in, income, expenses and money (💵 cash · 🏦 bank · ៛ and $) in one place. Staff use their own account and can only do what you allow. Everything is recorded.') + '</div>' +
+    '<label>' + T('ឈ្មោះហាង', 'Shop name') + '</label><input type="text" id="sName" maxlength="80" placeholder="' + T('ឧ. ហាងទូរសព្ទ សុខា', 'e.g. Sokha Phone Shop') + '"><button class="btn" id="sGo">' + T('✅ ចាប់ផ្ដើម', '✅ Start') + '</button>';
+  a.appendChild(c);
+  $('sGo').onclick = async function () { var r = await api('/api/biz/setup', { name: $('sName').value }); if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); load(); };
+}
+function balCard() {
+  var b = st.bal, c = el('div', 'card'); if (!b) return c;
+  var w = el('div', 'wal');
+  ['cash', 'bank'].forEach(function (k) {
+    w.appendChild(el('div', 'wb ' + k, '<div class="t">' + WAL[k] + '</div><div class="v' + (b[k].khr < 0 ? ' neg' : '') + '">' + fmt(b[k].khr, 'khr') + '</div><div class="v' + (b[k].usd < 0 ? ' neg' : '') + '">' + fmt(b[k].usd, 'usd') + '</div>'));
+  });
+  c.appendChild(w);
+  var r = st.biz.rate, totUsd = b.cash.usd + b.bank.usd + (b.cash.khr + b.bank.khr) / r;
+  c.appendChild(el('div', 'tot', T('សរុប ≈ ', 'Total ≈ ') + fmt(totUsd, 'usd') + ' · ' + fmt(totUsd * r, 'khr') + ' <span class="muted">(1$ = ' + r.toLocaleString('en-US') + '៛)</span>'));
+  return c;
+}
+function home(a) {
+  if (st.role === 'staff') a.appendChild(el('div', 'card muted', '👥 ' + T('អ្នកកំពុងធ្វើការជាបុគ្គលិក។ សិទ្ធិ៖ ', 'You work here as staff. Rights: ') + (st.perms.map(function (p) { return PERM[p]; }).join(' · ') || '—')));
+  if (st.bal) a.appendChild(balCard());
+  var qa = el('div', 'qa');
+  [['sell', '🛒', T('លក់', 'Sell'), sellSheet], ['buy', '📥', T('ទិញចូល', 'Buy in'), function () { buySheet(); }], ['income', '➕', T('ចំណូល', 'Income'), function () { moneySheet('income'); }],
+   ['expense', '➖', T('ចំណាយ', 'Expense'), function () { moneySheet('expense'); }], ['transfer', '🔁', T('ផ្ទេរលុយ', 'Move money'), transferSheet], ['', '🔍', T('រក IMEI', 'Find IMEI'), findSheet]]
+    .forEach(function (x) { if (x[0] && !can(x[0])) return; var b = el('button', '', '<span>' + x[1] + '</span>' + esc(x[2])); b.onclick = x[3]; qa.appendChild(b); });
+  a.appendChild(qa);
+  if (st.today) {
+    var d = st.today, c = el('div', 'card');
+    c.innerHTML = '<div class="h">' + T('📅 ថ្ងៃនេះ', '📅 Today') + '</div><div class="stat">' +
+      '<div>' + T('លក់', 'Sales') + '<b>' + d.sale.n + T(' ដង', '') + '</b>' + fmt(d.sale.khr, 'khr') + '<br>' + fmt(d.sale.usd, 'usd') + '</div>' +
+      '<div>' + T('ចំណាយ', 'Expenses') + '<b class="minus">' + fmt(d.expense.khr, 'khr') + '</b>' + fmt(d.expense.usd, 'usd') + '</div>' +
+      '<div>' + T('ចំណេញ', 'Profit') + '<b class="' + (d.profit_usd >= 0 ? 'plus' : 'minus') + '">' + fmt(d.profit_usd, 'usd') + '</b>' + fmt(d.profit_usd * st.biz.rate, 'khr') + '</div></div>';
+    a.appendChild(c);
+  }
+  var low = st.products.filter(function (p) { return p.low > 0 && p.qty <= p.low; });
+  if (low.length) { var lc = el('div', 'card'); lc.innerHTML = '<div class="h">⚠️ ' + T('ជិតអស់ស្តុក', 'Running low') + '</div>' + low.map(function (p) { return '<div class="muted">' + esc(p.model) + ' — ' + T('នៅ ', 'left ') + p.qty + '</div>'; }).join(''); a.appendChild(lc); }
+}
+function stock(a) {
+  var c = el('div', 'card');
+  var bar = el('div', 'bar'); var q = el('input'); q.type = 'text'; q.placeholder = T('🔍 ស្វែងរក…', '🔍 Search…'); q.value = st.stockQ; bar.appendChild(q); c.appendChild(bar);
+  var cats = st.biz.cats || [], chips = el('div'); chips.style.marginTop = '8px';
+  chooser(chips, [['', T('ទាំងអស់', 'All')]].concat(cats.map(function (x) { return [x, x]; })), st.stockCat, function (v) { st.stockCat = v; list(); }); c.appendChild(chips);
+  var box = el('div'); c.appendChild(box); a.appendChild(c);
+  function list() {
+    box.textContent = ''; var v = q.value.trim().toLowerCase(); st.stockQ = q.value;
+    var ls = st.products.filter(function (p) { return (!st.stockCat || p.cat === st.stockCat) && (!v || (p.model + ' ' + p.brand + ' ' + p.cat).toLowerCase().indexOf(v) >= 0); });
+    var units = 0, val = 0; ls.forEach(function (p) { units += p.qty; if (p.cost != null) val += (p.cur === 'usd' ? 1 : 1 / st.biz.rate) * p.cost * p.qty; });
+    box.appendChild(el('div', 'muted', ls.length + T(' មុខ · ', ' items · ') + units + T(' គ្រឿង', ' pcs') + (can('money') ? T(' · តម្លៃដើមក្នុងស្តុក ≈ ', ' · stock cost ≈ ') + fmt(val, 'usd') : '')));
+    if (!ls.length) box.appendChild(el('div', 'empty', T('មិនទាន់មានទំនិញ', 'No goods yet')));
+    ls.forEach(function (p) {
+      var r = el('div', 'pr', '<div class="tx"><div class="nm">' + esc(p.model) + (p.track_imei ? ' <span class="muted">📱</span>' : '') + '</div><div class="sb">' + esc([p.cat, p.brand].filter(Boolean).join(' · ')) + ' · ' + T('លក់ ', 'price ') + fmt(p.price, p.cur) + (p.cost != null ? T(' · ដើម ', ' · cost ') + fmt(p.cost, p.cur) : '') + '</div></div><div class="q' + (p.low > 0 && p.qty <= p.low ? ' low' : '') + '">' + p.qty + '</div>');
+      r.onclick = function () { productMenu(p); }; box.appendChild(r);
+    });
+  }
+  q.oninput = list; list();
+  if (can('stock')) { var add = el('button', 'btn', T('➕ ទំនិញថ្មី', '➕ New goods')); add.onclick = function () { productSheet(null); }; a.appendChild(add); }
+}
+function productMenu(p) {
+  sheet(p.model, function (body, close) {
+    body.appendChild(el('div', 'muted', esc([p.cat, p.brand].filter(Boolean).join(' · ')) + ' · ' + T('នៅក្នុងស្តុក ', 'in stock ') + p.qty));
+    if (can('sell') && p.qty > 0) { var s = el('button', 'btn', T('🛒 លក់', '🛒 Sell')); s.onclick = function () { close(); sellSheet(); }; body.appendChild(s); }
+    if (can('buy')) { var b = el('button', 'btn g', T('📥 ទិញចូលបន្ថែម', '📥 Buy more in')); b.onclick = function () { close(); buySheet(p); }; body.appendChild(b); }
+    if (can('stock')) { var e = el('button', 'btn g', T('✏️ កែឈ្មោះ / តម្លៃ', '✏️ Change name / price')); e.onclick = function () { close(); productSheet(p); }; body.appendChild(e); }
+    if (p.track_imei) { var box = el('div', 'imeis', '…'); body.appendChild(el('label', '', T('IMEI ក្នុងស្តុក', 'IMEI in stock'))); body.appendChild(box);
+      api('/api/biz/units?productId=' + p.id).then(function (u) { box.textContent = (u.imeis || []).join('\n') || T('គ្មាន', 'None'); box.style.whiteSpace = 'pre-line'; }); }
+  });
+}
+var KIND = { sale: ['🛒', T('លក់', 'Sale')], buy: ['📥', T('ទិញចូល', 'Bought in')], income: ['➕', T('ចំណូល', 'Income')], expense: ['➖', T('ចំណាយ', 'Expense')], transfer: ['🔁', T('ផ្ទេរ', 'Move')], adjust: ['✏️', T('កែលុយ', 'Money set')] };
+var LOGK = { setup: T('ចាប់ផ្ដើម', 'Started'), settings: T('កែការកំណត់', 'Changed settings'), rate: T('ប្ដូរអត្រាប្ដូរប្រាក់', 'Changed the rate'), product_new: T('ទំនិញថ្មី', 'New goods'), product_edit: T('កែទំនិញ', 'Changed goods'),
+  product_hide: T('លុបទំនិញ', 'Deleted goods'), member_add: T('បន្ថែមបុគ្គលិក', 'Added staff'), member_perms: T('ប្ដូរសិទ្ធិបុគ្គលិក', 'Changed staff rights'), member_remove: T('ដកបុគ្គលិក', 'Removed staff') };
+function hist(a) {
+  var c = el('div', 'card'); a.appendChild(c);
+  var mode = 'tx';
+  if (st.role === 'owner') { var sw = el('div'); chooser(sw, [['tx', T('💰 លុយ និងស្តុក', '💰 Money and stock')], ['log', T('✏️ ការកែផ្សេងៗ', '✏️ Other changes')]], 'tx', function (v) { mode = v; last = 0; box.textContent = ''; more(); }); c.appendChild(sw); }
+  else c.appendChild(el('div', 'muted', can('money') ? '' : T('បង្ហាញតែអ្វីដែលអ្នកបានធ្វើ', 'Only what you did is shown')));
+  var box = el('div'); c.appendChild(box);
+  var mb = el('button', 'btn g', T('មើលបន្ថែម', 'See more')); mb.style.display = 'none'; c.appendChild(mb);
+  var last = 0;
+  async function more() {
+    if (mode === 'log') {
+      var l = await api('/api/biz/logs'); box.textContent = ''; mb.style.display = 'none';
+      (l.logs || []).forEach(function (x) { box.appendChild(el('div', 'tr', '<div class="ic">✏️</div><div class="tx"><div class="nm"><b>' + esc((l.names || {})[x.actor_email] || '—') + '</b> · ' + esc(LOGK[x.action] || x.action) + '</div><div class="muted">' + esc(x.detail || '') + '</div><div class="muted">' + day(x.at) + '</div></div>')); });
+      if (!(l.logs || []).length) box.appendChild(el('div', 'empty', T('មិនទាន់មាន', 'Nothing yet')));
+      return;
+    }
+    var r = await api('/api/biz/tx' + (last ? '?before=' + last : ''));
+    if (!r.success) { box.appendChild(el('div', 'empty', r.msg || '')); return; }
+    if (!last && !r.tx.length) box.appendChild(el('div', 'empty', T('មិនទាន់មានកំណត់ត្រា', 'No records yet')));
+    r.tx.forEach(function (t) {
+      var k = KIND[t.kind] || ['•', t.kind], amt = Number(t.amount);
+      var what = t.kind === 'sale' || t.kind === 'buy' ? (t.qty + ' × ' + (t.model || '')) + ((t.imeis || []).length ? ' · IMEI ' + t.imeis.join(', ') : '') : (t.cat || '');
+      var row = el('div', 'tr' + (t.void ? ' void' : ''),
+        '<div class="ic">' + k[0] + '</div><div class="tx"><div class="nm"><b>' + esc(k[1]) + '</b> · ' + esc(what) + '</div>' +
+        '<div class="muted">' + WAL[t.wallet] + ' · ' + esc((r.names || {})[t.actor_email] || '—') + ' · ' + day(t.created_at) + ' · #' + t.id + '</div>' +
+        (t.note ? '<div class="muted">📝 ' + esc(t.note) + '</div>' : '') +
+        (t.void ? '<div class="muted minus">✖ ' + T('បានលុបចោលដោយ ', 'Cancelled by ') + esc((r.names || {})[t.void_by] || '—') + ' — ' + esc(t.void_reason || '') + '</div>' : '') +
+        '</div><div class="a ' + (amt >= 0 ? 'plus' : 'minus') + '">' + (amt > 0 ? '+' : '') + fmt(amt, t.cur) + '</div>');
+      if (!t.void && can('void')) { row.style.cursor = 'pointer'; row.onclick = function () { voidTx(t); }; }
+      box.appendChild(row); last = t.id;
+    });
+    mb.style.display = r.tx.length >= 50 ? 'block' : 'none';
+  }
+  mb.onclick = more; more();
+}
+function voidTx(t) {
+  var reason = prompt(T('លុបចោលកំណត់ត្រា #', 'Cancel record #') + t.id + T(' ? លុយ និងស្តុកនឹងត្រឡប់វិញ។ មូលហេតុ៖', '? Money and stock go back. Reason:'), '');
+  if (reason === null) return; if (!reason.trim()) return toast(T('សូមដាក់មូលហេតុ', 'Please give a reason'), false);
+  api('/api/biz/void', { txId: t.id, reason: reason }).then(function (r) { if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); toast(T('✅ បានលុបចោល', '✅ Cancelled'), true); load(); });
+}
+function rep(a) {
+  var c = el('div', 'card'); a.appendChild(c);
+  var span = st.repSpan || 'day', sw = el('div'); c.appendChild(sw);
+  var rng = el('div', 'row2'); var f = el('input'), t = el('input'); f.type = t.type = 'date'; var now = new Date(); t.value = now.toISOString().slice(0, 10); now.setDate(1); f.value = now.toISOString().slice(0, 10);
+  rng.appendChild(f); rng.appendChild(t); rng.style.marginTop = '8px'; c.appendChild(rng);
+  var box = el('div'); c.appendChild(box);
+  chooser(sw, [['day', T('ថ្ងៃនេះ', 'Today')], ['month', T('ខែនេះ', 'This month')], ['range', T('ជ្រើសថ្ងៃ', 'Pick dates')]], span, function (v) { st.repSpan = span = v; go(); });
+  f.onchange = t.onchange = go;
+  async function go() {
+    rng.style.display = span === 'range' ? '' : 'none'; box.innerHTML = '<div class="empty">…</div>';
+    var r = await api('/api/biz/report?span=' + span + (span === 'range' ? '&from=' + f.value + '&to=' + t.value : ''));
+    if (!r.success) { box.innerHTML = '<div class="empty">' + T('មិនបាន', 'Failed') + '</div>'; return; }
+    var d = r.report, R = st.biz.rate, row = function (k, v, cls) { return '<div class="pr" style="cursor:default"><div class="tx">' + k + '</div><div class="a ' + (cls || '') + '" style="font-weight:800">' + v + '</div></div>'; };
+    box.innerHTML = row(T('🛒 លក់ (' + d.sale.n + ' ដង · ' + d.sale.qty + ' គ្រឿង)', '🛒 Sales (' + d.sale.n + ' · ' + d.sale.qty + ' pcs)'), fmt(d.sale.khr, 'khr') + ' + ' + fmt(d.sale.usd, 'usd')) +
+      row(T('📦 តម្លៃដើមទំនិញដែលលក់', '📦 Cost of goods sold'), fmt(d.cost_usd, 'usd')) +
+      row(T('💹 ចំណេញពីការលក់', '💹 Profit from sales'), fmt(d.gross_usd, 'usd'), d.gross_usd >= 0 ? 'plus' : 'minus') +
+      row(T('➕ ចំណូលផ្សេងៗ', '➕ Other income'), fmt(d.income.khr, 'khr') + ' + ' + fmt(d.income.usd, 'usd'), 'plus') +
+      row(T('➖ ចំណាយ', '➖ Expenses'), fmt(d.expense.khr, 'khr') + ' + ' + fmt(d.expense.usd, 'usd'), 'minus') +
+      row('<b>' + T('✅ ចំណេញសុទ្ធ', '✅ Net profit') + '</b>', fmt(d.profit_usd, 'usd') + ' ≈ ' + fmt(d.profit_usd * R, 'khr'), d.profit_usd >= 0 ? 'plus' : 'minus') +
+      row(T('📥 ទិញចូលស្តុក', '📥 Bought into stock'), fmt(d.buy.khr, 'khr') + ' + ' + fmt(d.buy.usd, 'usd'));
+    if (d.top && d.top.length) box.innerHTML += '<div class="h" style="margin-top:12px">🏆 ' + T('លក់ដាច់ជាងគេ', 'Best sellers') + '</div>' + d.top.map(function (x) { return '<div class="muted">' + esc(x.model) + ' — ' + x.qty + '</div>'; }).join('');
+    if (d.exp_by && d.exp_by.length) box.innerHTML += '<div class="h" style="margin-top:12px">➖ ' + T('ចំណាយតាមប្រភេទ', 'Expenses by type') + '</div>' + d.exp_by.map(function (x) { return '<div class="muted">' + esc(x.cat || '—') + ' — ' + fmt(x.s, x.cur) + '</div>'; }).join('');
+    if (r.low && r.low.length) box.innerHTML += '<div class="h" style="margin-top:12px">⚠️ ' + T('ជិតអស់ស្តុក', 'Running low') + '</div>' + r.low.map(function (x) { return '<div class="muted">' + esc(x.model) + ' — ' + x.qty + '</div>'; }).join('');
+  }
+  go();
+}
+function settings(a) {
+  var b = st.biz, c = el('div', 'card');
+  c.innerHTML = '<div class="h">⚙️ ' + T('ហាង', 'Shop') + '</div><label>' + T('ឈ្មោះហាង', 'Shop name') + '</label><input type="text" id="gName" maxlength="80"><label>' + T('អត្រាប្ដូរប្រាក់ (1$ = ? ៛)', 'Exchange rate (1$ = ? ៛)') + '</label><input type="number" id="gRate">' +
+    '<label>' + T('ប្រភេទទំនិញ (មួយបន្ទាត់ មួយ)', 'Goods groups (one per line)') + '</label><textarea id="gCats" rows="4"></textarea>' +
+    '<label>' + T('ម៉ាក (មួយបន្ទាត់ មួយ)', 'Brands (one per line)') + '</label><textarea id="gBrands" rows="4"></textarea>' +
+    '<label>' + T('ប្រភេទចំណាយ', 'Expense types') + '</label><textarea id="gExp" rows="4"></textarea>' +
+    '<label>' + T('ប្រភេទចំណូលផ្សេងៗ', 'Other income types') + '</label><textarea id="gInc" rows="3"></textarea><button class="btn" id="gSave">' + T('💾 រក្សាទុក', '💾 Save') + '</button>';
+  a.appendChild(c);
+  $('gName').value = b.name; $('gRate').value = b.rate; $('gCats').value = (b.cats || []).join('\n'); $('gBrands').value = (b.brands || []).join('\n'); $('gExp').value = (b.exp_cats || []).join('\n'); $('gInc').value = (b.inc_cats || []).join('\n');
+  var lines = function (id) { return $(id).value.split('\n').map(function (x) { return x.trim(); }).filter(Boolean); };
+  $('gSave').onclick = async function () {
+    var r = await api('/api/biz/settings', { name: $('gName').value, rate: $('gRate').value, cats: lines('gCats'), brands: lines('gBrands'), exp_cats: lines('gExp'), inc_cats: lines('gInc') });
+    if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); toast(T('✅ បានរក្សាទុក', '✅ Saved'), true); load();
+  };
+  // ✏️ set what is really in a wallet (counted by hand)
+  var m = el('div', 'card'); m.innerHTML = '<div class="h">✏️ ' + T('កែលុយក្នុងកាបូប', 'Set the money in a wallet') + '</div><div class="muted">' + T('រាប់លុយពិតប្រាកដ ហើយដាក់ចំនួននោះ។ ភាពខុសគ្នានឹងត្រូវកត់ក្នុងប្រវត្តិ ជាមួយមូលហេតុ។', 'Count the real money and enter it. The difference is recorded in the history with your reason.') + '</div>';
+  a.appendChild(m);
+  var wc = walletCur(m, 'khr'); m.appendChild(el('label', '', T('ចំនួនពិតប្រាកដ', 'Real amount'))); var to = el('input'); to.type = 'number'; m.appendChild(to);
+  m.appendChild(el('label', '', T('មូលហេតុ', 'Reason'))); var rs = el('input'); rs.type = 'text'; rs.maxLength = 200; rs.placeholder = T('ឧ. លុយដើមថ្ងៃ / រាប់ចុងថ្ងៃ', 'e.g. opening money / end-of-day count'); m.appendChild(rs);
+  var ab = el('button', 'btn g', T('✅ កែ', '✅ Set')); m.appendChild(ab);
+  ab.onclick = async function () { var r = await api('/api/biz/adjust', { wallet: wc.w.get(), cur: wc.c.get(), to: to.value, reason: rs.value }); if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); toast(T('✅ បានកែ', '✅ Done'), true); load(); };
+  // 👥 staff and their rights
+  var s = el('div', 'card'); s.innerHTML = '<div class="h">👥 ' + T('បុគ្គលិក និងសិទ្ធិ', 'Staff and rights') + '</div><div class="muted">' + T('បុគ្គលិកប្រើគណនី CamFeed របស់គេផ្ទាល់ ហើយធ្វើបានតែអ្វីដែលអ្នកបើក។', 'Staff use their own CamFeed account and can only do what you turn on.') + '</div><div id="mList">…</div>';
+  a.appendChild(s); members();
+}
+async function members() {
+  var box = $('mList'); var d = await api('/api/biz/members'); box = $('mList'); if (!box) return; box.textContent = '';
+  (d.members || []).forEach(function (x) {
+    var r = el('div'); r.style.cssText = 'padding:10px 0;border-bottom:1px solid #f0f2f5';
+    r.appendChild(el('div', 'nm', '<b>' + esc(x.name || '—') + '</b> <span class="muted">' + esc(x.public_id ? 'ID ' + x.public_id : '') + '</span>'));
+    var pb = el('div', 'perm'), have = x.perms || [];
+    Object.keys(PERM).forEach(function (k) { var b = el('button', 'chip' + (have.indexOf(k) >= 0 ? ' on' : ''), esc(PERM[k])); b.type = 'button';
+      b.onclick = async function () { var i = have.indexOf(k); if (i >= 0) have.splice(i, 1); else have.push(k); b.classList.toggle('on'); var rr = await api('/api/biz/member-perms', { memberId: x.id, perms: have }); if (!rr.success) toast(T('មិនបាន', 'Failed'), false); };
+      pb.appendChild(b); });
+    r.appendChild(pb);
+    var rm = el('button', 'btn r', T('ដកបុគ្គលិកនេះ', 'Remove this staff')); rm.style.padding = '9px';
+    rm.onclick = async function () { if (!confirm(T('ដក «' + x.name + '»?', 'Remove "' + x.name + '"?'))) return; await api('/api/biz/member-remove', { memberId: x.id }); members(); };
+    r.appendChild(rm); box.appendChild(r);
+  });
+  var n = (d.members || []).length, lim = d.limit || 1;
+  box.appendChild(el('div', 'muted', T('បុគ្គលិក ', 'Staff ') + n + ' / ' + lim));
+  if (n >= lim) { box.appendChild(el('div', 'muted', T('ចង់បានបុគ្គលិកច្រើនជាងនេះ? សូមទាក់ទង CamFeed។', 'Need more staff? Please contact CamFeed.'))); return; }
+  var add = el('div'); add.innerHTML = '<label>' + T('ID CamFeed របស់បុគ្គលិក (15 ខ្ទង់)', 'Staff CamFeed ID (15 digits)') + '</label><input type="text" id="mWho" inputmode="numeric" maxlength="60">' +
+    '<div class="muted" style="margin-top:4px">' + T('សិទ្ធិដំបូង៖ 🛒 លក់ ប៉ុណ្ណោះ (ប្ដូរបានក្រោយ)', 'First right: 🛒 Sell only (change it after)') + '</div><button class="btn" id="mAdd">' + T('➕ បន្ថែមបុគ្គលិក', '➕ Add staff') + '</button>';
+  box.appendChild(add);
+  $('mAdd').onclick = async function () { var r = await api('/api/biz/member-add', { who: $('mWho').value.replace(/\s+/g, ''), perms: ['sell'] }); if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); toast(T('✅ បានបន្ថែម', '✅ Added'), true); members(); };
+}
+
+async function load() {
+  var d = await api('/api/biz/me');
+  if (!d.success) { toast(d.msg || T('បណ្ដាញមានបញ្ហា', 'Network problem'), false); return; }
+  st.biz = d.biz; st.role = d.role; st.perms = d.perms || []; st.bal = d.balances; st.products = d.products || []; st.today = d.today;
+  if (st.tab === 'rep' && !can('money')) st.tab = 'home';
+  draw();
+}
+load();
+})();
+</script>
+</body>
+</html>

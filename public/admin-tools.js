@@ -1026,7 +1026,8 @@
       adm('/api/admin/shops', { action: 'plans', status: pst.status }).then(function (d) {
         plans.textContent = '';
         if (!d.success) { plans.textContent = d.error || 'Failed'; return; }
-        plans.appendChild(el('div', { class: 'at-h', text: AT('💳 គម្រោងសាខា', '💳 Branch plans') }));
+        plans.appendChild(el('div', { class: 'at-h', text: AT('💳 គម្រោង · 🛍 មីនុយ និងហាង', '💳 Plans · 🛍 Menu and shop') }));
+        plans.appendChild(el('div', { style: 'color:#7c3aed;font-size:13px;font-weight:700;margin-bottom:4px', text: AT('តម្លៃនេះសម្រាប់ប្រព័ន្ធមីនុយ និងហាងប៉ុណ្ណោះ។ ប្រព័ន្ធផ្សេង (ស្តុក ចំណូល-ចំណាយ…) នឹងមានតម្លៃដាច់ដោយឡែក។', 'These prices are for the Menu and shop system only. Other systems (stock, income-expense…) will have their own prices.') }));
         plans.appendChild(el('div', { style: 'color:#65676b;font-size:13.5px;line-height:1.6', text: AT('សាខាទី 1 និងអ្នកជួយគ្រប់គ្រង 1 នាក់ ឥតគិតថ្លៃ។ ដាក់តម្លៃ $ សម្រាប់ចំនួនសាខានីមួយៗ និងចំនួនអ្នកជួយគ្រប់គ្រង 👥 (0 = មិនលក់)។ អ្នកលក់បង់តាម ABA ហើយផ្ញើវិក្កយបត្រ → អ្នកពិនិត្យ ហើយអនុម័ត។ ពេលផុតកំណត់ សាខាទី 2 ឡើងទៅផ្អាក (មិនលុប)។',
           'Branch 1 and 1 helper are free. Set the $ price for each size and the number of helpers 👥 (0 = not for sale). Sellers pay by ABA and send the receipt → you check and approve. When it ends, branches 2+ pause (nothing is deleted).') }));
         var rows = el('div', { style: 'margin-top:8px' });

@@ -329,7 +329,7 @@ function day(d) { if (!d) return ''; var x = new Date(d); return isNaN(x) ? '' :
 async function planSheet() {
   var ov = document.createElement('div'); ov.className = 'ov';
   var sh = document.createElement('div'); sh.className = 'sheet'; ov.appendChild(sh);
-  sh.innerHTML = '<div class="sh"><span>' + T('💳 គម្រោងសាខា', '💳 Branch plans') + '</span><button class="x" id="pX">✕</button></div><div class="empty">…</div>';
+  sh.innerHTML = '<div class="sh"><span>' + T('💳 គម្រោង · មីនុយ និងហាង', '💳 Plans · Menu and shop') + '</span><button class="x" id="pX">✕</button></div><div class="empty">…</div>';
   document.body.appendChild(ov);
   var close = function () { ov.remove(); };
   ov.addEventListener('click', function (e) { if (e.target === ov) close(); }); $('pX').onclick = close;
@@ -339,7 +339,7 @@ async function planSheet() {
   var pick = { tier: -1, period: '', receipt: '' };
   function money(n) { return '$' + Number(n).toFixed(2).replace(/\.00$/, ''); }
   function render() {
-    var h = '<div class="sh"><span>' + T('💳 គម្រោងសាខា', '💳 Branch plans') + '</span><button class="x" id="pX">✕</button></div>' +
+    var h = '<div class="sh"><span>' + T('💳 គម្រោង · មីនុយ និងហាង', '💳 Plans · Menu and shop') + '</span><button class="x" id="pX">✕</button></div>' +
       '<div class="muted" style="margin:6px 0">' + T('សាខាទី 1 និងអ្នកជួយគ្រប់គ្រង 1 នាក់ ឥតគិតថ្លៃជានិច្ច។ ចង់មានសាខា ឬអ្នកជួយគ្រប់គ្រងច្រើន សូមជ្រើសគម្រោងខាងក្រោម។ សាខាមួយៗមានមីនុយ លីង និង QR ផ្ទាល់ខ្លួន។', 'Branch 1 and 1 helper are always free. For more branches or helpers, choose a plan below. Each branch has its own menu, link and QR.') + '</div>';
     if (!tiers.length) h += '<div class="empty">' + T('គម្រោងសាខាមិនទាន់បើកលក់នៅឡើយទេ។ សូមទាក់ទង CamFeed។', 'Branch plans are not on sale yet. Please contact CamFeed.') + '</div>';
     tiers.forEach(function (t, i) {
