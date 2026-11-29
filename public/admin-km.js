@@ -201,6 +201,7 @@ window.ADMIN_KM = {
   '📸 CamFeed camera: take photos': '📸 កាមេរ៉ា CamFeed៖ ថតរូប',
   '🪞 Front camera: keep the picture as seen on the screen (not flipped)': '🪞 កាមេរ៉ាមុខ៖ រក្សារូបដូចឃើញលើអេក្រង់ (មិនត្រឡប់ឆ្វេងស្ដាំ)',
   '🎵 A sound is added by itself to a new photo': '🎵 ដាក់សំឡេងឱ្យរូបថតថ្មីដោយស្វ័យប្រវត្តិ',
+  '💄 Camera makeup: lips, cheeks, slim face, big eyes (face finder, downloaded once)': '💄 តុបតែងមុខក្នុងកាមេរ៉ា៖ បបូរមាត់ ថ្ពាល់ មុខស្រួច ភ្នែកធំ (កម្មវិធីស្គាល់មុខ ទាញយកម្ដង)',
   "🎥 Camera with beauty (CamFeed's own camera engine)": '🎥 កាមេរ៉ាមានមុខស្អាត (ម៉ាស៊ីនកាមេរ៉ារបស់ CamFeed)',
   '🎥 CamFeed camera: extra turn of the picture (only if it shows sideways)': '🎥 កាមេរ៉ា CamFeed៖ បង្វិលរូបបន្ថែម (តែពេលរូបចេញផ្អៀង)',
   '✨ Video editor: beauty & colours (the phone makes the video)': '✨ ផ្ទាំងកែវីដេអូ៖ មុខស្អាត និងពណ៌ (ទូរសព្ទធ្វើវីដេអូ)',
