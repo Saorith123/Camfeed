@@ -17,7 +17,7 @@
 /* CamFeed voice / video calls (1-to-1, WebRTC). Load on any page: it rings when someone calls. */
 (function () {
   'use strict';
-  if (window.CamCall || window.self !== window.top) return;
+  if (window.CamCall || window.self !== window.top || window.CamFeedSheet) return;   // the app's small website window: the app rings itself
   var me = null;
   try { me = JSON.parse(localStorage.getItem('camfeed_user') || 'null'); } catch (e) {}
   if (!me || !me.email) return;

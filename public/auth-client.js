@@ -221,3 +221,20 @@
     }
   } catch (e) {}
 })();
+
+// 📞 A call rings on EVERY page (shops, stock & money, settings…), not only Feed / Messages / Friends / Profile.
+// Pages that already load call.js keep it; the others get it here. Inside the app's small website window the app rings by itself (CamFeedSheet).
+(function () {
+  try {
+    if (window.self !== window.top || window.CamFeedSheet) return;
+    if (/(?:^|\/)(?:admin|party|live|maintenance|offline|index|signup-helper|verify|delete-account|apk)\.html$/i.test(location.pathname) || location.pathname === '/') return;
+    var u = null; try { u = JSON.parse(localStorage.getItem('camfeed_user') || 'null'); } catch (e) {}
+    if (!u || !u.email) return;
+    function add() {
+      if (window.CamCall || document.querySelector('script[src*="call.js"]')) return;
+      var s = document.createElement('script'); s.src = '/call.js'; s.defer = true;
+      (document.head || document.documentElement).appendChild(s);
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', add); else add();
+  } catch (e) {}
+})();
