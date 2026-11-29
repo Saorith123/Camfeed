@@ -344,7 +344,17 @@ module.exports = function postSounds({ soundCaption, app, pool, pubMedia, r2PutB
       if (!sd) {
         sd = (await pool.query("INSERT INTO sounds (title, artist, audio_url, duration, created_by, post_id) VALUES ($1, '', $2, 30, $3, $4) ON CONFLICT (post_id) WHERE post_id IS NOT NULL DO UPDATE SET audio_url = sounds.audio_url RETURNING id",
           [soundTitleOf(p.content), v, p.user_email, pid])).rows[0];
-        if (makeSoundAudio) makeSoundAudio(sd.id, v);          // the small sound-only file, in the background
+      }
+      // 🪶 the small sound-only file is made FIRST (up to ~18 s): until it exists the "sound" was the whole video, and a weak
+      //    phone that is still holding the video being watched could not play a second video — the sound did not play
+      if (makeSoundAudio) {
+        const ready = async () => !!((await pool.query('SELECT audio_ready FROM sounds WHERE id = $1', [sd.id]).catch(() => ({ rows: [] }))).rows[0] || {}).audio_ready;
+        if (!(await ready())) {
+          const until = Date.now() + 18000;
+          const job = Promise.resolve(makeSoundAudio(sd.id, v)).catch(() => {});
+          await Promise.race([job, new Promise((r) => setTimeout(r, 18000))]);
+          while (Date.now() < until && !(await ready())) await new Promise((r) => setTimeout(r, 700));
+        }
       }
       res.json({ success: true, id: sd.id });
     } catch (err) { console.error('[postsound] original:', err.message); res.status(500).json({ success: false }); }
