@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 277;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 278;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🛠️ Maintenance (e.g. while the database moves): Render › Environment › MAINTENANCE_MODE = 1 → nothing is read or written.
 // The app shows "CamFeed is being improved" and tries again by itself; the website shows maintenance.html. Remove it (or 0) to open again.
@@ -73,7 +73,7 @@ app.use((req, res, next) => (NEVER_SERVE.test(req.path) ? res.status(404).end() 
 const LINK_ROBOT = /facebookexternalhit|facebot|meta-externalagent|telegrambot|twitterbot|whatsapp|slackbot|linkedinbot|discordbot|viber|line\/|zalo|skypeuripreview|googlebot|bingbot|pinterest|vkshare|embedly|quora link preview|redditbot|applebot/i;
 app.get('/profile.html', (req, res, next) => {
   const who = String(req.query.email || '').trim();
-  if (who && LINK_ROBOT.test(String(req.get('user-agent') || ''))) return res.redirect(302, '/u/' + encodeURIComponent(who));
+  if (who && LINK_ROBOT.test(String(req.get('user-agent') || ''))) { req.url = '/u/' + encodeURIComponent(who); return next('route'); }   // the same page right here (no redirect: Messenger's robot did not follow it)
   next();
 });
 app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'deny' }));
@@ -186,7 +186,7 @@ app.get('/u/:who', async (req, res) => {      // not ':id' — that name only ta
     res.status(status).set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': status === 200 ? 'public, max-age=120' : 'no-store' });
     res.send(`<!DOCTYPE html><html lang="km"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${pubEsc(title)}</title><meta name="description" content="${pubEsc(desc)}">${extraMeta || ''}
-<meta property="og:site_name" content="CamFeed"><meta property="og:type" content="profile"><meta property="og:title" content="${pubEsc(title)}"><meta property="og:description" content="${pubEsc(desc)}">
+<meta property="og:site_name" content="CamFeed"><meta property="og:type" content="profile"><meta property="og:url" content="${pubEsc(base + '/u/' + encodeURIComponent(key))}"><meta property="og:title" content="${pubEsc(title)}"><meta property="og:description" content="${pubEsc(desc)}">
 ${image ? `<meta property="og:image" content="${pubEsc(image)}"><meta name="twitter:image" content="${pubEsc(image)}">` : ''}
 <meta name="twitter:card" content="summary"><meta name="twitter:title" content="${pubEsc(title)}"><meta name="twitter:description" content="${pubEsc(desc)}">
 <link rel="icon" type="image/png" href="/icons/favicon-48.png"><link href="https://fonts.googleapis.com/css2?family=Battambang:wght@300;400;700;900&display=swap" rel="stylesheet">
