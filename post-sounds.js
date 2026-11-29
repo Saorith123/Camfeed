@@ -62,15 +62,44 @@ module.exports = function postSounds({ soundCaption, app, pool, pubMedia, r2PutB
     if (smooth < 0.01 && white < 0.01 && !filter) return null;
     return { smooth, white, filter, fs };
   }
-  // the ffmpeg words for the look (close to what the phone's editor showed)
+  // the ffmpeg words for the look — the SAME sums as the phone's picture program (GlVideo.LOOK_FS), so the posted video looks
+  // like the editor: ✨ smoother (an edge-keeping blur) → ☀️ brighter (log curve, a little warm) → 🌸 pink → ☀️ bright & clear →
+  // 🎞 old film. The colour steps are worked out here into one table per colour + one 3×3 mix (fast: no sum per pixel).
   function lookFilters(l) {
     if (!l) return [];
-    const f = [], k = (x) => x.toFixed(3);
-    if (l.smooth > 0.01) f.push(`smartblur=lr=${(1.2 + 2.6 * l.smooth).toFixed(1)}:ls=${k(0.25 + 0.65 * l.smooth)}:lt=${Math.round(3 + 9 * l.smooth)}`);   // ✨ smoother skin, the edges kept
-    if (l.white > 0.01) f.push(`curves=all='0/0 0.5/${k(0.5 + 0.17 * l.white)} 1/1'`);                                                                    // ☀️ brighter (the dark parts most)
-    if (l.filter & 1) f.push(`colorbalance=rm=${k(0.07 * l.fs[0])}:gm=${k(-0.03 * l.fs[0])}:bm=${k(0.04 * l.fs[0])}`);                                   // 🌸 pink
-    if (l.filter & 2) f.push(`eq=contrast=${k(1 + 0.12 * l.fs[1])}:brightness=${k(0.04 * l.fs[1])}:saturation=${k(1 + 0.18 * l.fs[1])}`);                // ☀️ bright & clear
-    if (l.filter & 4) f.push(`eq=saturation=${k(1 - 0.5 * l.fs[2])}`, `colorbalance=rm=${k(0.06 * l.fs[2])}:bm=${k(-0.09 * l.fs[2])}`);                  // 🎞 old film
+    const f = [], k = (x) => x.toFixed(4);
+    if (l.smooth > 0.01) f.push(`smartblur=lr=${(1.2 + 2.6 * l.smooth).toFixed(1)}:ls=${k(0.25 + 0.65 * l.smooth)}:lt=${Math.round(3 + 9 * l.smooth)}`);
+    // per colour (r, g, b): brighter + pink
+    const kw = l.white * 0.85, fp = (l.filter & 1) ? l.fs[0] : 0;
+    const warm = [0.03, 0, 0.015].map((x) => x * l.white * 0.85), pm = [1.06, 0.97, 1.03], po = [0.04, 0, 0.03];
+    if (kw > 0.001 || fp > 0.001) {
+      const ch = (i) => `st(0,val/255);st(0,ld(0)+(log(2*ld(0)+1)/log(3)-ld(0))*${k(kw)}+${k(warm[i])});st(0,ld(0)+${k(fp)}*(ld(0)*${k(pm[i])}+${k(po[i])}-ld(0)));clip(ld(0)*255,0,255)`;
+      f.push(`lutrgb=r='${ch(0)}':g='${ch(1)}':b='${ch(2)}'`);
+    }
+    // the colour mixes (bright & clear, old film): o = M·o + off
+    const W = [0.299, 0.587, 0.114];
+    const I = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
+    const mul = (A, B) => A.map((r) => [0, 1, 2].map((j) => r[0] * B[0][j] + r[1] * B[1][j] + r[2] * B[2][j]));
+    const app = (A, v) => A.map((r) => r[0] * v[0] + r[1] * v[1] + r[2] * v[2]);
+    let M = I, off = [0, 0, 0];
+    const fb = (l.filter & 2) ? l.fs[1] : 0, fz = (l.filter & 4) ? l.fs[2] : 0;
+    if (fb > 0.001) {
+      // (o − 0.5)·1.12 + 0.55, then more colour: o + 0.15·(o − grey)   → mixed by its strength
+      const S = [0, 1, 2].map((i) => [0, 1, 2].map((j) => (i === j ? 1.15 : 0) - 0.15 * W[j]));
+      const Mb = [0, 1, 2].map((i) => [0, 1, 2].map((j) => (1 - fb) * I[i][j] + fb * 1.12 * S[i][j]));
+      M = mul(Mb, M); off = app(Mb, off).map((x) => x - 0.01 * fb);
+    }
+    if (fz > 0.001) {
+      // mix(o, grey·(1.07, 0.98, 0.82), 0.55)·0.95 + (0.03, 0.02, 0)   → mixed by its strength
+      const c = [1.07, 0.98, 0.82], o2 = [0.03, 0.02, 0];
+      const Mv = [0, 1, 2].map((i) => [0, 1, 2].map((j) => (1 - fz) * I[i][j] + fz * 0.95 * (0.45 * I[i][j] + 0.55 * c[i] * W[j])));
+      M = mul(Mv, M); off = app(Mv, off).map((x, i) => x + fz * o2[i]);
+    }
+    if (fb > 0.001 || fz > 0.001) {
+      const n = ['r', 'g', 'b'];
+      f.push('colorchannelmixer=' + [0, 1, 2].map((i) => [0, 1, 2].map((j) => `${n[i]}${n[j]}=${k(M[i][j])}`).join(':')).join(':'));
+      if (off.some((x) => Math.abs(x) > 0.0005)) f.push(`lutrgb=r='clip(val+${k(off[0] * 255)},0,255)':g='clip(val+${k(off[1] * 255)},0,255)':b='clip(val+${k(off[2] * 255)},0,255)'`);
+    }
     return f;
   }
   const needsWork = (e) => e.photo ? !!e.soundId : !!(e.soundId || e.overlay || e.trimStart || e.trimEnd || e.voiceVol !== 1 || e.mirror || e.look);
