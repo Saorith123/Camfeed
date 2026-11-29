@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 273;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 275;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🛠️ Maintenance (e.g. while the database moves): Render › Environment › MAINTENANCE_MODE = 1 → nothing is read or written.
 // The app shows "CamFeed is being improved" and tries again by itself; the website shows maintenance.html. Remove it (or 0) to open again.
@@ -69,6 +69,13 @@ app.use((req, res, next) => {
 // Server files must never be downloadable, even if one is dropped into /public by mistake
 const NEVER_SERVE = /^\/(server|auth|cleanup|mailer|signup-verification|telegram-login|telegram-gateway|tg-verify|phone-verification|public-ids|security|migrate-passwords|videoRecommendationRoutes|interests|tg-pay|coins|ad-rules|media-reacts|country|verify|gemini|ad-wallet|google-play|apk|cloudinary|wallet-pockets|admin-app|earn-months|video-rating|post-sounds|package(-lock)?)\.(js|json)$|^\/\.|\.(env|map|log|sql|bak)$/i;
 app.use((req, res, next) => (NEVER_SERVE.test(req.path) ? res.status(404).end() : next()));
+// 🔗 an old profile link (profile.html?email=…) opened by a chat app's link preview robot: the public profile page (with its picture)
+const LINK_ROBOT = /facebookexternalhit|facebot|meta-externalagent|telegrambot|twitterbot|whatsapp|slackbot|linkedinbot|discordbot|viber|line\/|zalo|skypeuripreview|googlebot|bingbot|pinterest|vkshare|embedly|quora link preview|redditbot|applebot/i;
+app.get('/profile.html', (req, res, next) => {
+  const who = String(req.query.email || '').trim();
+  if (who && LINK_ROBOT.test(String(req.get('user-agent') || ''))) return res.redirect(302, '/u/' + encodeURIComponent(who));
+  next();
+});
 app.use(express.static(path.join(__dirname, 'public'), { dotfiles: 'deny' }));
 
 app.get('/', (req, res) => {
@@ -166,6 +173,75 @@ ${image ? `<meta property="og:image" content="${pubEsc(image)}"><meta name="twit
   } catch (err) {
     console.error('[public post]', err.message);
     page(500, 'CamFeed', 'Error', null, '<div class="card cta"><h2>មានបញ្ហា សូមព្យាយាមម្តងទៀត</h2></div>', '<meta name="robots" content="noindex">');
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 👤 Public profile page /u/:id — what chat apps (Messenger, Telegram…) show when a profile link is shared: the picture, the name and
+// the bio; and what a person who is not logged in sees (instead of the login page). Only people who are not banned. No private data.
+app.get('/u/:id', async (req, res) => {
+  const base = (process.env.PUBLIC_BASE_URL || (req.protocol + '://' + req.get('host'))).replace(/\/+$/, '');
+  const key = String(req.params.id || '').trim().slice(0, 254);
+  const page = (status, title, desc, image, body, extraMeta, back) => {
+    res.status(status).set({ 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': status === 200 ? 'public, max-age=120' : 'no-store' });
+    res.send(`<!DOCTYPE html><html lang="km"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${pubEsc(title)}</title><meta name="description" content="${pubEsc(desc)}">${extraMeta || ''}
+<meta property="og:site_name" content="CamFeed"><meta property="og:type" content="profile"><meta property="og:title" content="${pubEsc(title)}"><meta property="og:description" content="${pubEsc(desc)}">
+${image ? `<meta property="og:image" content="${pubEsc(image)}"><meta name="twitter:image" content="${pubEsc(image)}">` : ''}
+<meta name="twitter:card" content="summary"><meta name="twitter:title" content="${pubEsc(title)}"><meta name="twitter:description" content="${pubEsc(desc)}">
+<link rel="icon" type="image/png" href="/icons/favicon-48.png"><link href="https://fonts.googleapis.com/css2?family=Battambang:wght@300;400;700;900&display=swap" rel="stylesheet">
+<style>*{box-sizing:border-box}body{margin:0;background:#f0f2f5;color:#050505;font-family:'Battambang',system-ui,sans-serif}
+.top{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.1);padding:10px 14px;display:flex;align-items:center;justify-content:space-between;gap:8px;position:sticky;top:0;z-index:5}
+.brand{font-size:24px;font-weight:700;color:#1877f2;text-decoration:none}.btns{display:flex;gap:8px}
+.b{display:inline-block;padding:9px 16px;border-radius:20px;font-weight:700;font-size:14px;text-decoration:none}.b1{background:#1877f2;color:#fff}.b2{background:#e7f3ff;color:#1877f2}
+.wrap{max-width:640px;margin:0 auto;padding:0 0 10px}.card{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.1);overflow:hidden;margin-bottom:12px}
+.cv{height:190px;background:#dbe3ee center/cover no-repeat}.pi{display:flex;flex-direction:column;align-items:center;margin-top:-62px;padding:0 16px 16px;text-align:center}
+.av{width:124px;height:124px;border-radius:50%;border:4px solid #fff;object-fit:cover;background:#dbe3ee;display:flex;align-items:center;justify-content:center;font-size:44px;font-weight:700;color:#456}
+.nm{font-size:23px;font-weight:900;margin:8px 0 2px}.ct{color:#65676b;font-size:14px}.bio{white-space:pre-wrap;word-break:break-word;font-size:15.5px;line-height:1.6;margin-top:10px}
+.gr{display:grid;grid-template-columns:repeat(3,1fr);gap:2px}.gr a{display:block;aspect-ratio:1;background:#000 center/cover no-repeat;position:relative}.gr a.v::after{content:'▶';position:absolute;right:6px;top:4px;color:#fff;text-shadow:0 1px 3px #000}
+.cta{padding:18px 14px;text-align:center}.cta h2{margin:0 0 6px;font-size:18px}.cta p{margin:0 0 12px;color:#65676b;font-size:14px}.ft{text-align:center;color:#8a8d91;font-size:12.5px;padding:6px 0 24px}.ft a{color:#65676b}</style></head><body>
+<div class="top"><a class="brand" href="/">CamFeed</a><div class="btns"><a class="b b2" href="/index.html?next=${pubEsc(back)}">ចូល (Log in)</a><a class="b b1" href="/index.html?next=${pubEsc(back)}">ចុះឈ្មោះ</a></div></div>
+<div class="wrap">${body}<div class="ft"><a href="/terms.html">Terms</a> · <a href="/privacy.html">Privacy</a> · <a href="/community.html">Community</a><br>© CamFeed</div></div></body></html>`);
+  };
+  try {
+    if (pubLimited(req.ip || 'x')) return page(429, 'CamFeed', 'Too many requests', null, '<div class="card cta"><h2>សូមរង់ចាំបន្តិច</h2></div>', '<meta name="robots" content="noindex">', '/');
+    const notFound = () => page(404, 'CamFeed', 'រកគណនីនេះមិនឃើញ', `${base}/icons/icon-512.png`, '<div class="card cta"><h2>រកគណនីនេះមិនឃើញ</h2><p>This account is not available.</p><a class="b b1" href="/index.html">ចូលទៅ CamFeed</a></div>', '<meta name="robots" content="noindex">', '/');
+    let u = null;
+    const cols = 'email, public_id, first_name, last_name, profile_pic, cover_pic, bio, COALESCE(is_banned, FALSE) AS banned';
+    if (/^\d{15}$/.test(key)) u = (await pool.query(`SELECT ${cols} FROM users WHERE public_id = $1 LIMIT 1`, [key])).rows[0];
+    else if (/@/.test(key)) {
+      u = (await pool.query(`SELECT ${cols} FROM users WHERE LOWER(email) = LOWER($1) LIMIT 1`, [key])).rows[0];
+      if (u && u.public_id) return res.redirect(301, '/u/' + u.public_id);        // the short public link (no e-mail in it)
+    }
+    if (!u || u.banned) return notFound();
+    const name = (String(u.first_name || '') + ' ' + String(u.last_name || '')).trim() || 'CamFeed';
+    const bio = String(u.bio || '').slice(0, 1000);
+    const avatar = security.safeUrl(u.profile_pic || ''), cover = security.safeUrl(u.cover_pic || '');
+    const counts = (await pool.query(`SELECT (SELECT COUNT(*) FROM follows WHERE following_email = $1)::int AS followers,
+      (SELECT COUNT(*) FROM posts WHERE user_email = $1 AND shared_post_id IS NULL AND COALESCE(privacy, 'public') = 'public')::int AS posts`, [u.email])).rows[0] || {};
+    const recent = (await pool.query(`SELECT id, media_type, media_url, thumb_url FROM posts WHERE user_email = $1 AND shared_post_id IS NULL AND COALESCE(privacy, 'public') = 'public'
+      AND media_type IN ('image', 'video') ORDER BY created_at DESC LIMIT 9`, [u.email]).catch(() => ({ rows: [] }))).rows;
+    const tiles = recent.map((p) => {
+      const m = pubMedia(p); const pic = security.safeUrl(p.thumb_url || '') || m.images[0] || '';
+      return pic ? `<a class="${m.video ? 'v' : ''}" href="/p/${Number(p.id)}" style="background-image:url('${pubEsc(pic)}')"></a>` : '';
+    }).filter(Boolean).join('');
+    const id = u.public_id || key;
+    const url = `${base}/u/${encodeURIComponent(id)}`;
+    const title = name + ' · CamFeed';
+    const desc = pubCut(bio, 180) || `${Number(counts.followers) || 0} អ្នកតាមដាន · ${Number(counts.posts) || 0} ការបង្ហោះ · មើល ${name} នៅ CamFeed`;
+    const body = `<div class="card"><div class="cv"${cover ? ` style="background-image:url('${pubEsc(cover)}')"` : ''}></div>
+      <div class="pi">${avatar ? `<img class="av" src="${pubEsc(avatar)}" alt="">` : `<div class="av">${pubEsc(Array.from(name)[0] || 'C')}</div>`}
+      <div class="nm notranslate" translate="no">${pubEsc(name)}</div>
+      <div class="ct">👥 ${Number(counts.followers) || 0} អ្នកតាមដាន · 📝 ${Number(counts.posts) || 0} ការបង្ហោះ</div>
+      ${bio ? `<div class="bio notranslate" translate="no">${pubEsc(bio)}</div>` : ''}</div></div>
+      ${tiles ? `<div class="card"><div class="gr">${tiles}</div></div>` : ''}
+      <div class="card cta"><h2>តាមដាន ${pubEsc(name)} នៅ CamFeed</h2><p>ចុះឈ្មោះ ឬចូល ដើម្បីតាមដាន ផ្ញើសារ និងមើលការបង្ហោះទាំងអស់។<br>Log in to follow and see more.</p>
+      <a class="b b1" href="/index.html?next=${pubEsc('/profile.html?email=' + id)}">ចូល ឬចុះឈ្មោះ</a></div>
+      <script>try{if(localStorage.getItem('camfeed_user'))location.replace('/profile.html?email=${encodeURIComponent(id)}');}catch(e){}</script>`;
+    page(200, title, desc, avatar || cover || `${base}/icons/icon-512.png`, body, `<link rel="canonical" href="${pubEsc(url)}"><meta property="og:url" content="${pubEsc(url)}">`, '/profile.html?email=' + id);
+  } catch (err) {
+    console.error('[public profile]', err.message);
+    page(500, 'CamFeed', 'Error', null, '<div class="card cta"><h2>មានបញ្ហា សូមព្យាយាមម្តងទៀត</h2></div>', '<meta name="robots" content="noindex">', '/');
   }
 });
 
@@ -4071,7 +4147,7 @@ async function adSettle(onlyId) {
     for (const a of done) {
       const q = (await pool.query('SELECT id FROM ad_requests WHERE ad_id = $1', [a.id])).rows[0];
       const left = Math.floor(Number(a.budget_cents) - Number(a.spent_cents));
-      sendAdminNotice('CamFeed', a.owner_email, '📢 ពាណិជ្ជកម្ម A' + (q ? q.id : a.id) + ' បានបញ្ចប់។ បានចំណាយ $' + (Number(a.spent_cents) / 100).toFixed(2) + (left >= 1 ? ' · $' + (left / 100).toFixed(2) + ' នៅក្នុងកាបូបរបស់អ្នកដដែល' : '') + '។', 'admin_notice').catch(() => {});
+      sendAdminNotice('CamFeed', a.owner_email, '📢 ពាណិជ្ជកម្មរបស់អ្នក បានបញ្ចប់។ បានចំណាយ $' + (Number(a.spent_cents) / 100).toFixed(2) + (left >= 1 ? ' · $' + (left / 100).toFixed(2) + ' នៅក្នុងកាបូបរបស់អ្នកដដែល' : '') + '។', 'admin_notice').catch(() => {});
     }
     // the wallet is empty (e.g. CamFeed took money back): the person's running ads wait until money is added
     const low = (await pool.query(`SELECT a.owner_email FROM sponsored_ads a WHERE a.billing = 'live' AND a.status = 'active' AND a.owner_email IS NOT NULL
@@ -4097,7 +4173,7 @@ async function adLeftovers() {                    // ads whose days are over: th
       if (left < 1) continue;
       await pool.query("INSERT INTO ad_credit (user_email, cents, kind, ref_id, note) VALUES ($1, $2, 'leftover', $3, $4)", [a.owner_email, left, a.id, 'ad #' + a.id]);
       const q = (await pool.query('SELECT id FROM ad_requests WHERE ad_id = $1', [a.id])).rows[0];
-      sendAdminNotice('CamFeed', a.owner_email, '💳 ពាណិជ្ជកម្ម A' + (q ? q.id : a.id) + ' បានបញ្ចប់។ ប្រាក់ $' + (left / 100).toFixed(2) + ' ដែលមិនបានប្រើ ត្រូវបានរក្សាទុកជាឥណទាន សម្រាប់ផ្សាយលើកក្រោយ។', 'admin_notice').catch(() => {});
+      sendAdminNotice('CamFeed', a.owner_email, '💳 ពាណិជ្ជកម្មរបស់អ្នក បានបញ្ចប់។ ប្រាក់ $' + (left / 100).toFixed(2) + ' ដែលមិនបានប្រើ ត្រូវបានរក្សាទុកជាឥណទាន សម្រាប់ផ្សាយលើកក្រោយ។', 'admin_notice').catch(() => {});
     }
   } catch (e) { console.error('[ads] leftovers:', e.message); }
 }
@@ -4708,7 +4784,15 @@ async function activateAdRequest(id, by) {
     await pool.query("UPDATE ad_requests SET status = 'live', ad_id = $1, updated_at = NOW() WHERE id = $2", [ad.rows[0].id, id]);
     if (q.billing === 'live') await pool.query("UPDATE sponsored_ads SET billing = 'live' WHERE id = $1", [ad.rows[0].id]);   // 💳 taken from the wallet as it is seen
     audit(a.adminEmail, 'ad_activate', id, 'ad #' + ad.rows[0].id + ' for ' + q.days + ' days, budget $' + ((q.budget_cents || 0) / 100).toFixed(2) + ', paid $' + ((q.price_cents || 0) / 100).toFixed(2));
-    sendAdminNotice(a.adminEmail, q.user_email, '📢 CamFeed បានទទួលប្រាក់ $' + ((q.price_cents || 0) / 100).toFixed(2) + ' ហើយ។ ពាណិជ្ជកម្ម A' + id + ' របស់អ្នកចាប់ផ្ដើមបង្ហាញហើយ។ អរគុណ!', 'admin_notice').catch(() => {});
+    {                                                       // 📢 tell the owner in plain words: money only when money really came in, no inside numbers
+      const nm = String(q.ad_name || q.caption || '').replace(/\s+/g, ' ').trim();
+      const tag = nm ? ' «' + (nm.length > 30 ? nm.slice(0, 30) + '…' : nm) + '»' : '';
+      const paid = Number(q.price_cents || 0);
+      const msg = (paid > 0 ? '📢 CamFeed បានទទួលប្រាក់ $' + (paid / 100).toFixed(2) + ' ហើយ។ ' : '📢 ')
+        + 'ការផ្សព្វផ្សាយ' + tag + ' របស់អ្នកចាប់ផ្ដើមបង្ហាញហើយ រយៈពេល ' + q.days + ' ថ្ងៃ។'
+        + (q.billing === 'live' ? ' ប្រាក់កាត់ពីកាបូប តាមចំនួនអ្នកឃើញប៉ុណ្ណោះ។' : '') + ' អរគុណ!';
+      sendAdminNotice(a.adminEmail, q.user_email, msg, 'admin_notice').catch(() => {});
+    }
     return { ok: true, adId: ad.rows[0].id };
   }
 }
@@ -4727,18 +4811,18 @@ async function onPaymentDecision(kind, id, ok, by) {
     const q = (await pool.query('SELECT user_email, ad_id FROM ad_requests WHERE id = $1', [id])).rows[0];
     if (!q || !q.ad_id) return { ok: false, text: 'Not found.' };
     await pool.query("UPDATE sponsored_ads SET status = 'paused', paused_by = 'admin' WHERE id = $1 AND status IN ('active', 'paused')", [q.ad_id]);
-    sendAdminNotice(by, q.user_email, '📢 ពាណិជ្ជកម្ម A' + id + ' ត្រូវបានផ្អាក ព្រោះខ្លឹមសារដែលបានកែ មិនត្រូវតាមច្បាប់ពាណិជ្ជកម្មរបស់ CamFeed។ សូមទាក់ទង CamFeed។', 'admin_notice').catch(() => {});
+    sendAdminNotice(by, q.user_email, '📢 ពាណិជ្ជកម្មរបស់អ្នក ត្រូវបានផ្អាក ព្រោះខ្លឹមសារដែលបានកែ មិនត្រូវតាមច្បាប់ពាណិជ្ជកម្មរបស់ CamFeed។ សូមទាក់ទង CamFeed។', 'admin_notice').catch(() => {});
     return { ok: true, text: '⛔ បានផ្អាក ហើយប្រាប់អ្នកផ្សាយ' };
   }
   if (kind !== 'ad') return { ok: false, text: 'Unknown.' };
   if (ok) { const r = await activateAdRequest(id, by); return { ok: r.ok, text: r.ok ? '📢 ពាណិជ្ជកម្ម A' + id + ' ចាប់ផ្ដើមហើយ' : r.error }; }
   {                                                       // 💳 paid from the wallet: ❌ = the content is not allowed (nothing was taken, nothing to give back)
     const lv = (await pool.query("UPDATE ad_requests SET status = 'rejected', admin_note = $2, updated_at = NOW() WHERE id = $1 AND billing = 'live' AND status = 'payment_sent' RETURNING user_email", [id, 'CamFeed មិនអនុម័តខ្លឹមសារពាណិជ្ជកម្មនេះទេ។ លុយនៅក្នុងកាបូបរបស់អ្នកដដែល។']).catch(() => ({ rows: [] }))).rows[0];
-    if (lv) { sendAdminNotice(by, lv.user_email, '📢 ពាណិជ្ជកម្ម A' + id + '៖ CamFeed មិនអនុម័តខ្លឹមសារនេះទេ។ លុយនៅក្នុងកាបូបរបស់អ្នកដដែល។', 'admin_notice').catch(() => {}); return { ok: true, text: '❌ បដិសេធ — បានប្រាប់អ្នកផ្សាយ' }; }
+    if (lv) { sendAdminNotice(by, lv.user_email, '📢 ពាណិជ្ជកម្មរបស់អ្នក៖ CamFeed មិនអនុម័តខ្លឹមសារនេះទេ។ លុយនៅក្នុងកាបូបរបស់អ្នកដដែល។', 'admin_notice').catch(() => {}); return { ok: true, text: '❌ បដិសេធ — បានប្រាប់អ្នកផ្សាយ' }; }
   }
   const r = await pool.query("UPDATE ad_requests SET status = 'quoted', admin_note = $2, updated_at = NOW() WHERE id = $1 AND status = 'payment_sent' RETURNING user_email, price_cents", [id, 'CamFeed មិនទាន់ឃើញប្រាក់ចូលទេ។ សូមពិនិត្យការផ្ទេរ ហើយចុច «ខ្ញុំបានបង់ហើយ» ម្ដងទៀត ឬទាក់ទង CamFeed។']);
   if (!r.rowCount) return { ok: false, text: 'Already decided.' };
-  sendAdminNotice(by, r.rows[0].user_email, '📢 ពាណិជ្ជកម្ម A' + id + '៖ CamFeed មិនទាន់ឃើញប្រាក់ $' + (Number(r.rows[0].price_cents || 0) / 100).toFixed(2) + ' ចូលគណនីទេ។ សូមពិនិត្យ ហើយចុច «ខ្ញុំបានបង់ហើយ» ម្ដងទៀត។', 'admin_notice').catch(() => {});
+  sendAdminNotice(by, r.rows[0].user_email, '📢 ពាណិជ្ជកម្មរបស់អ្នក៖ CamFeed មិនទាន់ឃើញប្រាក់ $' + (Number(r.rows[0].price_cents || 0) / 100).toFixed(2) + ' ចូលគណនីទេ។ សូមពិនិត្យ ហើយចុច «ខ្ញុំបានបង់ហើយ» ម្ដងទៀត។', 'admin_notice').catch(() => {});
   return { ok: true, text: 'បានប្រាប់អ្នកផ្សាយ' };
 }
 

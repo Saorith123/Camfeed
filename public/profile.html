@@ -886,7 +886,9 @@
             '😡': { label: 'Angry', cls: 'reacted-angry' }
         };
 
-        if (!currentUser || !profileEmail) {
+        if (!currentUser && profileEmail) {
+            window.location.replace('/u/' + encodeURIComponent(profileEmail));      // 👤 not logged in: the public profile (not the login page)
+        } else if (!currentUser || !profileEmail) {
             window.location.href = 'index.html';
         } else {
             loadProfileData();
@@ -2095,7 +2097,7 @@
 
         async function shareToSocialMedia() {
             const shareUrl = shareContext.mode === 'profile'
-                ? `${window.location.origin}/profile.html?email=${encodeURIComponent(profileEmail)}`
+                ? `${window.location.origin}/u/${encodeURIComponent((loadedProfileUser && loadedProfileUser.public_id) || profileEmail)}`
                 : `${window.location.origin}/p/${shareContext.postId}`;
             if (navigator.share) {
                 try {
@@ -2109,7 +2111,7 @@
 
         function copyShareLink() {
             const shareUrl = shareContext.mode === 'profile'
-                ? `${window.location.origin}/profile.html?email=${encodeURIComponent(profileEmail)}`
+                ? `${window.location.origin}/u/${encodeURIComponent((loadedProfileUser && loadedProfileUser.public_id) || profileEmail)}`
                 : `${window.location.origin}/p/${shareContext.postId}`;
             navigator.clipboard.writeText(shareUrl);
             document.getElementById('copyLinkLabel').innerText = '✓ Link Copied!';
