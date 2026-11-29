@@ -2,6 +2,7 @@
 <html lang="km">
 <head>
 <script src="auth-client.js"></script>
+<script src="qr.js"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#1877f2">
@@ -48,7 +49,7 @@
   .link { display: flex; gap: 8px; align-items: center; background: #f0f2f5; border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-weight: 700; word-break: break-all; }
   .acts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
   .acts button { border: none; border-radius: 10px; padding: 11px 6px; font-weight: 800; font-size: 14px; cursor: pointer; background: #e7f3ff; color: #1877f2; }
-  .acts button.p { background: linear-gradient(135deg, #7c3aed, #ec4899); color: #fff; }
+  .acts button.p { grid-column: 1 / -1; background: linear-gradient(135deg, #7c3aed, #ec4899); color: #fff; }
   .cat { font-weight: 800; font-size: 14.5px; color: #65676b; margin: 14px 0 6px; }
   .it { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #f0f2f5; }
   .it:last-child { border-bottom: none; }
@@ -69,6 +70,23 @@
   .sheet .sh { display: flex; justify-content: space-between; align-items: center; font-weight: 800; font-size: 17px; }
   .x { border: none; background: #f0f2f5; border-radius: 50%; width: 34px; height: 34px; font-size: 16px; cursor: pointer; }
   .del { background: none; border: none; color: #b91c1c; font-weight: 700; margin-top: 14px; cursor: pointer; width: 100%; padding: 8px; font-size: 14px; }
+  .pics3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .pics3 .pk { aspect-ratio: 1; position: relative; font-size: 12px; }
+  .pics3 .rm { position: absolute; right: -6px; top: -6px; width: 24px; height: 24px; border-radius: 50%; border: none; background: #050505; color: #fff; font-size: 12px; cursor: pointer; }
+  .crow { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid #f0f2f5; }
+  .crow .n { flex: 1; font-weight: 700; font-size: 14.5px; } .crow .c { color: #65676b; font-size: 12.5px; font-weight: 400; }
+  .addc { display: flex; gap: 8px; margin-top: 10px; } .addc button { border: none; border-radius: 10px; padding: 0 14px; font-weight: 800; background: #1877f2; color: #fff; cursor: pointer; white-space: nowrap; }
+  .qrc { background: #fff; border-radius: 14px; padding: 8px; text-align: center; }
+  .qrc canvas { width: 100%; max-width: 320px; height: auto; display: block; margin: 0 auto; }
+  .br { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+  .br button { flex: 0 0 auto; border: 2px solid #e4e6eb; background: #fff; border-radius: 18px; padding: 7px 14px; font-weight: 800; font-size: 14px; cursor: pointer; color: inherit; }
+  .br button.on { border-color: #1877f2; background: #1877f2; color: #fff; } .br button.add { border-style: dashed; color: #1877f2; }
+  .plan { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 13.5px; color: #65676b; }
+  .plan button { margin-left: auto; border: none; border-radius: 16px; padding: 7px 12px; font-weight: 800; font-size: 13px; background: linear-gradient(135deg, #f59e0b, #ef4444); color: #fff; cursor: pointer; white-space: nowrap; }
+  .tier { border: 2px solid #e4e6eb; border-radius: 12px; padding: 12px; margin-top: 8px; cursor: pointer; }
+  .tier.on { border-color: #1877f2; background: #e7f3ff; } .tier b { font-size: 15.5px; } .tier .pp { color: #e41e3f; font-weight: 800; margin-top: 3px; }
+  .cp { max-height: 240px; overflow-y: auto; border: 1px solid #e4e6eb; border-radius: 10px; padding: 4px 10px; margin-top: 6px; }
+  .cp label { display: flex; gap: 8px; align-items: center; font-weight: 400; margin: 6px 0; font-size: 14px; }
   .empty { text-align: center; padding: 22px 8px; color: #65676b; font-size: 14px; }
   @media (prefers-color-scheme: dark) {
     body { background: #18191a; color: #e4e6eb; }
@@ -94,10 +112,11 @@ var T = function (km, en) { return EN ? en : km; };
 var $ = function (id) { return document.getElementById(id); };
 var esc = window.esc;
 var SITE = location.origin.replace(/^http:/, 'https:');
-var st = { shop: null, items: [], editInfo: false };
+var st = { shop: null, items: [], editInfo: false, shops: [], plan: { branches: 1 }, first: null, newBranch: false };
 document.title = 'CamFeed - ' + T('ហាងរបស់ខ្ញុំ', 'My shop'); $('tTitle').textContent = T('🛍 ហាងរបស់ខ្ញុំ', '🛍 My shop');
 
 async function api(path, body) {
+  if (body && st.shop && !body.newBranch && body.shopId === undefined) body.shopId = st.shop.id;     // 🏬 the branch on screen
   try { var r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined); return await r.json(); }
   catch (e) { return { success: false, msg: T('បណ្ដាញមានបញ្ហា សូមព្យាយាមម្ដងទៀត', 'Network problem, please try again') }; }
 }
@@ -165,11 +184,106 @@ function draw() {
   var a = $('app'); a.textContent = '';
   var m = document.createElement('div'); m.className = 'msg'; m.id = 'msg'; a.appendChild(m);
   if (!st.shop) { a.appendChild(intro()); a.appendChild(infoForm()); return; }
+  a.appendChild(branchCard());
+  if (st.newBranch) { a.appendChild(infoForm()); return; }
   a.appendChild(stateCard());
   a.appendChild(st.editInfo ? infoForm() : infoSmall());
+  a.appendChild(catsCard());
   a.appendChild(itemsCard());
   var add = document.createElement('button'); add.className = 'btn fab'; add.textContent = T('➕ បន្ថែមផលិតផល', '➕ Add a product');
   add.onclick = function () { itemSheet(null); }; a.appendChild(add);
+}
+// ---------- 🏬 branches: one bar to move between them; ➕ a new branch (the free plan has 1) ----------
+function paused() { var i = st.shops.map(function (x) { return x.id; }).indexOf(st.shop && st.shop.id); return i > 0 && i + 1 > (st.plan.branches || 1); }
+function branchCard() {
+  var c = document.createElement('div'); c.className = 'card';
+  c.innerHTML = '<div class="h">' + T('🏬 សាខារបស់ខ្ញុំ', '🏬 My branches') + '</div>';
+  var bar = document.createElement('div'); bar.className = 'br';
+  st.shops.forEach(function (x, i) {
+    var b = document.createElement('button'); b.type = 'button'; b.className = (!st.newBranch && st.shop.id === x.id) ? 'on' : '';
+    b.textContent = (i + 1) + '. ' + x.name; b.onclick = function () { if (st.newBranch || st.shop.id !== x.id) load(x.id); };
+    bar.appendChild(b);
+  });
+  var add = document.createElement('button'); add.type = 'button'; add.className = 'add' + (st.newBranch ? ' on' : ''); add.textContent = T('➕ សាខាថ្មី', '➕ New branch');
+  add.onclick = function () {
+    if (st.shops.length >= (st.plan.branches || 1)) return planSheet();
+    st.newBranch = true; st.editInfo = false; draw(); window.scrollTo({ top: 0 });
+  };
+  bar.appendChild(add); c.appendChild(bar);
+  var pl = document.createElement('div'); pl.className = 'plan';
+  var p = st.plan || {};
+  var txt = document.createElement('span');
+  txt.textContent = p.active ? T('💳 គម្រោង៖ រហូតដល់ ' + p.branches + ' សាខា · ដល់ថ្ងៃ ' + day(p.ends_at), '💳 Plan: up to ' + p.branches + ' branches · until ' + day(p.ends_at))
+    : (p.ends_at ? T('⚠️ គម្រោងសាខាផុតកំណត់ ' + day(p.ends_at) + ' · សាខាទី 2 ឡើងទៅផ្អាកសិន', '⚠️ The branch plan ended ' + day(p.ends_at) + ' · branches 2+ are paused') : T('🆓 គម្រោងឥតគិតថ្លៃ៖ 1 សាខា', '🆓 Free plan: 1 branch'));
+  pl.appendChild(txt);
+  var pb = document.createElement('button'); pb.type = 'button'; pb.textContent = p.active ? T('💳 បន្ត / ប្ដូរ', '💳 Renew / change') : T('💳 គម្រោងសាខា', '💳 Branch plans'); pb.onclick = planSheet;
+  pl.appendChild(pb); c.appendChild(pl);
+  return c;
+}
+function day(d) { if (!d) return ''; var x = new Date(d); return isNaN(x) ? '' : ('0' + x.getDate()).slice(-2) + '/' + ('0' + (x.getMonth() + 1)).slice(-2) + '/' + x.getFullYear(); }
+async function planSheet() {
+  var ov = document.createElement('div'); ov.className = 'ov';
+  var sh = document.createElement('div'); sh.className = 'sheet'; ov.appendChild(sh);
+  sh.innerHTML = '<div class="sh"><span>' + T('💳 គម្រោងសាខា', '💳 Branch plans') + '</span><button class="x" id="pX">✕</button></div><div class="empty">…</div>';
+  document.body.appendChild(ov);
+  var close = function () { ov.remove(); };
+  ov.addEventListener('click', function (e) { if (e.target === ov) close(); }); $('pX').onclick = close;
+  var d = await api('/api/shop/plans'), w = await api('/api/ad-wallet');
+  if (!d.success) { sh.querySelector('.empty').textContent = T('បណ្ដាញមានបញ្ហា', 'Network problem'); return; }
+  var tiers = (d.tiers || []).filter(function (t) { return t.month > 0 || t.year > 0; });
+  var pick = { tier: -1, period: '', receipt: '' };
+  function money(n) { return '$' + Number(n).toFixed(2).replace(/\.00$/, ''); }
+  function render() {
+    var h = '<div class="sh"><span>' + T('💳 គម្រោងសាខា', '💳 Branch plans') + '</span><button class="x" id="pX">✕</button></div>' +
+      '<div class="muted" style="margin:6px 0">' + T('សាខាទី 1 ឥតគិតថ្លៃជានិច្ច។ ចង់មានសាខាច្រើន សូមជ្រើសគម្រោងខាងក្រោម។ សាខាមួយៗមានមីនុយ លីង និង QR ផ្ទាល់ខ្លួន។', 'Branch 1 is always free. For more branches, choose a plan below. Each branch has its own menu, link and QR.') + '</div>';
+    if (!tiers.length) h += '<div class="empty">' + T('គម្រោងសាខាមិនទាន់បើកលក់នៅឡើយទេ។ សូមទាក់ទង CamFeed។', 'Branch plans are not on sale yet. Please contact CamFeed.') + '</div>';
+    tiers.forEach(function (t, i) {
+      var real = (d.tiers || []).indexOf(t);
+      h += '<div class="tier' + (pick.tier === real ? ' on' : '') + '" data-t="' + real + '"><b>' + T('🏬 ' + t.from + ' ដល់ ' + t.to + ' សាខា', '🏬 ' + t.from + ' to ' + t.to + ' branches') + '</b>' +
+        '<div class="pp">' + [t.month > 0 ? money(t.month) + T(' / ខែ', ' / month') : '', t.year > 0 ? money(t.year) + T(' / ឆ្នាំ', ' / year') : ''].filter(Boolean).join(' · ') + '</div></div>';
+    });
+    if (pick.tier >= 0) {
+      var t = d.tiers[pick.tier];
+      h += '<label>' + T('រយៈពេល', 'How long') + '</label><div class="chips">' +
+        (t.month > 0 ? '<button type="button" class="chip' + (pick.period === 'month' ? ' on' : '') + '" data-p="month">' + T('1 ខែ · ', '1 month · ') + money(t.month) + '</button>' : '') +
+        (t.year > 0 ? '<button type="button" class="chip' + (pick.period === 'year' ? ' on' : '') + '" data-p="year">' + T('1 ឆ្នាំ · ', '1 year · ') + money(t.year) + '</button>' : '') + '</div>';
+    }
+    if (pick.tier >= 0 && pick.period) {
+      var usd = pick.period === 'year' ? d.tiers[pick.tier].year : d.tiers[pick.tier].month;
+      h += '<label>' + T('បង់ ', 'Pay ') + money(usd) + T(' តាម ABA', ' by ABA') + '</label>';
+      if (w.success && w.abaQr) h += '<img src="' + esc(w.abaQr) + '" alt="ABA QR" style="display:block;width:220px;max-width:100%;margin:6px auto;border-radius:10px">';
+      if (w.success && w.abaLink) h += '<a class="btn g" style="display:block;text-align:center;text-decoration:none" href="' + esc(w.abaLink) + '">' + T('📱 បើក ABA ដើម្បីបង់', '📱 Open ABA to pay') + '</a>';
+      if (!(w.success && (w.abaQr || w.abaLink))) h += '<div class="muted">' + T('សូមទាក់ទង CamFeed តាម Telegram @Camfeed ដើម្បីទទួលព័ត៌មានបង់ប្រាក់។', 'Please contact CamFeed on Telegram @Camfeed for the payment details.') + '</div>';
+      h += '<label>' + T('រូបវិក្កយបត្រ', 'Receipt picture') + '</label><div class="pk cover" id="pRec" style="height:110px">' + T('📷 ដាក់រូបវិក្កយបត្រ', '📷 Add the receipt') + '</div>' +
+        '<label>' + T('លេខប្រតិបត្តិការ (ស្រេចចិត្ត)', 'Transaction ID (optional)') + '</label><input type="text" id="pRef" maxlength="80">' +
+        '<button class="btn" id="pSend">' + T('📨 ផ្ញើសំណើ', '📨 Send the request') + '</button>';
+    }
+    var reqs = d.requests || [];
+    if (reqs.length) {
+      h += '<label>' + T('🧾 សំណើរបស់ខ្ញុំ', '🧾 My requests') + '</label>';
+      reqs.forEach(function (r) {
+        h += '<div class="muted" style="padding:6px 0;border-bottom:1px solid #f0f2f5">' + day(r.created_at) + ' · ' + T(r.branches + ' សាខា · ', r.branches + ' branches · ') + (r.period === 'year' ? T('1 ឆ្នាំ', '1 year') : T('1 ខែ', '1 month')) + ' · ' + money(r.usd) + ' · ' +
+          (r.status === 'pending' ? T('⏳ កំពុងពិនិត្យ', '⏳ Being checked') : r.status === 'approved' ? T('✅ បានបើក', '✅ Started') : T('❌ មិនអនុម័ត', '❌ Not approved') + (r.note ? ' — ' + esc(r.note) : '')) + '</div>';
+      });
+    }
+    sh.innerHTML = h;
+    $('pX').onclick = close;
+    sh.querySelectorAll('[data-t]').forEach(function (e) { e.onclick = function () { pick.tier = +e.getAttribute('data-t'); var t = d.tiers[pick.tier]; pick.period = t.month > 0 ? 'month' : 'year'; render(); }; });
+    sh.querySelectorAll('[data-p]').forEach(function (e) { e.onclick = function () { pick.period = e.getAttribute('data-p'); render(); }; });
+    if ($('pRec')) {
+      if (pick.receipt) picBox($('pRec'), pick.receipt);
+      $('pRec').onclick = function () { var el = this; pickPic(1600, function (u) { if (u === null) { el.textContent = '…'; return; } if (!u) return alert(T('ដាក់រូបមិនបាន', 'Could not add the picture')); pick.receipt = u; picBox(el, u); }); };
+    }
+    if ($('pSend')) $('pSend').onclick = async function () {
+      if (!pick.receipt && !$('pRef').value.trim()) return alert(T('សូមដាក់រូបវិក្កយបត្រ ឬលេខប្រតិបត្តិការ', 'Please add the receipt or the transaction ID'));
+      this.disabled = true;
+      var r = await api('/api/shop/plan-request', { tier: pick.tier, period: pick.period, receipt: pick.receipt, ref: $('pRef').value });
+      this.disabled = false;
+      if (!r.success) return alert(r.msg || T('ផ្ញើមិនបាន', 'Could not send'));
+      close(); toast(T('✅ បានផ្ញើហើយ! CamFeed នឹងពិនិត្យការបង់ប្រាក់ ហើយបើកគម្រោងឲ្យអ្នក។', '✅ Sent! CamFeed will check the payment and start your plan.'), true);
+    };
+  }
+  render();
 }
 function intro() {
   var c = document.createElement('div'); c.className = 'card';
@@ -180,8 +294,9 @@ function intro() {
 }
 function stateCard() {
   var s = st.shop, c = document.createElement('div'); c.className = 'card';
-  var box = document.createElement('div'); box.className = 'state ' + s.status;
-  box.textContent = s.status === 'approved' ? T('✅ ហាងរបស់អ្នកបើកហើយ · មានអ្នកមើល ' + Number(s.views || 0).toLocaleString('en-US') + ' ដង', '✅ Your shop is open · ' + Number(s.views || 0).toLocaleString('en-US') + ' views')
+  var box = document.createElement('div'); box.className = 'state ' + (paused() ? 'rejected' : s.status);
+  box.textContent = paused() ? T('⏸ សាខានេះផ្អាកសិន ព្រោះគម្រោងសាខាផុតកំណត់។ ចុច «💳 គម្រោងសាខា» ដើម្បីបន្ត។ ទិន្នន័យទាំងអស់នៅដដែល។', '⏸ This branch is paused because the branch plan ended. Tap "💳 Branch plans" to continue. Nothing was deleted.')
+    : s.status === 'approved' ? T('✅ ហាងរបស់អ្នកបើកហើយ · មានអ្នកមើល ' + Number(s.views || 0).toLocaleString('en-US') + ' ដង', '✅ Your shop is open · ' + Number(s.views || 0).toLocaleString('en-US') + ' views')
     : s.status === 'pending' ? T('⏳ CamFeed កំពុងពិនិត្យហាងរបស់អ្នក (ជាធម្មតាក្នុង 1 ថ្ងៃ)។ ចន្លោះពេលនេះ អ្នកអាចបន្ថែមផលិតផលបាន។', '⏳ CamFeed is checking your shop (usually within 1 day). You can add products meanwhile.')
     : s.status === 'rejected' ? T('⚠️ ហាងមិនទាន់បើកបានទេ', '⚠️ The shop could not open yet') + (s.note ? ' — ' + s.note : '') + T('។ សូមកែ ហើយចុចរក្សាទុកម្ដងទៀត។', '. Please fix it and save again.')
     : T('⛔ ហាងនេះត្រូវបានបិទ', '⛔ This shop is closed') + (s.note ? ' — ' + s.note : '') + T('។ សូមទាក់ទង CamFeed។', '. Please contact CamFeed.');
@@ -192,9 +307,50 @@ function stateCard() {
   b(T('📋 ចម្លងលីង', '📋 Copy link'), function () { copy(link()); });
   b(T('↗️ ចែករំលែក', '↗️ Share'), function () { if (navigator.share) navigator.share({ title: s.name, url: link() }).catch(function () {}); else copy(link()); });
   b(T('👁 មើលហាង', '👁 View shop'), function () { if (s.status !== 'approved') return toast(T('មើលបានពេលហាងបើករួច', 'You can view it once the shop is open'), false); location.href = '/s/' + s.slug; });
+  b(T('🔳 QR កូដ', '🔳 QR code'), function () { qrSheet(); });
   b(T('🚀 ផ្សព្វផ្សាយ', '🚀 Promote'), function () { promote(null); }, 'p');
   c.appendChild(acts);
   return c;
+}
+// ---------- 🔳 QR card: shop name + code + link, saved as a picture (to print and put on the table / the wall) ----------
+function qrCanvas() {
+  var s = st.shop, W = 900, P = 60, c = document.createElement('canvas'), q = document.createElement('canvas');
+  CamQR.draw(q, link(), 720);
+  c.width = W; c.height = 1070;
+  var x = c.getContext('2d');
+  x.fillStyle = '#ffffff'; x.fillRect(0, 0, c.width, c.height);
+  x.fillStyle = '#1877f2'; x.fillRect(0, 0, W, 16);
+  x.textAlign = 'center'; x.fillStyle = '#050505';
+  x.font = '900 56px Battambang, sans-serif'; x.fillText(s.name.length > 26 ? s.name.slice(0, 25) + '…' : s.name, W / 2, 110);
+  x.fillStyle = '#65676b'; x.font = '700 36px Battambang, sans-serif'; x.fillText(T('📱 ស្កេន ដើម្បីមើលមីនុយ', '📱 Scan to see the menu'), W / 2, 170);
+  x.drawImage(q, P + 30, 200, W - 2 * (P + 30), W - 2 * (P + 30));
+  x.fillStyle = '#050505'; x.font = '700 38px sans-serif'; x.fillText(link().replace(/^https:\/\//, ''), W / 2, c.height - 80);
+  x.fillStyle = '#1877f2'; x.font = '900 34px sans-serif'; x.fillText('CamFeed', W / 2, c.height - 30);
+  return c;
+}
+function qrSheet() {
+  var ov = document.createElement('div'); ov.className = 'ov';
+  var sh = document.createElement('div'); sh.className = 'sheet'; ov.appendChild(sh);
+  sh.innerHTML = '<div class="sh"><span>' + T('🔳 QR កូដហាង', '🔳 Shop QR code') + '</span><button class="x" id="qX">✕</button></div>' +
+    '<div class="muted" style="margin:6px 0 10px">' + T('ព្រីនដាក់លើតុ ឬជញ្ជាំង។ អតិថិជនស្កេន ហើយឃើញមីនុយភ្លាម។', 'Print it for the table or the wall. Customers scan it and see the menu at once.') + '</div>' +
+    '<div class="qrc" id="qBox"></div><button class="btn" id="qSave">' + T('⬇️ រក្សាទុករូប QR', '⬇️ Save the QR picture') + '</button><div class="hint muted" id="qHint" style="text-align:center"></div>';
+  document.body.appendChild(ov);
+  ov.addEventListener('click', function (e) { if (e.target === ov) ov.remove(); });
+  $('qX').onclick = function () { ov.remove(); };
+  var draw = function () { var c = qrCanvas(); $('qBox').textContent = ''; $('qBox').appendChild(c); return c; };
+  var c = draw();
+  if (document.fonts && document.fonts.load) document.fonts.load('900 56px Battambang').then(function () { c = draw(); }).catch(function () {});
+  $('qSave').onclick = function () {
+    var data = c.toDataURL('image/png'), name = 'camfeed-shop-' + st.shop.slug + '.png';
+    if (inApp()) {
+      window.flutter_inappwebview.callHandler('camfeedSaveImage', { data: data, name: name }).then(function (ok) {
+        if (ok === true) toast(T('✅ បានរក្សាទុកក្នុងទូរសព្ទ', '✅ Saved to your phone'), true);
+        else $('qHint').textContent = T('ចុចសង្កត់លើរូប QR ឬថតអេក្រង់ ដើម្បីរក្សាទុក', 'Press and hold the QR picture, or take a screenshot, to keep it');
+      }).catch(function () { $('qHint').textContent = T('ថតអេក្រង់ ដើម្បីរក្សាទុក QR នេះ', 'Take a screenshot to keep this QR'); });
+      return;
+    }
+    var a = document.createElement('a'); a.href = data; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+  };
 }
 function copy(t) {
   (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { toast(T('✅ បានចម្លងលីង', '✅ Link copied'), true); })
@@ -213,10 +369,21 @@ function infoSmall() {
     '<div class="muted">' + [s.phone ? '📞 ' + esc(s.phone) : '', s.tg ? '✈️ @' + esc(s.tg) : '', s.hours ? '🕒 ' + esc(s.hours) : '', s.address ? '📍 ' + esc(s.address) : ''].filter(Boolean).join('<br>') + '</div>';
   var e = document.createElement('button'); e.className = 'btn g'; e.textContent = T('✏️ កែព័ត៌មានហាង', '✏️ Edit shop details');
   e.onclick = function () { st.editInfo = true; draw(); }; c.appendChild(e);
+  if (st.shops.length > 1 && st.shops[0].id !== s.id) {
+    var del = document.createElement('button'); del.className = 'del'; del.textContent = T('🗑 លុបសាខានេះ', '🗑 Delete this branch');
+    del.onclick = async function () {
+      if (!confirm(T('លុបសាខា «' + s.name + '» និងផលិតផលទាំងអស់របស់វា? លីង និង QR នេះនឹងលែងប្រើបាន។', 'Delete the branch "' + s.name + '" and all its products? Its link and QR will stop working.'))) return;
+      var r = await api('/api/shop/delete', {}); if (!r.success) return toast(r.msg || T('លុបមិនបាន', 'Could not delete'), false);
+      load(st.shops[0].id);
+    };
+    c.appendChild(del);
+  }
   return c;
 }
 function infoForm() {
-  var s = st.shop || { currency: 'usd' }, c = document.createElement('div'); c.className = 'card';
+  var nb = st.newBranch, base = st.shop;
+  var s = nb ? { currency: base.currency, logo: base.logo, cover: base.cover, phone: base.phone, tg: base.tg, hours: base.hours, about: base.about, name: base.name + T(' សាខា ', ' branch ') + (st.shops.length + 1) } : (st.shop || { currency: 'usd' });
+  var c = document.createElement('div'); c.className = 'card';
   c.innerHTML = '<div class="h">' + T('🏪 ព័ត៌មានហាង', '🏪 Shop details') + '</div>' +
     '<div class="pics"><div class="pk logo" id="pLogo">' + T('ឡូហ្គោ', 'Logo') + '</div><div class="pk cover" id="pCover">' + T('រូបគម្រប', 'Cover picture') + '</div></div>' +
     '<label>' + T('ឈ្មោះហាង *', 'Shop name *') + '</label><input type="text" id="fName" maxlength="80">' +
@@ -228,7 +395,9 @@ function infoForm() {
     '<label>' + T('🕒 ម៉ោងបើក', '🕒 Opening hours') + '</label><input type="text" id="fHours" maxlength="120" placeholder="' + T('ឧ. ម៉ោង 7:00 - 21:00 រៀងរាល់ថ្ងៃ', 'e.g. 7:00 - 21:00 every day') + '">' +
     '<label>' + T('📍 អាសយដ្ឋាន', '📍 Address') + '</label><input type="text" id="fAddr" maxlength="200">' +
     '<label>' + T('🗺 លីង Google Maps (ស្រេចចិត្ត)', '🗺 Google Maps link (optional)') + '</label><input type="text" id="fMap" maxlength="400" autocapitalize="off" placeholder="https://maps.app.goo.gl/…">' +
-    '<button class="btn" id="fSave">' + (st.shop ? T('💾 រក្សាទុក', '💾 Save') : T('✅ បង្កើតហាង', '✅ Create the shop')) + '</button>' +
+    (nb ? '<label>' + T('📋 យកមីនុយពីសាខា', '📋 Take the menu from') + '</label><select id="fFrom"><option value="">' + T('— មិនយក (បង្កើតថ្មីដាច់ដោយឡែក) —', '— None (make a separate menu) —') + '</option>' +
+      st.shops.map(function (x, i) { return '<option value="' + x.id + '">' + (i + 1) + '. ' + esc(x.name) + ' (' + x.n_items + ')</option>'; }).join('') + '</select><div id="fPick"></div>' : '') +
+    '<button class="btn" id="fSave">' + (nb ? T('✅ បង្កើតសាខា', '✅ Create the branch') : st.shop ? T('💾 រក្សាទុក', '💾 Save') : T('✅ បង្កើតហាង', '✅ Create the shop')) + '</button>' +
     (st.shop ? '<button class="btn g" id="fCancel">' + T('បោះបង់', 'Cancel') + '</button>' : '');
   var pics = { logo: s.logo || '', cover: s.cover || '' };
   setTimeout(function () {
@@ -257,7 +426,7 @@ function infoForm() {
     });
     var timer = null;
     $('fName').addEventListener('input', function () {          // a link from the name (Latin letters only) while the link box is still empty
-      if (st.shop || $('fSlug').dataset.touched) return;
+      if ((st.shop && !nb) || $('fSlug').dataset.touched) return;
       var g = $('fName').value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30);
       $('fSlug').value = g; checkSlug();
     });
@@ -266,37 +435,93 @@ function infoForm() {
       var v = $('fSlug').value, h = $('slugHint');
       if (!v) { h.textContent = ''; return; }
       if (!/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(v)) { h.className = 'hint bad'; h.textContent = T('ប្រើអក្សរ a-z លេខ 0-9 និង - (3 ដល់ 30 តួ)', 'Use a-z, 0-9 and - (3 to 30 characters)'); return; }
-      var d = await api('/api/shop/slug-free?s=' + encodeURIComponent(v));
+      var d = await api('/api/shop/slug-free?s=' + encodeURIComponent(v) + (st.shop && !nb ? '&shopId=' + st.shop.id : ''));
       if ($('fSlug').value !== v) return;
       h.className = 'hint ' + (d.free ? 'ok' : 'bad'); h.textContent = d.free ? T('✅ ប្រើបាន', '✅ Available') : T('❌ មានគេប្រើហើយ', '❌ Already taken');
     }
     $('fSave').onclick = async function () {
       if (!$('fName').value.trim()) return toast(T('សូមដាក់ឈ្មោះហាង', 'Please add the shop name'), false);
-      if (st.shop && st.shop.slug !== $('fSlug').value && !confirm(T('ប្ដូរលីង? លីងចាស់ដែលបានផ្ញើទៅអតិថិជន នឹងលែងប្រើបាន។', 'Change the link? The old link you sent to customers will stop working.'))) return;
+      if (!nb && st.shop && st.shop.slug !== $('fSlug').value && !confirm(T('ប្ដូរលីង? លីងចាស់ដែលបានផ្ញើទៅអតិថិជន នឹងលែងប្រើបាន។', 'Change the link? The old link you sent to customers will stop working.'))) return;
       this.disabled = true;
-      var d = await api('/api/shop/mine', { name: $('fName').value, slug: $('fSlug').value, about: $('fAbout').value, logo: pics.logo, cover: pics.cover,
+      var d = await api('/api/shop/mine', { newBranch: nb || undefined, name: $('fName').value, slug: $('fSlug').value, about: $('fAbout').value, logo: pics.logo, cover: pics.cover,
         phone: $('fPhone').value, tg: $('fTg').value, hours: $('fHours').value, address: $('fAddr').value, map: $('fMap').value, currency: cur });
       this.disabled = false;
       if (!d.success) return toast(d.msg || T('រក្សាទុកមិនបាន', 'Could not save'), false);
-      var first = !st.shop; st.shop = d.shop; st.editInfo = false; draw();
+      if (nb) {                                                           // 🏬 the new branch, with the chosen products copied in
+        var from = $('fFrom').value, ids = [].map.call(document.querySelectorAll('#fPick input:checked'), function (x) { return +x.value; });
+        if (from && ids.length) await api('/api/shop/copy', { from: +from, to: d.shop.id, itemIds: ids, shopId: d.shop.id });
+        st.newBranch = false; await load(d.shop.id);
+        return toast(T('✅ បានបង្កើតសាខាថ្មី!', '✅ New branch created!'), true);
+      }
+      var first = !st.shop; st.shop = d.shop; st.editInfo = false;
+      if (first) await load(d.shop.id); else draw();
       toast(first ? T('✅ បានបង្កើតហាង! ឥឡូវបន្ថែមផលិតផលរបស់អ្នក។', '✅ Shop created! Now add your products.') : T('✅ បានរក្សាទុក', '✅ Saved'), true);
     };
-    if ($('fCancel')) $('fCancel').onclick = function () { st.editInfo = false; draw(); };
+    if ($('fCancel')) $('fCancel').onclick = function () { st.editInfo = false; st.newBranch = false; draw(); };
+    if ($('fFrom')) $('fFrom').onchange = async function () {          // pick which products to take (all ticked)
+      var box = $('fPick'); box.textContent = ''; if (!this.value) return;
+      box.textContent = '…';
+      var r = await api('/api/shop/mine?shopId=' + this.value);
+      var list = (r.success && r.items) || []; box.textContent = '';
+      if (!list.length) { box.innerHTML = '<div class="muted">' + T('សាខានេះមិនទាន់មានផលិតផលទេ', 'This branch has no products yet') + '</div>'; return; }
+      var all = document.createElement('label'); all.style.cssText = 'display:flex;gap:8px;align-items:center;margin-top:8px';
+      all.innerHTML = '<input type="checkbox" checked> ' + T('ជ្រើសទាំងអស់ (', 'Choose all (') + list.length + ')'; box.appendChild(all);
+      var cp = document.createElement('div'); cp.className = 'cp';
+      list.forEach(function (it) { var l = document.createElement('label'); l.innerHTML = '<input type="checkbox" checked value="' + it.id + '"> ' + esc(it.name) + (it.cat ? ' <span class="muted">· ' + esc(it.cat) + '</span>' : ''); cp.appendChild(l); });
+      box.appendChild(cp);
+      all.querySelector('input').onchange = function () { var on = this.checked; cp.querySelectorAll('input').forEach(function (x) { x.checked = on; }); };
+    };
   }, 0);
   return c;
 }
-function cats() { var o = []; st.items.forEach(function (i) { if (i.cat && o.indexOf(i.cat) < 0) o.push(i.cat); }); return o; }
+function cats() { return Array.isArray(st.shop && st.shop.cats) ? st.shop.cats.slice() : []; }
+async function saveCats(list, renames) {
+  var d = await api('/api/shop/cats', { cats: list, renames: renames || {} });
+  if (!d.success) { toast(d.msg || T('រក្សាទុកមិនបាន', 'Could not save'), false); return false; }
+  st.shop = d.shop; st.items = d.items || st.items; draw(); return true;
+}
+function catsCard() {
+  var c = document.createElement('div'), list = cats(); c.className = 'card';
+  c.innerHTML = '<div class="h">' + T('📂 ប្រភេទ', '📂 Groups') + '</div><div class="muted">' + T('ឧ. ម្ហូប, ស្រាបៀរ, គ្រឿងក្លែម… អតិថិជនចុចប្រភេទណា ឃើញតែផលិតផលក្នុងប្រភេទនោះ។', 'e.g. Food, Beer, Snacks… Customers tap a group and see only its products.') + '</div>';
+  list.forEach(function (name, i) {
+    var n = st.items.filter(function (x) { return x.cat === name; }).length;
+    var r = document.createElement('div'); r.className = 'crow';
+    var t = document.createElement('div'); t.className = 'n'; t.textContent = name + ' '; var cc = document.createElement('span'); cc.className = 'c'; cc.textContent = '(' + n + ')'; t.appendChild(cc);
+    function ib(txt, title, fn) { var b = document.createElement('button'); b.className = 'ib'; b.textContent = txt; b.title = title; b.onclick = fn; r.appendChild(b); }
+    r.appendChild(t);
+    if (i > 0) ib('↑', T('ឡើងលើ', 'Move up'), function () { var l = cats(); l.splice(i, 1); l.splice(i - 1, 0, name); saveCats(l); });
+    ib('✏️', T('ប្ដូរឈ្មោះ', 'Rename'), function () {
+      var nn = (prompt(T('ឈ្មោះថ្មី៖', 'New name:'), name) || '').trim().slice(0, 40); if (!nn || nn === name) return;
+      if (cats().indexOf(nn) >= 0) return toast(T('មានប្រភេទនេះហើយ', 'This group already exists'), false);
+      var l = cats(); l[i] = nn; var ren = {}; ren[name] = nn; saveCats(l, ren);
+    });
+    ib('🗑', T('លុប', 'Delete'), function () {
+      if (!confirm(T('លុបប្រភេទ «' + name + '»? ផលិតផលក្នុងប្រភេទនេះនឹងនៅដដែល ប៉ុន្តែទៅក្នុង «ផ្សេងៗ»។', 'Delete the group "' + name + '"? Its products stay, under "Other".'))) return;
+      var l = cats(); l.splice(i, 1); saveCats(l);
+    });
+    c.appendChild(r);
+  });
+  var add = document.createElement('div'); add.className = 'addc';
+  add.innerHTML = '<input type="text" id="newCat" maxlength="40" placeholder="' + T('ប្រភេទថ្មី…', 'New group…') + '"><button type="button" id="addCat">' + T('➕ បន្ថែម', '➕ Add') + '</button>';
+  c.appendChild(add);
+  setTimeout(function () {
+    var go = function () { var v = $('newCat').value.trim().slice(0, 40); if (!v) return; if (cats().indexOf(v) >= 0) return toast(T('មានប្រភេទនេះហើយ', 'This group already exists'), false); saveCats(cats().concat([v])); };
+    $('addCat').onclick = go; $('newCat').addEventListener('keydown', function (e) { if (e.key === 'Enter') go(); });
+  }, 0);
+  return c;
+}
 function itemsCard() {
   var c = document.createElement('div'); c.className = 'card';
   c.innerHTML = '<div class="h">' + T('📋 ផលិតផល', '📋 Products') + ' <span class="muted">(' + st.items.length + ')</span></div>';
   if (!st.items.length) { c.insertAdjacentHTML('beforeend', '<div class="empty">' + T('មិនទាន់មានផលិតផលទេ។ ចុច «➕ បន្ថែមផលិតផល» ខាងក្រោម។', 'No products yet. Tap "➕ Add a product" below.') + '</div>'); return c; }
-  var groups = [], by = {};
-  st.items.forEach(function (it) { var k = it.cat || ''; if (!(k in by)) { by[k] = []; groups.push(k); } by[k].push(it); });
+  var order = cats(), groups = [], by = {};
+  st.items.forEach(function (it) { var k = order.indexOf(it.cat) >= 0 ? it.cat : ''; if (!(k in by)) by[k] = []; by[k].push(it); });
+  order.forEach(function (k) { if (by[k]) groups.push(k); }); if (by['']) groups.push('');
   groups.forEach(function (g) {
     if (g || groups.length > 1) { var h = document.createElement('div'); h.className = 'cat'; h.textContent = g || T('ផ្សេងៗ', 'Other'); c.appendChild(h); }
     by[g].forEach(function (it) {
       var r = document.createElement('div'); r.className = 'it' + (it.available ? '' : ' off');
-      var im = document.createElement('div'); im.className = 'im'; if (it.pic) im.style.backgroundImage = "url('" + String(it.pic).replace(/'/g, '%27') + "')"; else im.textContent = '🛍';
+      var im = document.createElement('div'); im.className = 'im'; if (!it.pic && it.pics && it.pics[0]) it.pic = it.pics[0]; if (it.pic) im.style.backgroundImage = "url('" + String(it.pic).replace(/'/g, '%27') + "')"; else im.textContent = '🛍';
       var tx = document.createElement('div'); tx.className = 'tx';
       tx.innerHTML = '<div class="nm">' + esc(it.name) + '</div><div class="pr">' + esc(price(it)) + '</div>' + (it.available ? '' : '<div class="tag">' + T('អស់ហើយ', 'Sold out') + '</div>');
       tx.onclick = function () { itemSheet(it); }; tx.style.cursor = 'pointer';
@@ -319,13 +544,14 @@ async function move(it, dir) {
   await api('/api/shop/item-order', { ids: st.items.map(function (x) { return x.id; }) });
 }
 function itemSheet(it) {
-  var cur = (st.shop && st.shop.currency) || 'usd', ed = it || { available: true, cat: (st.items[st.items.length - 1] || {}).cat || '' }, pic = ed.pic || '';
+  var cur = (st.shop && st.shop.currency) || 'usd', ed = it || { available: true, cat: (st.items[st.items.length - 1] || {}).cat || '' };
+  var pics = (Array.isArray(ed.pics) && ed.pics.length ? ed.pics : (ed.pic ? [ed.pic] : [])).slice(0, 3);
   var ov = document.createElement('div'); ov.className = 'ov';
   var sh = document.createElement('div'); sh.className = 'sheet'; ov.appendChild(sh);
   sh.innerHTML = '<div class="sh"><span>' + (it ? T('✏️ កែផលិតផល', '✏️ Edit product') : T('➕ ផលិតផលថ្មី', '➕ New product')) + '</span><button class="x" id="iX">✕</button></div>' +
-    '<label>' + T('រូបភាព', 'Picture') + '</label><div class="pk item" id="iPic">' + T('📷 ចុចដើម្បីដាក់រូប', '📷 Tap to add a picture') + '</div>' +
+    '<label>' + T('រូបភាព (1 ដល់ 3)', 'Pictures (1 to 3)') + '</label><div class="pics3" id="iPics"></div>' +
     '<label>' + T('ឈ្មោះ *', 'Name *') + '</label><input type="text" id="iName" maxlength="100" placeholder="' + T('ឧ. បាយសាច់ជ្រូក', 'e.g. Pork and rice') + '">' +
-    '<label>' + T('ក្រុម (ស្រេចចិត្ត)', 'Group (optional)') + '</label><input type="text" id="iCat" maxlength="60" list="catList" placeholder="' + T('ឧ. ម្ហូប, ភេសជ្ជៈ, អាវ…', 'e.g. Food, Drinks, Shirts…') + '"><datalist id="catList">' + cats().map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist>' +
+    '<label>' + T('ប្រភេទ', 'Group') + '</label><select id="iCat"></select>' +
     '<div class="row2">' + (cur !== 'khr' ? '<div><label>' + T('តម្លៃ ($)', 'Price ($)') + '</label><input type="number" id="iUsd" min="0" step="0.01" inputmode="decimal" placeholder="2.50"></div>' : '') +
     (cur !== 'usd' ? '<div><label>' + T('តម្លៃ (៛)', 'Price (៛)') + '</label><input type="number" id="iKhr" min="0" step="100" inputmode="numeric" placeholder="10000"></div>' : '') + '</div>' +
     '<label>' + T('ពណ៌នា (ស្រេចចិត្ត)', 'Description (optional)') + '</label><textarea id="iAbout" rows="2" maxlength="400"></textarea>' +
@@ -337,27 +563,49 @@ function itemSheet(it) {
   var close = function () { ov.remove(); };
   ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
   $('iX').onclick = close;
-  $('iName').value = ed.name || ''; $('iCat').value = ed.cat || ''; $('iAbout').value = ed.about || ''; $('iOn').checked = ed.available !== false;
+  function catOpts(sel) {
+    var box = $('iCat'), l = cats(); if (sel && l.indexOf(sel) < 0) l.push(sel); box.textContent = '';
+    [['', T('— គ្មានប្រភេទ —', '— No group —')]].concat(l.map(function (x) { return [x, x]; })).concat([['__new', T('➕ ប្រភេទថ្មី…', '➕ New group…')]]).forEach(function (o) {
+      var op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; box.appendChild(op);
+    });
+    box.value = sel || '';
+  }
+  catOpts(cats().indexOf(ed.cat) >= 0 ? ed.cat : '');
+  var lastCat = $('iCat').value;
+  $('iCat').onchange = function () {
+    if (this.value !== '__new') { lastCat = this.value; return; }
+    var v = (prompt(T('ឈ្មោះប្រភេទថ្មី៖', 'Name of the new group:'), '') || '').trim().slice(0, 40);
+    catOpts(v || lastCat); lastCat = this.value;
+  };
+  function drawPics() {
+    var box = $('iPics'); box.textContent = '';
+    for (var k = 0; k < 3; k++) (function (k) {
+      var d = document.createElement('div'); d.className = 'pk'; var u = pics[k];
+      if (u) { picBox(d, u); var rm = document.createElement('button'); rm.className = 'rm'; rm.type = 'button'; rm.textContent = '✕'; rm.onclick = function (e) { e.stopPropagation(); pics.splice(k, 1); drawPics(); }; d.appendChild(rm); }
+      else d.textContent = k === 0 ? T('📷 រូបដើម', '📷 Main') : '➕';
+      if (u || k === pics.length) { d.onclick = function () {
+        pickPic(1200, function (url) {
+          if (url === null) { d.textContent = '…'; return; }
+          if (!url) { drawPics(); return alert(T('ដាក់រូបមិនបាន សូមព្យាយាមម្ដងទៀត', 'Could not add the picture, please try again')); }
+          if (k < pics.length) pics[k] = url; else pics.push(url); drawPics();
+        });
+      }; } else d.style.opacity = '.45';
+      box.appendChild(d);
+    })(k);
+  }
+  drawPics();
+  $('iName').value = ed.name || ''; $('iAbout').value = ed.about || ''; $('iOn').checked = ed.available !== false;
   if ($('iUsd')) $('iUsd').value = ed.price_usd != null ? Number(ed.price_usd) : '';
   if ($('iKhr')) $('iKhr').value = ed.price_khr != null ? Number(ed.price_khr) : '';
-  picBox($('iPic'), pic);
-  $('iPic').onclick = function () {
-    var el = this;
-    pickPic(1200, function (u) {
-      if (u === null) { el.textContent = '…'; return; }
-      el.textContent = T('📷 ចុចដើម្បីដាក់រូប', '📷 Tap to add a picture');
-      if (!u) return alert(T('ដាក់រូបមិនបាន សូមព្យាយាមម្ដងទៀត', 'Could not add the picture, please try again'));
-      pic = u; picBox(el, u);
-    });
-  };
   $('iSave').onclick = async function () {
     if (!$('iName').value.trim()) return alert(T('សូមដាក់ឈ្មោះ', 'Please add a name'));
     this.disabled = true;
-    var d = await api('/api/shop/item', { itemId: it ? it.id : '', name: $('iName').value, cat: $('iCat').value, about: $('iAbout').value, pic: pic, available: $('iOn').checked,
+    var d = await api('/api/shop/item', { itemId: it ? it.id : '', name: $('iName').value, cat: $('iCat').value === '__new' ? '' : $('iCat').value, about: $('iAbout').value, pics: pics, available: $('iOn').checked,
       price_usd: $('iUsd') ? $('iUsd').value : (it ? it.price_usd : ''), price_khr: $('iKhr') ? $('iKhr').value : (it ? it.price_khr : '') });
     this.disabled = false;
     if (!d.success) return alert(d.msg || T('រក្សាទុកមិនបាន', 'Could not save'));
     if (it) Object.assign(it, d.item); else st.items.push(d.item);
+    if (Array.isArray(d.cats)) st.shop.cats = d.cats;
     close(); draw(); toast(T('✅ បានរក្សាទុក', '✅ Saved'), true);
   };
   if ($('iPromo')) $('iPromo').onclick = function () { promote(it); };
@@ -369,11 +617,14 @@ function itemSheet(it) {
   };
 }
 
-(async function load() {
-  var d = await api('/api/shop/mine');
-  if (!d.success) { $('loading').textContent = d.msg || T('បណ្ដាញមានបញ្ហា សូមព្យាយាមម្ដងទៀត', 'Network problem, please try again'); return; }
-  st.shop = d.shop; st.items = d.items || []; draw();
-})();
+async function load(id) {
+  var d = await api('/api/shop/mine' + (id ? '?shopId=' + id : ''));
+  if (!d.success) { var l = $('loading'); if (l) l.textContent = d.msg || T('បណ្ដាញមានបញ្ហា សូមព្យាយាមម្ដងទៀត', 'Network problem, please try again'); else toast(d.msg || T('បណ្ដាញមានបញ្ហា', 'Network problem'), false); return; }
+  st.shop = d.shop; st.items = d.items || []; st.shops = d.shops || []; st.plan = d.plan || { branches: 1 }; st.first = d.first; st.editInfo = false; st.newBranch = false;
+  try { history.replaceState(null, '', location.pathname + (st.shop && st.shops.length > 1 ? '?id=' + st.shop.id : '')); } catch (e) {}
+  draw(); window.scrollTo({ top: 0 });
+}
+load(+(new URLSearchParams(location.search).get('id') || 0) || 0);
 })();
 </script>
 </body>

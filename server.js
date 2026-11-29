@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 279;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 280;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🛠️ Maintenance (e.g. while the database moves): Render › Environment › MAINTENANCE_MODE = 1 → nothing is read or written.
 // The app shows "CamFeed is being improved" and tries again by itself; the website shows maintenance.html. Remove it (or 0) to open again.
@@ -2740,10 +2740,10 @@ function adminNeed(path, body) {
   const FILTER = ['status', 'target', 'q', 'query', 'page', 'limit', 'offset', 'before', 'from', 'to', 'mode', 'kind', 'type', 'days', 'search', 'sort', 'user', 'id', 'email', 'targetEmail', 'filter'];
   const READ_PATHS = /^(video-rating\/list|earn-months$|app\/withdrawal$|app\/home|app\/reports|app\/push|app\/crashes|inbox|dashboard|overview|audit|system$|users\/search|users\/detail|posts\/search|comments\/search|chat\/conversations|chat\/thread|chat\/status|live\/requests|live$|ads\/list|ads\/report|ad-requests\/list|withdrawals$|monetization-requests|referrals$|sounds$)/;
   const MONEY = /^(video-rating\/rate|video-rating\/category|earn-months\/approve|withdrawals\/decide|withdrawals\/reissue|wallet\/credit|referrals\/decide|ad-requests\/activate)/.test(p)
-    || (sec === 'coins' && ['decide', 'adjust'].includes(act)) || (sec === 'stars' && act === 'bonus') || (sec === 'challenges' && act === 'pay');
+    || (sec === 'coins' && ['decide', 'adjust'].includes(act)) || (sec === 'stars' && act === 'bonus') || (sec === 'challenges' && act === 'pay') || (first === 'shops' && act === 'plan_decide');
   if (MONEY) return { sec, level: 'approve' };
   const single = ['coins', 'party', 'party-access', 'view-guard', 'challenges', 'stars', 'chat-reports', 'app-config', 'copyright', 'keywords', 'tg-pay', 'ad-rules', 'shops', 'verify', 'ad-wallet', 'apk'].includes(first);
-  const read = single ? (['list', 'people', 'days', 'doc', 'search', 'detail'].includes(act) || (first === 'keywords' && act === 'posts') || (!act && keys.every((k) => FILTER.includes(k))))
+  const read = single ? (['list', 'people', 'days', 'doc', 'search', 'detail', 'plans'].includes(act) || (first === 'keywords' && act === 'posts') || (!act && keys.every((k) => FILTER.includes(k))))
     : READ_PATHS.test(p) && (p !== 'system' || keys.length === 0) && (first !== 'sounds' || keys.length === 0) && (first !== 'live' || p !== 'live' || keys.length === 0);
   return { sec, level: read ? 'view' : 'edit' };
 }
@@ -6209,7 +6209,7 @@ app.post('/api/admin/inbox', async (req, res) => {
       stb.rows.map((x) => ({ kind: 'star', tab: 'stars', title: '💵 ' + nm(x) + ' · $' + (Number(x.amount_cents || 0) / 100).toFixed(2), sub: 'Star bonus to pay (' + x.month + ')', at: x.at })),
       (counts.copyrightClaims ? [{ kind: 'report', tab: 'copyright', title: '©️ ' + counts.copyrightClaims + ' copyright claim(s)', sub: 'Somebody says a post uses their work', at: new Date() }] : []),
       (counts.copyrightDups ? [{ kind: 'report', tab: 'copyright', title: '🔁 ' + counts.copyrightDups + ' possible copies', sub: 'Posts that look like somebody else\'s older post', at: new Date() }] : []),
-      (counts.shops ? [{ kind: 'ad', tab: 'shops', title: '🛍 ' + counts.shops + ' new shop(s)', sub: 'Shops waiting to be checked before they open', at: new Date() }] : []),
+      (counts.shops ? [{ kind: 'ad', tab: 'shops', title: '🛍 ' + counts.shops + ' shop request(s)', sub: 'New shops to check, or branch plans paid by ABA', at: new Date() }] : []),
       (counts.viewReviews ? [{ kind: 'report', tab: 'views', title: '🔍 ' + counts.viewReviews + ' views to check', sub: 'Views that jumped in a strange way, or a person counting too many views', at: new Date() }] : [])
     ).sort((p, q2) => new Date(q2.at) - new Date(p.at)).slice(0, 40);
     res.json({ success: true, counts, total: Object.values(counts).reduce((n, v) => n + v, 0), items });

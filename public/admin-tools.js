@@ -1018,8 +1018,57 @@
   // ---------- 🛍 Shops: a new shop is checked before its page /s/<name> opens (name, pictures, products must follow the rules) ----------
   function shopsAdmin(body) {
     var state = { status: 'pending' };
-    var top = el('div', { class: 'at-card' }), list = el('div', { class: 'at-card', style: 'margin-top:14px' });
-    body.appendChild(top); body.appendChild(list);
+    var top = el('div', { class: 'at-card' }), list = el('div', { class: 'at-card', style: 'margin-top:14px' }), plans = el('div', { class: 'at-card', style: 'margin-top:14px' });
+    body.appendChild(top); body.appendChild(list); body.appendChild(plans);
+    // 💳 branch plans: prices for each size (per month / per year) + ABA payments to check
+    var pst = { status: 'pending' };
+    function loadPlans() {
+      adm('/api/admin/shops', { action: 'plans', status: pst.status }).then(function (d) {
+        plans.textContent = '';
+        if (!d.success) { plans.textContent = d.error || 'Failed'; return; }
+        plans.appendChild(el('div', { class: 'at-h', text: AT('💳 គម្រោងសាខា', '💳 Branch plans') }));
+        plans.appendChild(el('div', { style: 'color:#65676b;font-size:13.5px;line-height:1.6', text: AT('សាខាទី 1 ឥតគិតថ្លៃ។ ដាក់តម្លៃ $ សម្រាប់ចំនួនសាខានីមួយៗ (0 = មិនលក់)។ អ្នកលក់បង់តាម ABA ហើយផ្ញើវិក្កយបត្រ → អ្នកពិនិត្យ ហើយអនុម័ត។ ពេលផុតកំណត់ សាខាទី 2 ឡើងទៅផ្អាក (មិនលុប)។',
+          'Branch 1 is free. Set the $ price for each size (0 = not for sale). Sellers pay by ABA and send the receipt → you check and approve. When it ends, branches 2+ pause (nothing is deleted).') }));
+        var rows = el('div', { style: 'margin-top:8px' });
+        function num(v, w) { return el('input', { class: 'at-in', type: 'number', min: '0', step: 'any', value: String(v), style: 'width:' + (w || 80) + 'px' }); }
+        var ins = [];
+        function addRow(t) {
+          var f = num(t.from, 60), to = num(t.to, 60), m = num(t.month), y = num(t.year), r;
+          r = el('div', { style: 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:4px 0' }, [f, el('span', { text: AT('ដល់', 'to') }), to, el('span', { text: AT('សាខា · $/ខែ', 'branches · $/month') }), m, el('span', { text: AT('$/ឆ្នាំ', '$/year') }), y,
+            el('button', { class: 'btn-sm btn-gray', text: '✕', onclick: function () { r.remove(); ins = ins.filter(function (x) { return x[4] !== r; }); } })]);
+          ins.push([f, to, m, y, r]); rows.appendChild(r);
+        }
+        (d.tiers || []).forEach(addRow);
+        plans.appendChild(rows);
+        plans.appendChild(el('div', { class: 'at-row', style: 'gap:8px;margin-top:6px' }, [
+          el('button', { class: 'btn-sm btn-gray', text: AT('➕ បន្ថែមកម្រិត', '➕ Add a size'), onclick: function () { addRow({ from: 2, to: 2, month: 0, year: 0 }); } }),
+          el('button', { class: 'btn-sm', text: AT('💾 រក្សាទុកតម្លៃ', '💾 Save prices'), onclick: function () {
+            adm('/api/admin/shops', { action: 'tiers', tiers: ins.map(function (x) { return { from: x[0].value, to: x[1].value, month: x[2].value, year: x[3].value }; }) }).then(function (r) { if (r.success) loadPlans(); else alert(r.error || 'Failed'); });
+          } })]));
+        var tabs = el('div', { class: 'at-row', style: 'gap:8px;margin-top:14px;flex-wrap:wrap' });
+        [['pending', AT('⏳ ការបង់ត្រូវពិនិត្យ', '⏳ Payments to check')], ['approved', AT('✅ បានអនុម័ត', '✅ Approved')], ['rejected', AT('✖ មិនអនុម័ត', '✖ Not approved')]].forEach(function (t) {
+          tabs.appendChild(el('button', { class: 'btn-sm' + (pst.status === t[0] ? '' : ' btn-gray'), text: t[1], onclick: function () { pst.status = t[0]; loadPlans(); } }));
+        });
+        plans.appendChild(tabs);
+        if (!d.requests.length) plans.appendChild(empty(AT('គ្មាន', 'Nothing here')));
+        d.requests.forEach(function (q) {
+          function decide(ok) {
+            var note = ''; if (!ok) { note = prompt(AT('មូលហេតុ (អ្នកលក់នឹងឃើញ)៖', 'Reason (the seller will see it):'), AT('មិនទាន់ឃើញប្រាក់ចូល', 'The money has not arrived')); if (note === null) return; }
+            adm('/api/admin/shops', { action: 'plan_decide', id: q.id, ok: ok, note: note }).then(function (r) { if (r.success) loadPlans(); else alert(r.error || 'Failed'); });
+          }
+          plans.appendChild(el('div', { style: 'border-bottom:1px solid #eee;padding:10px 0' }, [
+            el('div', { style: 'font-weight:800', text: '👤 ' + (((q.first_name || '') + ' ' + (q.last_name || '')).trim() || '—') + (q.public_id ? ' · ' + q.public_id : '') }),
+            el('div', { style: 'font-size:13.5px', text: '🏬 ' + q.branches + AT(' សាខា · ', ' branches · ') + (q.period === 'year' ? AT('1 ឆ្នាំ', '1 year') : AT('1 ខែ', '1 month')) + ' · $' + Number(q.usd).toFixed(2) + (q.ref ? ' · Ref: ' + q.ref : '') + ' · ' + ago(q.created_at) }),
+            q.now_ends ? el('div', { style: 'font-size:12.5px;color:#65676b', text: AT('គម្រោងបច្ចុប្បន្ន៖ ', 'Current plan: ') + q.now_branches + AT(' សាខា ដល់ ', ' branches until ') + fmt(q.now_ends) }) : null,
+            q.receipt ? el('a', { href: q.receipt, target: '_blank', rel: 'noopener' }, [el('img', { src: q.receipt, loading: 'lazy', style: 'max-width:200px;max-height:260px;border-radius:8px;margin-top:6px;display:block' })]) : null,
+            q.note ? el('div', { style: 'font-size:12.5px;color:#9b1229', text: '📝 ' + q.note }) : null,
+            q.status === 'pending' ? el('div', { class: 'at-row', style: 'gap:6px;margin-top:6px' }, [
+              el('button', { class: 'btn-sm btn-green', text: AT('✅ ប្រាក់ចូលហើយ · បើកគម្រោង', '✅ Money arrived · start the plan'), onclick: function () { decide(true); } }),
+              el('button', { class: 'btn-sm btn-gray', text: AT('✖ មិនអនុម័ត', '✖ Not approve'), onclick: function () { decide(false); } })]) : null].filter(Boolean)));
+        });
+      });
+    }
+    loadPlans();
     function money(s, it) {
       var u = it.price_usd != null ? '$' + Number(it.price_usd).toFixed(2) : '', k = it.price_khr != null ? Number(it.price_khr).toLocaleString('en-US') + '៛' : '';
       return s.currency === 'usd' ? (u || k) : s.currency === 'khr' ? (k || u) : [u, k].filter(Boolean).join(' · ');

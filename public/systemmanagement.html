@@ -3,6 +3,7 @@
 <head>
 <style id="camgem">/* 💎 CamFeed's own diamond: only the 💎 sign uses it */@font-face{font-family:'Battambang';src:url('/fonts/CamGem.ttf') format('truetype');unicode-range:U+1F48E}@font-face{font-family:'Plus Jakarta Sans';src:url('/fonts/CamGem.ttf') format('truetype');unicode-range:U+1F48E}@font-face{font-family:'CamGem';src:url('/fonts/CamGem.ttf') format('truetype');unicode-range:U+1F48E}</style>
 <meta charset="UTF-8">
+<script src="auth-client.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#1877f2">
 <title>CamFeed - System Management</title>
@@ -34,6 +35,12 @@
   a.card.go { text-decoration: none; color: inherit; border: 2px solid #1877f2; align-items: center; }
   .open { display: inline-block; margin-top: 8px; font-size: 11.5px; font-weight: 800; color: #15803d; background: #e6f4ea; padding: 2px 10px; border-radius: 10px; }
   .arr { font-size: 28px; color: #1877f2; font-weight: 700; }
+  .mine { background: #fff; border-radius: 14px; padding: 14px 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+  .mine h2 { font-size: 16px; font-weight: 800; margin-bottom: 4px; }
+  .mine .sub { font-size: 13px; color: #65676b; margin-bottom: 6px; }
+  .mine a { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid #f0f2f5; text-decoration: none; color: inherit; }
+  .mine .lg { width: 40px; height: 40px; border-radius: 50%; background: #e7f0fd center/cover no-repeat; flex: 0 0 40px; display: flex; align-items: center; justify-content: center; font-size: 18px; }
+  .mine .nm { flex: 1; font-weight: 700; font-size: 14.5px; } .mine .st { font-size: 12px; color: #65676b; font-weight: 400; display: block; }
   .plans { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .plan { background: #fff; border-radius: 14px; padding: 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
   .plan h4 { font-size: 15px; font-weight: 800; }
@@ -42,7 +49,8 @@
   .note { text-align: center; font-size: 13px; color: #65676b; line-height: 1.6; }
   @media (prefers-color-scheme: dark) {
     body { background: #18191a; color: #e4e6eb; }
-    .top-nav, .card, .plan { background: #242526; }
+    .top-nav, .card, .plan, .mine { background: #242526; }
+    .mine a { border-color: #3a3b3c; }
     .card p, .note { color: #b0b3b8; }
     .plan ul { color: #cfd2d6; }
     .card .ic { background: #263951; }
@@ -62,6 +70,8 @@
       <div class="badge" data-t="soon"></div>
       <p data-t="intro"></p>
     </div>
+
+    <div id="mine"></div>
 
     <a class="card go" href="shop.html"><div class="ic">🛍</div><div style="flex:1"><h3 data-t="r1"></h3><p data-t="r1d"></p><span class="open" data-t="openS"></span></div><div class="arr">›</div></a>
     <div class="card"><div class="ic">📦</div><div><h3 data-t="s1"></h3><p data-t="s1d"></p><span class="soon" data-t="soonS"></span></div></div>
@@ -105,6 +115,25 @@
     var k = el.getAttribute('data-t');
     if (/L$/.test(k)) el.innerHTML = t[k]; else el.textContent = t[k];     // only our own fixed texts above
   });
+  // 🗂 my systems: what this person already has (the shop and its branches), at the top
+  var km = lang !== 'en';
+  fetch('/api/shop/mine').then(function (r) { return r.json(); }).then(function (d) {
+    if (!d || !d.success || !d.shops || !d.shops.length) return;
+    var box = document.getElementById('mine'); box.className = 'mine';
+    var h = document.createElement('h2'); h.textContent = km ? '🗂 ប្រព័ន្ធគ្រប់គ្រងរបស់ខ្ញុំ' : '🗂 My management systems'; box.appendChild(h);
+    var sub = document.createElement('div'); sub.className = 'sub';
+    sub.textContent = (km ? '🛍 មីនុយ និងហាង · ' + d.shops.length + ' សាខា' : '🛍 Menu and shop · ' + d.shops.length + ' branch(es)') + (d.plan && d.plan.active ? (km ? ' · 💳 គម្រោង ' + d.plan.branches + ' សាខា' : ' · 💳 plan ' + d.plan.branches + ' branches') : '');
+    box.appendChild(sub);
+    var ST = { approved: km ? '✅ បើក' : '✅ Open', pending: km ? '⏳ កំពុងពិនិត្យ' : '⏳ Being checked', rejected: km ? '⚠️ ត្រូវកែ' : '⚠️ Needs a fix', blocked: km ? '⛔ បិទ' : '⛔ Closed' };
+    d.shops.forEach(function (x, i) {
+      var a = document.createElement('a'); a.href = 'shop.html?id=' + encodeURIComponent(x.id);
+      var lg = document.createElement('div'); lg.className = 'lg'; if (x.logo && /^https:\/\//.test(x.logo)) lg.style.backgroundImage = "url('" + String(x.logo).replace(/'/g, '%27') + "')"; else lg.textContent = '🛍';
+      var nm = document.createElement('div'); nm.className = 'nm'; nm.textContent = (i + 1) + '. ' + x.name;
+      var st = document.createElement('span'); st.className = 'st'; st.textContent = (ST[x.status] || '') + ' · ' + x.n_items + (km ? ' ផលិតផល · 👁 ' : ' products · 👁 ') + (x.views || 0); nm.appendChild(st);
+      var ar = document.createElement('div'); ar.textContent = '›'; ar.style.cssText = 'font-size:24px;color:#1877f2;font-weight:700';
+      a.appendChild(lg); a.appendChild(nm); a.appendChild(ar); box.appendChild(a);
+    });
+  }).catch(function () {});
 })();
 </script>
 </body>

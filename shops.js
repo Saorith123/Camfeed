@@ -9,7 +9,9 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
   const pic = (u) => (security.safeUrl(String(u || '')) || null);
   const RESERVED = new Set(['admin', 'api', 'camfeed', 'shop', 'shops', 'new', 'edit', 'help', 'support', 'login', 'www', 'app', 'official', 'test']);
   const SLUG_RE = /^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])$/;
-  const MAX_ITEMS = 300;
+  const MAX_ITEMS = 300, MAX_CATS = 40, MAX_PICS = 3;
+  const catList = (v) => { const out = []; (Array.isArray(v) ? v : []).forEach((c) => { const n = line(c, 40); if (n && !out.includes(n) && out.length < MAX_CATS) out.push(n); }); return out; };
+  const picList = (v, one) => { const out = []; (Array.isArray(v) ? v : []).concat(one ? [one] : []).forEach((u) => { const x = pic(u); if (x && !out.includes(x) && out.length < MAX_PICS) out.push(x); }); return out; };
 
   let ready = null;
   function ensure() {
@@ -30,7 +32,8 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
           decided_by VARCHAR(255), decided_at TIMESTAMPTZ,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
         await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS shops_slug_idx ON shops (slug)');
-        await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS shops_owner_idx ON shops (LOWER(owner_email))');
+        await pool.query('DROP INDEX IF EXISTS shops_owner_idx');                                 // 🏬 branches: one person, several shops
+        await pool.query('CREATE INDEX IF NOT EXISTS shops_owner2_idx ON shops (LOWER(owner_email), id)');
         await pool.query(`CREATE TABLE IF NOT EXISTS shop_items (
           id SERIAL PRIMARY KEY,
           shop_id INTEGER NOT NULL,
@@ -43,13 +46,40 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
           pos INTEGER NOT NULL DEFAULT 0,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
         await pool.query('CREATE INDEX IF NOT EXISTS shop_items_shop_idx ON shop_items (shop_id, pos)');
+        await pool.query("ALTER TABLE shops ADD COLUMN IF NOT EXISTS cats JSONB NOT NULL DEFAULT '[]'");        // 📂 the shop's own groups, in order (ម្ហូប, ស្រាបៀរ, គ្រឿងក្លែម…)
+        await pool.query("ALTER TABLE shop_items ADD COLUMN IF NOT EXISTS pics JSONB NOT NULL DEFAULT '[]'");   // 🖼 1 to 3 pictures (pic = the first)
+        // 💳 branch plans: the first shop is free; more branches = a plan (how many shops, until when), paid by ABA and checked by CamFeed
+        await pool.query(`CREATE TABLE IF NOT EXISTS shop_plans (owner_email VARCHAR(255) PRIMARY KEY, branches INTEGER NOT NULL DEFAULT 1, ends_at TIMESTAMPTZ, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+        await pool.query(`CREATE TABLE IF NOT EXISTS shop_plan_requests (id SERIAL PRIMARY KEY, owner_email VARCHAR(255) NOT NULL, branches INTEGER NOT NULL, period VARCHAR(6) NOT NULL,
+          usd NUMERIC(10,2) NOT NULL, ref VARCHAR(80) DEFAULT '', receipt TEXT, status VARCHAR(10) NOT NULL DEFAULT 'pending', note TEXT DEFAULT '',
+          decided_by VARCHAR(255), decided_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+        await pool.query(`CREATE TABLE IF NOT EXISTS shop_settings (k VARCHAR(40) PRIMARY KEY, v JSONB NOT NULL)`);
       })().catch((e) => { ready = null; throw e; });
     }
     return ready;
   }
   setTimeout(() => ensure().catch((e) => console.error('[shops] setup:', e.message)), 5000);
 
-  const mine = async (me) => (await pool.query('SELECT * FROM shops WHERE LOWER(owner_email) = $1', [norm(me)])).rows[0] || null;
+  // the person's shop: the one asked for (shopId), else the first one (the free one)
+  const mine = async (me, id) => {
+    const n = parseInt(id, 10);
+    if (n > 0) return (await pool.query('SELECT * FROM shops WHERE id = $1 AND LOWER(owner_email) = $2', [n, norm(me)])).rows[0] || null;
+    return (await pool.query('SELECT * FROM shops WHERE LOWER(owner_email) = $1 ORDER BY id LIMIT 1', [norm(me)])).rows[0] || null;
+  };
+  const myShops = async (me) => (await pool.query(`SELECT s.id, s.name, s.slug, s.status, s.views, s.logo, (SELECT COUNT(*) FROM shop_items i WHERE i.shop_id = s.id)::int AS n_items
+    FROM shops s WHERE LOWER(s.owner_email) = $1 ORDER BY s.id`, [norm(me)])).rows;
+  // 💳 plans
+  const DEF_TIERS = [{ from: 2, to: 5, month: 0, year: 0 }, { from: 6, to: 10, month: 0, year: 0 }, { from: 11, to: 50, month: 0, year: 0 }];
+  async function tiers() {
+    const r = (await pool.query("SELECT v FROM shop_settings WHERE k = 'tiers'")).rows[0];
+    const t = r && Array.isArray(r.v) ? r.v : DEF_TIERS;
+    return t.map((x) => ({ from: Math.max(2, parseInt(x.from, 10) || 2), to: Math.min(500, parseInt(x.to, 10) || 2), month: Math.max(0, Number(x.month) || 0), year: Math.max(0, Number(x.year) || 0) })).filter((x) => x.to >= x.from);
+  }
+  async function planOf(me) {
+    const p = (await pool.query('SELECT * FROM shop_plans WHERE owner_email = $1', [norm(me)])).rows[0];
+    const active = !!(p && p.ends_at && new Date(p.ends_at) > new Date());
+    return { branches: active ? Math.max(1, p.branches) : 1, ends_at: p ? p.ends_at : null, active, had: p ? p.branches : 1 };
+  }
   const items = async (shopId) => (await pool.query('SELECT * FROM shop_items WHERE shop_id = $1 ORDER BY pos, id', [shopId])).rows;
   const usd = (v) => { if (v === '' || v == null) return null; const n = Number(String(v).replace(/[,\s$]/g, '')); return Number.isFinite(n) && n >= 0 && n < 1e9 ? Math.round(n * 100) / 100 : undefined; };
   const khr = (v) => { if (v === '' || v == null) return null; const n = Number(String(v).replace(/[,\s៛]/g, '')); return Number.isFinite(n) && n >= 0 && n < 1e12 ? Math.round(n) : undefined; };
@@ -60,7 +90,11 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
   // ---------------- the owner ----------------
   app.get('/api/shop/mine', async (req, res) => {
     const me = req.authEmail; if (!me) return res.status(401).json({ success: false });
-    try { await ensure(); const s = await mine(me); res.json({ success: true, shop: s, items: s ? await items(s.id) : [] }); }
+    try {
+      await ensure();
+      const s = await mine(me, req.query.shopId), list = await myShops(me), plan = await planOf(me);
+      res.json({ success: true, shop: s, items: s ? await items(s.id) : [], shops: list, plan, first: list[0] ? list[0].id : null });
+    }
     catch (e) { console.error('[shops] mine:', e.message); res.status(500).json({ success: false, error: 'Could not load.' }); }
   });
 
@@ -70,8 +104,8 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
     try {
       await ensure();
       if (!SLUG_RE.test(s) || RESERVED.has(s)) return res.json({ success: true, free: false, bad: true });
-      const r = (await pool.query('SELECT owner_email FROM shops WHERE slug = $1', [s])).rows[0];
-      res.json({ success: true, free: !r || norm(r.owner_email) === norm(me) });
+      const r = (await pool.query('SELECT id, owner_email FROM shops WHERE slug = $1', [s])).rows[0];
+      res.json({ success: true, free: !r || (norm(r.owner_email) === norm(me) && r.id === parseInt(req.query.shopId, 10)) });
     } catch (e) { res.status(500).json({ success: false }); }
   });
 
@@ -85,13 +119,19 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
     const vals = [name, slug, clip(b.about, 1000), pic(b.logo), pic(b.cover), phoneOk(b.phone), tgName(b.tg), line(b.address, 200), mapOk(b.map), line(b.hours, 120), cur];
     try {
       await ensure();
-      const taken = (await pool.query('SELECT owner_email FROM shops WHERE slug = $1', [slug])).rows[0];
-      if (taken && norm(taken.owner_email) !== norm(me)) return res.status(400).json({ success: false, error: 'slug_taken', msg: 'ឈ្មោះលីងនេះមានគេប្រើហើយ សូមជ្រើសឈ្មោះផ្សេង' });
-      const old = await mine(me);
+      const list = await myShops(me);
+      const old = b.newBranch ? null : await mine(me, b.shopId);
+      const taken = (await pool.query('SELECT id FROM shops WHERE slug = $1', [slug])).rows[0];
+      if (taken && (!old || taken.id !== old.id)) return res.status(400).json({ success: false, error: 'slug_taken', msg: 'ឈ្មោះលីងនេះមានគេប្រើហើយ សូមជ្រើសឈ្មោះផ្សេង' });
       let s;
       if (!old) {
+        if (list.length) {                                                           // 🏬 another branch: only within the plan
+          const plan = await planOf(me);
+          if (list.length >= plan.branches) return res.status(402).json({ success: false, error: 'plan', msg: 'គម្រោងឥតគិតថ្លៃ មានបានតែ 1 សាខា។ សូមជ្រើសគម្រោងសាខា ដើម្បីបន្ថែមសាខា។' });
+        }
+        const st0 = list.some((x) => x.status === 'approved') ? 'approved' : 'pending';   // a new branch of an open shop opens at once
         s = (await pool.query(`INSERT INTO shops (owner_email, name, slug, about, logo, cover, phone, tg, address, map_url, hours, currency, status)
-          VALUES ($12, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 'pending') RETURNING *`, [...vals, norm(me)])).rows[0];
+          VALUES ($12, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $13) RETURNING *`, [...vals, norm(me), st0])).rows[0];
       } else {
         if (old.status === 'blocked') return res.status(403).json({ success: false, error: 'blocked', msg: 'ហាងនេះត្រូវបានបិទ។ សូមទាក់ទង CamFeed។' });
         s = (await pool.query(`UPDATE shops SET name = $1, slug = $2, about = $3, logo = $4, cover = $5, phone = $6, tg = $7, address = $8, map_url = $9, hours = $10, currency = $11,
@@ -110,21 +150,28 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
     if (pu === undefined || pk === undefined) return res.status(400).json({ success: false, error: 'price', msg: 'តម្លៃមិនត្រឹមត្រូវ' });
     try {
       await ensure();
-      const s = await mine(me); if (!s) return res.status(400).json({ success: false, error: 'no_shop' });
+      const s = await mine(me, b.shopId); if (!s) return res.status(400).json({ success: false, error: 'no_shop' });
       if (s.status === 'blocked') return res.status(403).json({ success: false, error: 'blocked' });
-      const vals = [line(b.cat, 60), name, clip(b.about, 400), pu, pk, pic(b.pic), b.available !== false];
+      const pics = picList(b.pics, Array.isArray(b.pics) ? null : b.pic);
+      let cat = line(b.cat, 40);
+      const have = catList(s.cats);
+      if (cat && !have.includes(cat)) {                                              // a new group typed while adding a product: it joins the list
+        if (have.length >= MAX_CATS) cat = '';
+        else { have.push(cat); await pool.query('UPDATE shops SET cats = $1::jsonb WHERE id = $2', [JSON.stringify(have), s.id]); }
+      }
+      const vals = [cat, name, clip(b.about, 400), pu, pk, pics[0] || null, b.available !== false, JSON.stringify(pics)];
       const id = parseInt(b.itemId, 10);
       let it;
       if (Number.isInteger(id) && id > 0) {
-        it = (await pool.query('UPDATE shop_items SET cat = $1, name = $2, about = $3, price_usd = $4, price_khr = $5, pic = $6, available = $7, updated_at = NOW() WHERE id = $8 AND shop_id = $9 RETURNING *', [...vals, id, s.id])).rows[0];
+        it = (await pool.query('UPDATE shop_items SET cat = $1, name = $2, about = $3, price_usd = $4, price_khr = $5, pic = $6, available = $7, pics = $8::jsonb, updated_at = NOW() WHERE id = $9 AND shop_id = $10 RETURNING *', [...vals, id, s.id])).rows[0];
         if (!it) return res.status(404).json({ success: false });
       } else {
         const n = (await pool.query('SELECT COUNT(*)::int AS n, COALESCE(MAX(pos), 0)::int AS p FROM shop_items WHERE shop_id = $1', [s.id])).rows[0];
         if (n.n >= MAX_ITEMS) return res.status(400).json({ success: false, error: 'too_many', msg: 'ហាងមួយដាក់ផលិតផលបានច្រើនបំផុត ' + MAX_ITEMS });
-        it = (await pool.query('INSERT INTO shop_items (cat, name, about, price_usd, price_khr, pic, available, shop_id, pos) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *', [...vals, s.id, n.p + 1])).rows[0];
+        it = (await pool.query('INSERT INTO shop_items (cat, name, about, price_usd, price_khr, pic, available, pics, shop_id, pos) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10) RETURNING *', [...vals, s.id, n.p + 1])).rows[0];
       }
       await pool.query('UPDATE shops SET updated_at = NOW() WHERE id = $1', [s.id]);
-      res.json({ success: true, item: it });
+      res.json({ success: true, item: it, cats: have });
     } catch (e) { console.error('[shops] item:', e.message); res.status(500).json({ success: false, error: 'Could not save.' }); }
   });
 
@@ -132,7 +179,7 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
     const me = req.authEmail; if (!me) return res.status(401).json({ success: false });
     const id = parseInt((req.body || {}).itemId, 10);
     try {
-      await ensure(); const s = await mine(me); if (!s || !(id > 0)) return res.status(400).json({ success: false });
+      await ensure(); const s = await mine(me, (req.body || {}).shopId); if (!s || !(id > 0)) return res.status(400).json({ success: false });
       await pool.query('DELETE FROM shop_items WHERE id = $1 AND shop_id = $2', [id, s.id]);
       res.json({ success: true });
     } catch (e) { res.status(500).json({ success: false }); }
@@ -142,10 +189,92 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
     const me = req.authEmail; if (!me) return res.status(401).json({ success: false });
     const ids = Array.isArray((req.body || {}).ids) ? req.body.ids.slice(0, MAX_ITEMS).map((x) => parseInt(x, 10)).filter((x) => x > 0) : [];
     try {
-      await ensure(); const s = await mine(me); if (!s) return res.status(400).json({ success: false });
+      await ensure(); const s = await mine(me, (req.body || {}).shopId); if (!s) return res.status(400).json({ success: false });
       await pool.query('UPDATE shop_items i SET pos = o.n FROM UNNEST($1::int[]) WITH ORDINALITY AS o(id, n) WHERE i.id = o.id AND i.shop_id = $2', [ids, s.id]);
       res.json({ success: true });
     } catch (e) { res.status(500).json({ success: false }); }
+  });
+
+  // 📂 the shop's groups: the whole list in order; { from: new } renames move the products too; products of a removed group become "other"
+  app.post('/api/shop/cats', async (req, res) => {
+    const me = req.authEmail; if (!me) return res.status(401).json({ success: false });
+    const b = req.body || {}, cats = catList(b.cats);
+    try {
+      await ensure(); const s = await mine(me, b.shopId); if (!s) return res.status(400).json({ success: false, error: 'no_shop' });
+      const ren = b.renames && typeof b.renames === 'object' ? b.renames : {};
+      for (const [from, to] of Object.entries(ren).slice(0, MAX_CATS)) {
+        const f = line(from, 60), t = line(to, 40);
+        if (f && t && f !== t) await pool.query('UPDATE shop_items SET cat = $1 WHERE shop_id = $2 AND cat = $3', [t, s.id, f]);
+      }
+      await pool.query("UPDATE shop_items SET cat = '' WHERE shop_id = $1 AND cat <> '' AND NOT (cat = ANY($2::text[]))", [s.id, cats]);
+      const r = (await pool.query('UPDATE shops SET cats = $1::jsonb, updated_at = NOW() WHERE id = $2 RETURNING *', [JSON.stringify(cats), s.id])).rows[0];
+      res.json({ success: true, shop: r, items: await items(s.id) });
+    } catch (e) { console.error('[shops] cats:', e.message); res.status(500).json({ success: false, error: 'Could not save.' }); }
+  });
+
+  // 📋 copy products (and their groups) from one of my shops into another (a new branch starts with the same menu)
+  app.post('/api/shop/copy', async (req, res) => {
+    const me = req.authEmail; if (!me) return res.status(401).json({ success: false });
+    const b = req.body || {};
+    try {
+      await ensure();
+      const from = await mine(me, b.from), to = await mine(me, b.to);
+      if (!from || !to || from.id === to.id) return res.status(400).json({ success: false });
+      const ids = Array.isArray(b.itemIds) ? b.itemIds.map((x) => parseInt(x, 10)).filter((x) => x > 0).slice(0, MAX_ITEMS) : null;
+      const have = (await pool.query('SELECT COUNT(*)::int AS n, COALESCE(MAX(pos), 0)::int AS p FROM shop_items WHERE shop_id = $1', [to.id])).rows[0];
+      const src = (await items(from.id)).filter((it) => !ids || ids.includes(it.id)).slice(0, Math.max(0, MAX_ITEMS - have.n));
+      let pos = have.p;
+      for (const it of src) {
+        pos += 1;
+        await pool.query('INSERT INTO shop_items (shop_id, cat, name, about, price_usd, price_khr, pic, pics, available, pos) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10)',
+          [to.id, it.cat || '', it.name, it.about || '', it.price_usd, it.price_khr, it.pic, JSON.stringify(Array.isArray(it.pics) ? it.pics : []), it.available, pos]);
+      }
+      const cats = catList([].concat(Array.isArray(to.cats) ? to.cats : [], (Array.isArray(from.cats) ? from.cats : []).filter((c) => src.some((it) => it.cat === c))));
+      await pool.query('UPDATE shops SET cats = $1::jsonb, updated_at = NOW() WHERE id = $2', [JSON.stringify(cats), to.id]);
+      res.json({ success: true, copied: src.length });
+    } catch (e) { console.error('[shops] copy:', e.message); res.status(500).json({ success: false, error: 'Could not copy.' }); }
+  });
+
+  // 🗑 remove a branch (never the first shop)
+  app.post('/api/shop/delete', async (req, res) => {
+    const me = req.authEmail; if (!me) return res.status(401).json({ success: false });
+    try {
+      await ensure();
+      const list = await myShops(me), s = await mine(me, (req.body || {}).shopId);
+      if (!s || !list.length || s.id === list[0].id) return res.status(400).json({ success: false, msg: 'សាខាទី 1 លុបមិនបានទេ' });
+      if (s.status === 'blocked') return res.status(403).json({ success: false });
+      await pool.query('DELETE FROM shop_items WHERE shop_id = $1', [s.id]);
+      await pool.query('DELETE FROM shops WHERE id = $1', [s.id]);
+      res.json({ success: true });
+    } catch (e) { res.status(500).json({ success: false }); }
+  });
+
+  // 💳 branch plans: prices (set by CamFeed), my plan, my requests; ask for a plan with an ABA receipt
+  app.get('/api/shop/plans', async (req, res) => {
+    const me = req.authEmail; if (!me) return res.status(401).json({ success: false });
+    try {
+      await ensure();
+      const reqs = (await pool.query('SELECT id, branches, period, usd, status, note, created_at FROM shop_plan_requests WHERE owner_email = $1 ORDER BY id DESC LIMIT 10', [norm(me)])).rows;
+      res.json({ success: true, tiers: await tiers(), plan: await planOf(me), shops: (await myShops(me)).length, requests: reqs });
+    } catch (e) { res.status(500).json({ success: false }); }
+  });
+  app.post('/api/shop/plan-request', async (req, res) => {
+    const me = req.authEmail; if (!me) return res.status(401).json({ success: false });
+    const b = req.body || {};
+    try {
+      await ensure();
+      const t = (await tiers())[parseInt(b.tier, 10)], period = b.period === 'year' ? 'year' : 'month';
+      if (!t) return res.status(400).json({ success: false, msg: 'សូមជ្រើសគម្រោង' });
+      const usd = period === 'year' ? t.year : t.month;
+      if (!(usd > 0)) return res.status(400).json({ success: false, msg: 'គម្រោងនេះមិនទាន់មានតម្លៃនៅឡើយទេ' });
+      const receipt = pic(b.receipt), ref = line(b.ref, 80);
+      if (!receipt && !ref) return res.status(400).json({ success: false, msg: 'សូមដាក់រូបវិក្កយបត្រ ឬលេខប្រតិបត្តិការ' });
+      const open = (await pool.query("SELECT COUNT(*)::int AS n FROM shop_plan_requests WHERE owner_email = $1 AND status = 'pending'", [norm(me)])).rows[0].n;
+      if (open >= 3) return res.status(400).json({ success: false, msg: 'អ្នកមានសំណើកំពុងរង់ចាំហើយ សូមរង់ចាំ CamFeed ពិនិត្យ' });
+      const r = (await pool.query('INSERT INTO shop_plan_requests (owner_email, branches, period, usd, ref, receipt) VALUES ($1, $2, $3, $4, $5, $6) RETURNING id',
+        [norm(me), t.to, period, usd, ref, receipt])).rows[0];
+      res.json({ success: true, id: r.id });
+    } catch (e) { console.error('[shops] plan request:', e.message); res.status(500).json({ success: false, msg: 'ផ្ញើមិនបាន' }); }
   });
 
   // ---------------- CamFeed checks shops ----------------
@@ -180,10 +309,39 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
         sendNotice(a.adminEmail, s.owner_email, text).catch(() => {});
         return res.json({ success: true, shop: s });
       }
+      if (act === 'plans') {                                     // 💳 prices + requests
+        const st = ['pending', 'approved', 'rejected'].includes(b.status) ? b.status : 'pending';
+        const r = await pool.query(`SELECT q.*, u.first_name, u.last_name, u.public_id, p.branches AS now_branches, p.ends_at AS now_ends FROM shop_plan_requests q
+          LEFT JOIN users u ON LOWER(u.email) = q.owner_email LEFT JOIN shop_plans p ON p.owner_email = q.owner_email WHERE q.status = $1 ORDER BY q.id DESC LIMIT 100`, [st]);
+        return res.json({ success: true, tiers: await tiers(), requests: r.rows });
+      }
+      if (act === 'tiers') {
+        if (!a.isSuperAdmin) return res.status(403).json({ success: false, error: 'Only a Super Admin can change prices.' });
+        const t = (Array.isArray(b.tiers) ? b.tiers : []).slice(0, 10).map((x) => ({ from: Math.max(2, parseInt(x.from, 10) || 2), to: Math.min(500, parseInt(x.to, 10) || 2),
+          month: Math.round(Math.max(0, Number(x.month) || 0) * 100) / 100, year: Math.round(Math.max(0, Number(x.year) || 0) * 100) / 100 })).filter((x) => x.to >= x.from);
+        await pool.query("INSERT INTO shop_settings (k, v) VALUES ('tiers', $1::jsonb) ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v", [JSON.stringify(t)]);
+        audit(a.adminEmail, 'shop_tiers', '', JSON.stringify(t).slice(0, 400));
+        return res.json({ success: true, tiers: t });
+      }
+      if (act === 'plan_decide') {
+        const id = parseInt(b.id, 10), ok = b.ok === true, note = clip(b.note, 300);
+        const q = (await pool.query("UPDATE shop_plan_requests SET status = $1, note = $2, decided_by = $3, decided_at = NOW() WHERE id = $4 AND status = 'pending' RETURNING *",
+          [ok ? 'approved' : 'rejected', note, a.adminEmail, id])).rows[0];
+        if (!q) return res.status(400).json({ success: false, error: 'Already decided.' });
+        if (ok) {                                                   // the time is added after what is left (paying early loses nothing)
+          await pool.query(`INSERT INTO shop_plans (owner_email, branches, ends_at) VALUES ($1, $2, NOW() + $3::interval)
+            ON CONFLICT (owner_email) DO UPDATE SET branches = EXCLUDED.branches, updated_at = NOW(),
+              ends_at = GREATEST(COALESCE(shop_plans.ends_at, NOW()), NOW()) + $3::interval`, [q.owner_email, q.branches, q.period === 'year' ? '1 year' : '1 month']);
+        }
+        audit(a.adminEmail, ok ? 'shop_plan_ok' : 'shop_plan_no', q.owner_email, q.branches + ' branches / ' + q.period + ' $' + q.usd + (note ? ' · ' + note : ''));
+        sendNotice(a.adminEmail, q.owner_email, ok ? '🏬 គម្រោងសាខារបស់អ្នក (រហូតដល់ ' + q.branches + ' សាខា · ' + (q.period === 'year' ? '1 ឆ្នាំ' : '1 ខែ') + ') ចាប់ផ្ដើមហើយ។ អរគុណ!'
+          : '🏬 CamFeed មិនទាន់អាចបើកគម្រោងសាខាបានទេ' + (note ? '៖ ' + note : '។') + ' សូមទាក់ទង CamFeed។').catch(() => {});
+        return res.json({ success: true });
+      }
       res.status(400).json({ success: false, error: 'Unknown action.' });
     } catch (e) { console.error('[shops] admin:', e.message); res.status(500).json({ success: false, error: 'Failed.' }); }
   });
-  const pendingCount = async () => { try { await ensure(); return Number((await pool.query("SELECT COUNT(*) AS n FROM shops WHERE status = 'pending'")).rows[0].n) || 0; } catch (e) { return 0; } };
+  const pendingCount = async () => { try { await ensure(); return Number((await pool.query("SELECT (SELECT COUNT(*) FROM shops WHERE status = 'pending') + (SELECT COUNT(*) FROM shop_plan_requests WHERE status = 'pending') AS n")).rows[0].n) || 0; } catch (e) { return 0; } };
 
   // ---------------- the public shop page ----------------
   const ROBOT = /bot|crawl|spider|facebookexternalhit|preview|slurp/i;
@@ -214,7 +372,7 @@ h1{font-size:22px;margin:8px 0 4px}.ab{white-space:pre-wrap;color:#444;font-size
 .cb a.p{background:#1877f2;color:#fff}
 .bar{position:sticky;top:0;z-index:5;background:#fff;padding:8px 10px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .q{width:100%;border:1px solid #dadde1;border-radius:20px;padding:9px 14px;font-size:15px;font-family:inherit;background:#f0f2f5}
-.cats{display:flex;gap:6px;overflow-x:auto;margin-top:8px;scrollbar-width:none}.cats a{flex:0 0 auto;text-decoration:none;color:#050505;background:#f0f2f5;border-radius:16px;padding:6px 12px;font-size:13.5px;font-weight:700}
+.cats{display:flex;gap:6px;overflow-x:auto;margin-top:8px;scrollbar-width:none;padding-bottom:2px}.cats::-webkit-scrollbar{display:none}.cats button{flex:0 0 auto;border:0;font-family:inherit;color:#050505;background:#f0f2f5;border-radius:18px;padding:7px 14px;font-size:14px;font-weight:700;cursor:pointer}.cats button.on{background:#1877f2;color:#fff}.it{cursor:pointer}.np{position:absolute;right:8px;bottom:8px;background:#050505aa;color:#fff;font-size:11.5px;font-weight:700;padding:2px 7px;border-radius:9px}.ov{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:20;display:none;align-items:flex-end;justify-content:center}.ov.on{display:flex}.sh{position:relative;background:#fff;width:100%;max-width:560px;max-height:92vh;overflow-y:auto;border-radius:18px 18px 0 0;padding-bottom:16px}.gal{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;background:#000}.gal img{flex:0 0 100%;width:100%;aspect-ratio:1;object-fit:contain;scroll-snap-align:center}.dots{text-align:center;color:#65676b;font-size:12px;padding:4px}.sh .in{padding:6px 16px}.sh h3{margin:4px 0;font-size:19px}.sh .pr{color:#e41e3f;font-weight:900;font-size:18px}.sh .ds{white-space:pre-wrap;color:#444;font-size:14.5px;line-height:1.6;margin-top:6px}.sh .x{position:absolute;top:8px;right:8px;border:0;background:#fffd;border-radius:50%;width:36px;height:36px;font-size:16px;z-index:2;cursor:pointer}.sh a.ask{display:block;text-align:center;text-decoration:none;font-weight:800;color:#fff;background:#1877f2;border-radius:12px;padding:12px;margin:12px 16px 0}
 .sec{padding:14px 10px 0}.sec h2{font-size:17px;margin:0 4px 8px}.grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
 @media(min-width:560px){.grid{grid-template-columns:repeat(3,1fr)}}
 .it{background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,.08);display:flex;flex-direction:column}
@@ -237,6 +395,10 @@ h1{font-size:22px;margin:8px 0 4px}.ab{white-space:pre-wrap;color:#444;font-size
       const s = (await pool.query(`SELECT s.*, u.public_id, COALESCE(u.is_banned, FALSE) AS banned FROM shops s LEFT JOIN users u ON LOWER(u.email) = LOWER(s.owner_email) WHERE s.slug = $1`, [slug])).rows[0];
       if (!s || s.banned || s.status === 'blocked' || s.status === 'rejected') return notFound('រកហាងនេះមិនឃើញ');
       if (s.status !== 'approved') return notFound('ហាងនេះកំពុងរៀបចំ សូមត្រឡប់មកវិញឆាប់ៗ');
+      {                                                                             // 🏬 a branch past the plan (it ended): paused, nothing is deleted
+        const rank = Number((await pool.query('SELECT COUNT(*) AS n FROM shops WHERE LOWER(owner_email) = LOWER($1) AND id < $2', [s.owner_email, s.id])).rows[0].n) + 1;
+        if (rank > 1 && rank > (await planOf(s.owner_email)).branches) return notFound('សាខានេះផ្អាកបណ្ដោះអាសន្ន');
+      }
       if (!ROBOT.test(String(req.get('user-agent') || ''))) pool.query('UPDATE shops SET views = views + 1 WHERE id = $1', [s.id]).catch(() => {});
       const list = (await items(s.id));
       const logo = security.safeUrl(s.logo || ''), cover = security.safeUrl(s.cover || '');
@@ -247,30 +409,54 @@ h1{font-size:22px;margin:8px 0 4px}.ab{white-space:pre-wrap;color:#444;font-size
       const tg = s.tg ? 'https://t.me/' + s.tg : '';
       const chat = s.public_id ? '/messages.html?chat=' + encodeURIComponent(s.public_id) : '';
       const ask = (it) => tg ? tg : chat ? chat + '&text=' + encodeURIComponent('សួរអំពី៖ ' + it.name) : tel;
-      // groups in the order of their first item
-      const groups = []; const byCat = new Map();
-      list.forEach((it) => { const c = it.cat || ''; if (!byCat.has(c)) { byCat.set(c, []); groups.push(c); } byCat.get(c).push(it); });
+      // 📂 groups in the shop's own order (then the ones without a group: "ផ្សេងៗ")
+      const order = Array.isArray(s.cats) ? s.cats.map(String) : [];
+      const byCat = new Map();
+      list.forEach((it) => { const c = order.includes(it.cat) ? it.cat : ''; if (!byCat.has(c)) byCat.set(c, []); byCat.get(c).push(it); });
+      const groups = order.filter((c) => byCat.has(c)).concat(byCat.has('') ? [''] : []);
+      const picsOf = (it) => { const a = (Array.isArray(it.pics) ? it.pics : []).map((u) => security.safeUrl(String(u || ''))).filter(Boolean); if (!a.length && security.safeUrl(it.pic || '')) a.push(security.safeUrl(it.pic)); return a.slice(0, 3); };
+      const data = [];                                   // for the product sheet (pictures, words, the ask link)
       const card = (it) => {
-        const p = security.safeUrl(it.pic || ''), pr = money(s, it), link = ask(it);
-        return `<div class="it${it.available ? '' : ' off'}" data-n="${pubEsc((it.name + ' ' + (it.about || '') + ' ' + (it.cat || '')).toLowerCase())}">
-          <div class="im${p ? '' : ' n'}"${p ? ` style="background-image:url('${pubEsc(p)}')"` : ''}>${p ? '' : '🛍'}${it.available ? '' : '<span class="so">អស់ហើយ</span>'}</div>
+        const ps = picsOf(it), p = ps[0], pr = money(s, it), link = it.available ? ask(it) : '';
+        const i = data.push({ n: it.name, d: it.about || '', p: pr, ps, a: link, off: !it.available }) - 1;
+        return `<div class="it${it.available ? '' : ' off'}" data-i="${i}" data-n="${pubEsc((it.name + ' ' + (it.about || '') + ' ' + (it.cat || '')).toLowerCase())}">
+          <div class="im${p ? '' : ' n'}"${p ? ` style="background-image:url('${pubEsc(p)}')"` : ''}>${p ? '' : '🛍'}${it.available ? '' : '<span class="so">អស់ហើយ</span>'}${ps.length > 1 ? `<span class="np">🖼 ${ps.length}</span>` : ''}</div>
           <div class="b"><div class="nm notranslate" translate="no">${pubEsc(it.name)}</div>${it.about ? `<div class="ds">${pubEsc(it.about)}</div>` : ''}
-          ${pr ? `<div class="pr">${pubEsc(pr)}</div>` : ''}${it.available && link ? `<a class="ask" href="${pubEsc(link)}">💬 សួរ / កម្មង់</a>` : ''}</div></div>`;
+          ${pr ? `<div class="pr">${pubEsc(pr)}</div>` : ''}${link ? `<a class="ask" href="${pubEsc(link)}">💬 សួរ / កម្មង់</a>` : ''}</div></div>`;
       };
-      const secs = groups.map((c, i) => `<div class="sec" id="c${i}">${c ? `<h2>${pubEsc(c)}</h2>` : ''}<div class="grid">${byCat.get(c).map(card).join('')}</div></div>`).join('');
-      const cats = groups.filter(Boolean).length > 1 ? `<div class="cats">${groups.map((c, i) => c ? `<a href="#c${i}">${pubEsc(c)}</a>` : '').join('')}</div>` : '';
+      const named = groups.filter(Boolean).length;
+      const secs = groups.map((c, i) => `<div class="sec" id="c${i}" data-c="${i}">${named ? `<h2>${pubEsc(c || 'ផ្សេងៗ')}</h2>` : ''}<div class="grid">${byCat.get(c).map(card).join('')}</div></div>`).join('');
+      const cats = named ? `<div class="cats"><button class="on" data-c="all">ចម្រុះ</button>${groups.map((c, i) => `<button data-c="${i}">${pubEsc(c || 'ផ្សេងៗ')}</button>`).join('')}</div>` : '';
       const btns = [tel ? `<a href="${pubEsc(tel)}">📞 ${pubEsc(s.phone)}</a>` : '', tg ? `<a href="${pubEsc(tg)}">✈️ Telegram</a>` : '', chat ? `<a href="${pubEsc(chat)}">💬 ឆាត CamFeed</a>` : '', s.map_url ? `<a href="${pubEsc(s.map_url)}">📍 ផែនទី</a>` : ''].filter(Boolean).join('');
       const fixed = (tel || tg || chat) ? `<div class="fb">${tel ? `<a class="g" href="${pubEsc(tel)}">📞 ហៅ</a>` : ''}${tg || chat ? `<a href="${pubEsc(tg || chat)}">💬 កម្មង់</a>` : ''}</div>` : '';
+      const json = JSON.stringify(data).replace(/</g, '\\u003c').replace(/[\u2028\u2029]/g, '');
       const body = `<div class="cv"${cover ? ` style="background-image:url('${pubEsc(cover)}')"` : ''}></div>
         <div class="hd">${logo ? `<img class="lg" src="${pubEsc(logo)}" alt="">` : `<div class="lg t">${pubEsc(Array.from(s.name)[0] || '🛍')}</div>`}
         <h1 class="notranslate" translate="no">${pubEsc(s.name)}</h1>${s.about ? `<div class="ab">${pubEsc(s.about)}</div>` : ''}
         ${s.hours ? `<div class="mt">🕒 ${pubEsc(s.hours)}</div>` : ''}${s.address ? `<div class="mt">📍 ${pubEsc(s.address)}</div>` : ''}
         ${btns ? `<div class="cb">${btns}</div>` : ''}</div>
-        ${list.length ? `<div class="bar"><input class="q" id="q" placeholder="🔍 ស្វែងរកក្នុងហាងនេះ…">${cats}</div>${secs}` : '<div class="empty">ហាងនេះមិនទាន់មានផលិតផលនៅឡើយទេ</div>'}
+        ${list.length ? `<div class="bar"><input class="q" id="q" placeholder="🔍 ស្វែងរកក្នុងហាងនេះ…">${cats}</div>${secs}<div class="empty" id="none" style="display:none">រកមិនឃើញទេ</div>` : '<div class="empty">ហាងនេះមិនទាន់មានផលិតផលនៅឡើយទេ</div>'}
         <div class="cta">បង្កើតហាងរបស់អ្នកដោយឥតគិតថ្លៃនៅ <a href="/">CamFeed</a></div>${fixed}
-        <script>(function(){var q=document.getElementById('q');if(!q)return;q.addEventListener('input',function(){var v=q.value.trim().toLowerCase();
-        document.querySelectorAll('.it').forEach(function(e){e.style.display=!v||e.getAttribute('data-n').indexOf(v)>=0?'':'none'});
-        document.querySelectorAll('.sec').forEach(function(s){var any=[].some.call(s.querySelectorAll('.it'),function(e){return e.style.display!=='none'});s.style.display=any?'':'none'});});})();</script>`;
+        <div class="ov" id="ov"><div class="sh" id="sh"></div></div>
+        <script>(function(){var D=${json},cur='all',q=document.getElementById('q');
+        function E(t){return String(t).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+        function show(){var v=q?q.value.trim().toLowerCase():'',n=0;
+          document.querySelectorAll('.sec').forEach(function(s){var inC=cur==='all'||s.getAttribute('data-c')===cur,any=0;
+            s.querySelectorAll('.it').forEach(function(e){var ok=inC&&(!v||e.getAttribute('data-n').indexOf(v)>=0);e.style.display=ok?'':'none';if(ok)any++;});
+            s.style.display=any?'':'none';n+=any;});
+          var no=document.getElementById('none');if(no)no.style.display=n?'none':'';}
+        if(q)q.addEventListener('input',show);
+        document.querySelectorAll('.cats button').forEach(function(b){b.addEventListener('click',function(){cur=b.getAttribute('data-c');
+          document.querySelectorAll('.cats button').forEach(function(x){x.classList.toggle('on',x===b)});show();
+          var bar=document.querySelector('.bar');if(bar)window.scrollTo({top:bar.offsetTop,behavior:'smooth'});});});
+        var ov=document.getElementById('ov'),sh=document.getElementById('sh');
+        function close(){ov.classList.remove('on');}
+        ov.addEventListener('click',function(e){if(e.target===ov)close();});
+        document.querySelectorAll('.it').forEach(function(e){e.addEventListener('click',function(ev){if(ev.target.closest('a'))return;var d=D[+e.getAttribute('data-i')];if(!d)return;
+          sh.innerHTML='<button class="x" id="x">✕</button>'+(d.ps.length?'<div class="gal" id="gal">'+d.ps.map(function(u){return '<img src="'+E(u)+'" alt="">'}).join('')+'</div>'+(d.ps.length>1?'<div class="dots" id="dots">1 / '+d.ps.length+'</div>':''):'')+
+            '<div class="in"><h3>'+E(d.n)+'</h3>'+(d.p?'<div class="pr">'+E(d.p)+'</div>':'')+(d.off?'<div style="color:#b91c1c;font-weight:700">អស់ហើយ</div>':'')+(d.d?'<div class="ds">'+E(d.d)+'</div>':'')+'</div>'+(d.a?'<a class="ask" href="'+E(d.a)+'">💬 សួរ / កម្មង់</a>':'');
+          ov.classList.add('on');sh.scrollTop=0;document.getElementById('x').onclick=close;
+          var g=document.getElementById('gal'),dt=document.getElementById('dots');if(g&&dt)g.addEventListener('scroll',function(){dt.textContent=(Math.round(g.scrollLeft/g.clientWidth)+1)+' / '+d.ps.length;});});});})();</script>`;
       const meta = `<link rel="canonical" href="${pubEsc(url)}"><meta property="og:url" content="${pubEsc(url)}">`;
       page(200, s.name + ' · CamFeed', desc, cover || logo || firstPic || `${base}/icons/icon-512.png`, body, meta);
     } catch (e) {
