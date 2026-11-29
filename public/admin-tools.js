@@ -2,13 +2,13 @@
    Everything shown comes from the server as TEXT (never inserted as HTML). Uses the page's currentUser / savedAdminKey. */
 (function () {
   'use strict';
-  var TABS = [['inbox', '🔔 Inbox'], ['overview', '📊 Overview'], ['umanage', '👥 Users'], ['chats', '💬 Chats'], ['content', '📝 Content'], ['audit', '🧾 Activity Log'], ['live', '🔴 Live'], ['sounds', '🎵 Sounds'], ['ads', '📢 Ads'], ['party', '🎉 Party Room'], ['coins', '💎 Diamonds & Gifts'], ['stars', '⭐ Stars'], ['challenges', '🎯 Challenges'], ['system', '⚙️ System'], ['appcfg', '🧩 App features & lists'], ['perms', '👮 Admins & rights'], ['copyright', '©️ Copyright'], ['views', '🔍 Views check'], ['keywords', '🏷️ AI Keywords'], ['verify', '✔ Official accounts']];
+  var TABS = [['inbox', '🔔 Inbox'], ['overview', '📊 Overview'], ['umanage', '👥 Users'], ['chats', '💬 Chats'], ['content', '📝 Content'], ['audit', '🧾 Activity Log'], ['live', '🔴 Live'], ['sounds', '🎵 Sounds'], ['ads', '📢 Ads'], ['party', '🎉 Party Room'], ['coins', '💎 Diamonds & Gifts'], ['stars', '⭐ Stars'], ['challenges', '🎯 Challenges'], ['system', '⚙️ System'], ['appcfg', '🧩 App features & lists'], ['perms', '👮 Admins & rights'], ['copyright', '©️ Copyright'], ['views', '🔍 Views check'], ['keywords', '🏷️ AI Keywords'], ['verify', '✔ Official accounts'], ['shops', '🛍 Shops']];
   // the menu, in groups (left side on a computer, on top on a phone)
   var GROUPS = [
     ['🏠 Start', ['inbox', 'overview', 'audit']],
     ['👥 People', ['umanage', 'users', 'accounts', 'verify', 'chats']],
     ['🛡️ Content & safety', ['reports', 'copyright', 'content', 'keywords', 'posts', 'live']],
-    ['💰 Money', ['monetization', 'views', 'coins', 'ads']],
+    ['💰 Money', ['monetization', 'views', 'coins', 'ads', 'shops']],
     ['🎉 Fun', ['party', 'challenges', 'stars', 'sounds']],
     ['⚙️ Settings', ['system', 'appcfg', 'perms']],
   ];
@@ -1015,6 +1015,75 @@
 
   // ---------- ©️ Copyright: claims ("this uses my work") and copies found by the fingerprints ----------
   // ---------- ✔ Official accounts: requests, paused ticks (name changed / yearly check), all ticks, the rules. Only the Super Admin decides. ----------
+  // ---------- 🛍 Shops: a new shop is checked before its page /s/<name> opens (name, pictures, products must follow the rules) ----------
+  function shopsAdmin(body) {
+    var state = { status: 'pending' };
+    var top = el('div', { class: 'at-card' }), list = el('div', { class: 'at-card', style: 'margin-top:14px' });
+    body.appendChild(top); body.appendChild(list);
+    function money(s, it) {
+      var u = it.price_usd != null ? '$' + Number(it.price_usd).toFixed(2) : '', k = it.price_khr != null ? Number(it.price_khr).toLocaleString('en-US') + '៛' : '';
+      return s.currency === 'usd' ? (u || k) : s.currency === 'khr' ? (k || u) : [u, k].filter(Boolean).join(' · ');
+    }
+    function decide(x, to) {
+      var note = '';
+      if (to !== 'approved') { note = prompt(AT('មូលហេតុ (អ្នកលក់នឹងឃើញ)៖', 'Reason (the seller will see it):'), ''); if (note === null) return; }
+      adm('/api/admin/shops', { action: 'decide', id: x.id, to: to, note: note }).then(function (d) { if (d.success) load(); else alert(d.error || 'Failed'); });
+    }
+    function detail(x, box) {
+      if (box.dataset.open) { box.textContent = ''; delete box.dataset.open; return; }
+      box.dataset.open = '1'; box.textContent = '…';
+      adm('/api/admin/shops', { action: 'detail', id: x.id }).then(function (d) {
+        box.textContent = ''; if (!d.success) { box.textContent = d.error || 'Failed'; return; }
+        var s = d.shop;
+        box.appendChild(el('div', { style: 'font-size:13px;color:#444;white-space:pre-wrap;margin:6px 0', text: [s.about, s.phone ? '📞 ' + s.phone : '', s.tg ? '✈️ @' + s.tg : '', s.hours ? '🕒 ' + s.hours : '', s.address ? '📍 ' + s.address : '', s.map_url ? '🗺 ' + s.map_url : ''].filter(Boolean).join('\n') }));
+        if (s.cover) box.appendChild(el('img', { src: s.cover, style: 'width:100%;max-height:140px;object-fit:cover;border-radius:8px;margin:4px 0' }));
+        if (!d.items.length) box.appendChild(empty(AT('មិនទាន់មានផលិតផល', 'No products yet')));
+        var g = el('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(120px,1fr));gap:8px;margin-top:6px' });
+        d.items.forEach(function (it) {
+          g.appendChild(el('div', { style: 'border:1px solid #e4e6eb;border-radius:8px;overflow:hidden;font-size:12.5px' + (it.available ? '' : ';opacity:.5') }, [
+            it.pic ? el('img', { src: it.pic, loading: 'lazy', style: 'width:100%;aspect-ratio:1;object-fit:cover;display:block' }) : el('div', { style: 'aspect-ratio:1;background:#f0f2f5;display:flex;align-items:center;justify-content:center;font-size:26px', text: '🛍' }),
+            el('div', { style: 'padding:5px 6px' }, [el('div', { style: 'font-weight:700', text: it.name }), el('div', { style: 'color:#65676b', text: (it.cat ? it.cat + ' · ' : '') + money(s, it) })])]));
+        });
+        box.appendChild(g);
+      });
+    }
+    function load() {
+      adm('/api/admin/shops', { action: 'list', status: state.status }).then(function (d) {
+        if (!d.success) { top.textContent = d.error || 'Failed'; return; }
+        var c = d.counts || {};
+        top.textContent = '';
+        top.appendChild(el('div', { class: 'at-h', text: AT('🛍 ហាង', '🛍 Shops') }));
+        top.appendChild(el('div', { style: 'color:#65676b;font-size:13.5px;line-height:1.6', text: AT('អ្នកលក់បង្កើតមីនុយ ឬបញ្ជីផលិតផល ហើយទទួលបានលីង camfeedkh.com/s/ឈ្មោះ ផ្ញើឲ្យអតិថិជន។ ហាងថ្មីបើកបាន តែពេលអនុម័ត។ ពិនិត្យ៖ ឈ្មោះ រូប ផលិតផល មិនបំពានច្បាប់ (គ្មានល្បែងស៊ីសង គ្រឿងញៀន អាវុធ ឬការបោកប្រាស់)។',
+          'Sellers make a menu / product list and get the link camfeedkh.com/s/name for customers. A new shop opens only after approval. Check: name, pictures and products follow the rules (no gambling, drugs, weapons or scams).') }));
+        var tabs = el('div', { class: 'at-row', style: 'gap:8px;margin-top:10px;flex-wrap:wrap' });
+        [['pending', AT('⏳ កំពុងរង់ចាំ', '⏳ Waiting')], ['approved', AT('✅ បើកហើយ', '✅ Open')], ['rejected', AT('✖ មិនអនុម័ត', '✖ Not approved')], ['blocked', AT('⛔ បិទ', '⛔ Closed')]].forEach(function (t) {
+          tabs.appendChild(el('button', { class: 'btn-sm' + (state.status === t[0] ? '' : ' btn-gray'), text: t[1] + ' (' + (c[t[0]] || 0) + ')', onclick: function () { state.status = t[0]; load(); } }));
+        });
+        top.appendChild(tabs);
+        list.textContent = '';
+        if (!d.shops.length) { list.appendChild(empty(AT('គ្មាន', 'Nothing here'))); return; }
+        d.shops.forEach(function (x) {
+          var more = el('div');
+          var acts = el('div', { class: 'at-row', style: 'gap:6px;margin-top:8px;flex-wrap:wrap' }, [
+            el('button', { class: 'btn-sm btn-gray', text: AT('👁 មើលផលិតផល', '👁 See products'), onclick: function () { detail(x, more); } }),
+            x.status !== 'approved' ? el('button', { class: 'btn-sm', text: AT('✅ អនុម័ត', '✅ Approve'), onclick: function () { decide(x, 'approved'); } }) : null,
+            x.status === 'pending' ? el('button', { class: 'btn-sm btn-gray', text: AT('✖ មិនអនុម័ត', '✖ Not approve'), onclick: function () { decide(x, 'rejected'); } }) : null,
+            x.status !== 'blocked' ? el('button', { class: 'btn-sm btn-red', text: AT('⛔ បិទហាង', '⛔ Close shop'), onclick: function () { decide(x, 'blocked'); } }) : null].filter(Boolean));
+          list.appendChild(el('div', { style: 'border-bottom:1px solid #eee;padding:12px 0' }, [
+            el('div', { style: 'display:flex;gap:10px;align-items:center' }, [
+              x.logo ? el('img', { src: x.logo, style: 'width:46px;height:46px;border-radius:50%;object-fit:cover' }) : el('div', { style: 'width:46px;height:46px;border-radius:50%;background:#e7f3ff;display:flex;align-items:center;justify-content:center;font-size:20px', text: '🛍' }),
+              el('div', { style: 'flex:1;min-width:0' }, [
+                el('div', { style: 'font-weight:800', text: x.name }),
+                el('a', { href: '/s/' + x.slug, target: '_blank', rel: 'noopener', text: 'camfeedkh.com/s/' + x.slug, style: 'font-size:13px' }),
+                el('div', { style: 'font-size:12.5px;color:#65676b', text: '👤 ' + (((x.first_name || '') + ' ' + (x.last_name || '')).trim() || '—') + (x.public_id ? ' · ' + x.public_id : '') + ' · ' + x.n_items + AT(' ផលិតផល', ' products') + ' · 👁 ' + (x.views || 0) + ' · ' + ago(x.updated_at) })])]),
+            x.note ? el('div', { style: 'font-size:12.5px;color:#9b1229;margin-top:4px', text: '📝 ' + x.note }) : null,
+            acts, more].filter(Boolean)));
+        });
+      });
+    }
+    load();
+  }
+
   function verifyAdmin(body) {
     var PATH = { business: AT('🏪 ហាង ឬក្រុមហ៊ុន — ពិនិត្យលេខចុះបញ្ជីលើគេហទំព័រក្រសួងពាណិជ្ជកម្ម', '🏪 Shop or company — check the registration number on the Ministry of Commerce website'),
       official: AT('🏛️ បុគ្គល ឬស្ថាប័នល្បី — បើកតំណ ហើយមើលថាមានលេខកូដ', '🏛️ Well-known person or organisation — open the link and look for the code'),
@@ -2884,7 +2953,7 @@
 
   // ---------- wiring ----------
   window.onAdminTab = function (tab) {
-    if (tab === 'inbox') loadInbox(); else if (tab === 'overview') loadOverview(); else if (tab === 'umanage') { if (!document.getElementById('uQuery')) buildUsers(); } else if (tab === 'content') { if (!document.getElementById('cQuery')) buildContent(); } else if (tab === 'audit') loadAudit(true); else if (tab === 'system') loadSystem(); else if (tab === 'monetization') loadMonetizationAdmin(); else if (tab === 'ads') loadAdsAdmin(); else if (tab === 'live') loadLiveAdmin(); else if (tab === 'sounds') loadSoundsAdmin(); else if (tab === 'party') { var pp = document.getElementById('panel-party'); pp.textContent = ''; partyAdmin(pp); } else if (tab === 'coins') { var pc = document.getElementById('panel-coins'); pc.textContent = ''; coinsAdmin(pc); } else if (tab === 'stars') { var ps = document.getElementById('panel-stars'); ps.textContent = ''; starsAdmin(ps); } else if (tab === 'challenges') { var pg = document.getElementById('panel-challenges'); pg.textContent = ''; challengesAdmin(pg); } else if (tab === 'appcfg') { var pa = document.getElementById('panel-appcfg'); pa.textContent = ''; appConfigAdmin(pa); } else if (tab === 'perms') { var pp2 = document.getElementById('panel-perms'); pp2.textContent = ''; permsAdmin(pp2); } else if (tab === 'reports') { chatReportsAdmin(); } else if (tab === 'copyright') { var pcr = document.getElementById('panel-copyright'); pcr.textContent = ''; copyrightAdmin(pcr); } else if (tab === 'views') { var pvw = document.getElementById('panel-views'); pvw.textContent = ''; viewsAdmin(pvw); } else if (tab === 'chats') { if (!document.getElementById('chatQ')) loadChatsAdmin(); } else if (tab === 'keywords') { var pkw = document.getElementById('panel-keywords'); pkw.textContent = ''; keywordsAdmin(pkw); } else if (tab === 'verify') { var pvf = document.getElementById('panel-verify'); pvf.textContent = ''; verifyAdmin(pvf); }
+    if (tab === 'inbox') loadInbox(); else if (tab === 'overview') loadOverview(); else if (tab === 'umanage') { if (!document.getElementById('uQuery')) buildUsers(); } else if (tab === 'content') { if (!document.getElementById('cQuery')) buildContent(); } else if (tab === 'audit') loadAudit(true); else if (tab === 'system') loadSystem(); else if (tab === 'monetization') loadMonetizationAdmin(); else if (tab === 'ads') loadAdsAdmin(); else if (tab === 'live') loadLiveAdmin(); else if (tab === 'sounds') loadSoundsAdmin(); else if (tab === 'party') { var pp = document.getElementById('panel-party'); pp.textContent = ''; partyAdmin(pp); } else if (tab === 'coins') { var pc = document.getElementById('panel-coins'); pc.textContent = ''; coinsAdmin(pc); } else if (tab === 'stars') { var ps = document.getElementById('panel-stars'); ps.textContent = ''; starsAdmin(ps); } else if (tab === 'challenges') { var pg = document.getElementById('panel-challenges'); pg.textContent = ''; challengesAdmin(pg); } else if (tab === 'appcfg') { var pa = document.getElementById('panel-appcfg'); pa.textContent = ''; appConfigAdmin(pa); } else if (tab === 'perms') { var pp2 = document.getElementById('panel-perms'); pp2.textContent = ''; permsAdmin(pp2); } else if (tab === 'reports') { chatReportsAdmin(); } else if (tab === 'copyright') { var pcr = document.getElementById('panel-copyright'); pcr.textContent = ''; copyrightAdmin(pcr); } else if (tab === 'views') { var pvw = document.getElementById('panel-views'); pvw.textContent = ''; viewsAdmin(pvw); } else if (tab === 'chats') { if (!document.getElementById('chatQ')) loadChatsAdmin(); } else if (tab === 'keywords') { var pkw = document.getElementById('panel-keywords'); pkw.textContent = ''; keywordsAdmin(pkw); } else if (tab === 'verify') { var pvf = document.getElementById('panel-verify'); pvf.textContent = ''; verifyAdmin(pvf); } else if (tab === 'shops') { var psh = document.getElementById('panel-shops'); psh.textContent = ''; shopsAdmin(psh); }
   };
   window.onAdminUnlocked = function () {
     switchAdminTab('inbox');

@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="km">
+<head>
+<script src="auth-client.js"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#1877f2">
+<title>CamFeed - Shop</title>
+<link rel="icon" type="image/png" href="logo-icon.png">
+<link href="https://fonts.googleapis.com/css2?family=Battambang:wght@400;700;900&family=Noto+Color+Emoji&display=swap" rel="stylesheet">
+<!-- 🛍 My shop: the seller's menu / product list. The public page is /s/<name> (shops.js). Opened from Menu › System management. -->
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body, input, button, select, textarea { font-family: 'Battambang', -apple-system, 'Segoe UI', Roboto, Arial, 'Noto Color Emoji', sans-serif; }
+  body { background: #f0f2f5; color: #050505; min-height: 100vh; padding-bottom: 90px; }
+  .top { background: #fff; height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 16px; box-shadow: 0 1px 3px rgba(0,0,0,.08); position: sticky; top: 0; z-index: 10; }
+  body.in-app .top { display: none; }
+  .back { background: #f0f2f5; border: none; width: 38px; height: 38px; border-radius: 50%; font-size: 18px; cursor: pointer; }
+  .title { font-size: 17px; font-weight: 800; color: #1877f2; flex: 1; }
+  .wrap { max-width: 680px; margin: 12px auto; padding: 0 10px; display: flex; flex-direction: column; gap: 12px; }
+  .card { background: #fff; border-radius: 14px; padding: 16px; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+  .h { font-size: 16px; font-weight: 800; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+  .muted { color: #65676b; font-size: 13.5px; line-height: 1.55; }
+  label { display: block; font-weight: 700; font-size: 14px; margin: 12px 0 5px; }
+  input[type=text], input[type=tel], input[type=number], textarea, select { width: 100%; border: 1px solid #ccd0d5; border-radius: 10px; padding: 10px 12px; font-size: 15px; background: #fff; color: inherit; }
+  textarea { resize: vertical; }
+  .slug { display: flex; align-items: center; border: 1px solid #ccd0d5; border-radius: 10px; overflow: hidden; }
+  .slug span { background: #f0f2f5; padding: 10px 8px 10px 12px; color: #65676b; font-size: 14px; white-space: nowrap; }
+  .slug input { border: none !important; border-radius: 0 !important; padding-left: 4px !important; }
+  .hint { font-size: 12.5px; margin-top: 4px; min-height: 16px; }
+  .ok { color: #15803d; } .bad { color: #b91c1c; }
+  .btn { border: none; border-radius: 12px; padding: 13px; font-size: 15.5px; font-weight: 800; color: #fff; background: #1877f2; cursor: pointer; width: 100%; margin-top: 14px; }
+  .btn.g { background: #e7f3ff; color: #1877f2; }
+  .btn:disabled { opacity: .5; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .chips { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip { border: 2px solid #e4e6eb; border-radius: 18px; padding: 7px 14px; font-weight: 700; cursor: pointer; background: #fff; font-size: 14px; }
+  .chip.on { border-color: #1877f2; color: #1877f2; background: #e7f3ff; }
+  .pics { display: flex; gap: 12px; align-items: flex-end; }
+  .pk { border: 2px dashed #ccd0d5; border-radius: 12px; background: #f7f8fa center/cover no-repeat; display: flex; align-items: center; justify-content: center; color: #65676b; font-size: 13px; text-align: center; cursor: pointer; }
+  .pk.logo { width: 84px; height: 84px; border-radius: 50%; flex: 0 0 84px; }
+  .pk.cover { flex: 1; height: 84px; }
+  .pk.item { width: 100%; aspect-ratio: 1; max-width: 200px; margin: 0 auto; }
+  .pk.has { border-style: solid; color: transparent; }
+  .msg { display: none; padding: 11px 13px; border-radius: 10px; font-size: 14px; }
+  .state { border-radius: 14px; padding: 14px 16px; font-size: 14.5px; line-height: 1.55; }
+  .state.pending { background: #fff7e6; color: #8a5300; } .state.approved { background: #e6f4ea; color: #176f35; } .state.rejected, .state.blocked { background: #fdecee; color: #9b1229; }
+  .link { display: flex; gap: 8px; align-items: center; background: #f0f2f5; border-radius: 10px; padding: 10px 12px; margin-top: 10px; font-weight: 700; word-break: break-all; }
+  .acts { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-top: 10px; }
+  .acts button { border: none; border-radius: 10px; padding: 11px 6px; font-weight: 800; font-size: 14px; cursor: pointer; background: #e7f3ff; color: #1877f2; }
+  .acts button.p { background: linear-gradient(135deg, #7c3aed, #ec4899); color: #fff; }
+  .cat { font-weight: 800; font-size: 14.5px; color: #65676b; margin: 14px 0 6px; }
+  .it { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #f0f2f5; }
+  .it:last-child { border-bottom: none; }
+  .it .im { width: 56px; height: 56px; border-radius: 10px; background: #e4e6eb center/cover no-repeat; flex: 0 0 56px; display: flex; align-items: center; justify-content: center; font-size: 22px; }
+  .it .tx { flex: 1; min-width: 0; }
+  .it .nm { font-weight: 700; font-size: 14.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .it .pr { color: #e41e3f; font-weight: 800; font-size: 13.5px; }
+  .it.off .nm, .it.off .pr { opacity: .5; }
+  .it .tag { font-size: 11.5px; font-weight: 700; color: #b91c1c; }
+  .ib { border: none; background: #f0f2f5; border-radius: 8px; width: 34px; height: 34px; font-size: 15px; cursor: pointer; flex: 0 0 34px; }
+  .sw { position: relative; width: 44px; height: 26px; flex: 0 0 44px; }
+  .sw input { display: none; } .sw span { position: absolute; inset: 0; background: #ccd0d5; border-radius: 13px; transition: .15s; cursor: pointer; }
+  .sw span::after { content: ''; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; background: #fff; border-radius: 50%; transition: .15s; }
+  .sw input:checked + span { background: #22c55e; } .sw input:checked + span::after { left: 21px; }
+  .fab { position: fixed; left: 50%; transform: translateX(-50%); bottom: 16px; width: calc(100% - 24px); max-width: 656px; z-index: 20; box-shadow: 0 4px 14px rgba(24,119,242,.35); margin: 0; }
+  .ov { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 50; display: flex; align-items: flex-end; justify-content: center; }
+  .sheet { background: #fff; width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; border-radius: 18px 18px 0 0; padding: 16px 16px 24px; }
+  .sheet .sh { display: flex; justify-content: space-between; align-items: center; font-weight: 800; font-size: 17px; }
+  .x { border: none; background: #f0f2f5; border-radius: 50%; width: 34px; height: 34px; font-size: 16px; cursor: pointer; }
+  .del { background: none; border: none; color: #b91c1c; font-weight: 700; margin-top: 14px; cursor: pointer; width: 100%; padding: 8px; font-size: 14px; }
+  .empty { text-align: center; padding: 22px 8px; color: #65676b; font-size: 14px; }
+  @media (prefers-color-scheme: dark) {
+    body { background: #18191a; color: #e4e6eb; }
+    .top, .card, .sheet { background: #242526; }
+    input[type=text], input[type=tel], input[type=number], textarea, select, .chip { background: #3a3b3c; border-color: #3e4042; }
+    .slug span, .link, .ib, .x, .pk { background: #3a3b3c; color: #b0b3b8; }
+    .it { border-color: #3a3b3c; } .muted, .cat { color: #b0b3b8; }
+  }
+</style>
+</head>
+<body>
+<div class="top"><button class="back" onclick="history.length > 1 ? history.back() : (location.href = 'feed.html')">←</button><div class="title" id="tTitle"></div></div>
+<div class="wrap" id="app"><div class="card empty" id="loading">…</div></div>
+<input type="file" id="file" accept="image/*" style="display:none">
+<script>
+(function () {
+'use strict';
+var currentUser = null; try { currentUser = JSON.parse(localStorage.getItem('camfeed_user')); } catch (e) {}
+if (!currentUser) { location.href = 'index.html'; return; }
+if (/CamFeedApp/.test(navigator.userAgent)) document.body.classList.add('in-app');
+var EN = false; try { EN = localStorage.getItem('camfeed_lang') === 'en'; } catch (e) {}
+var T = function (km, en) { return EN ? en : km; };
+var $ = function (id) { return document.getElementById(id); };
+var esc = window.esc;
+var SITE = location.origin.replace(/^http:/, 'https:');
+var st = { shop: null, items: [], editInfo: false };
+document.title = 'CamFeed - ' + T('ហាងរបស់ខ្ញុំ', 'My shop'); $('tTitle').textContent = T('🛍 ហាងរបស់ខ្ញុំ', '🛍 My shop');
+
+async function api(path, body) {
+  try { var r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined); return await r.json(); }
+  catch (e) { return { success: false, msg: T('បណ្ដាញមានបញ្ហា សូមព្យាយាមម្ដងទៀត', 'Network problem, please try again') }; }
+}
+function toast(text, ok) {
+  var b = $('msg'); if (!b) return;
+  b.textContent = text; b.style.display = text ? 'block' : 'none';
+  b.style.background = ok ? '#e6f4ea' : '#fdecee'; b.style.color = ok ? '#176f35' : '#9b1229';
+  if (text) { window.scrollTo({ top: 0, behavior: 'smooth' }); clearTimeout(toast.t); toast.t = setTimeout(function () { b.style.display = 'none'; }, 4500); }
+}
+
+// ---------- pictures: CamFeed's gallery in the app, the file box on the website (made smaller first) ----------
+var inApp = function () { return !!(window.flutter_inappwebview && window.flutter_inappwebview.callHandler) && /CamFeedApp/.test(navigator.userAgent); };
+function shrink(f, max) {
+  return new Promise(function (ok) {
+    var img = new Image(), u = URL.createObjectURL(f);
+    img.onload = function () {
+      var w = img.naturalWidth, h = img.naturalHeight, k = Math.min(1, max / Math.max(w, h));
+      var c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(u);
+      c.toBlob(function (b) { ok(b || f); }, 'image/jpeg', 0.85);
+    };
+    img.onerror = function () { URL.revokeObjectURL(u); ok(f); };
+    img.src = u;
+  });
+}
+async function upload(blob) {
+  var u = await (await fetch('/api/videos/upload-url', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ user_email: currentUser.email, file_name: 'shop.jpg', content_type: 'image/jpeg' }) })).json();
+  if (!u.uploadUrl) throw new Error('x');
+  var put = await fetch(u.uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+  if (!put.ok) throw new Error('x');
+  return u.publicUrl;
+}
+function pickPic(max, done) {        // done(url) or done('') when it failed
+  if (inApp()) {
+    window.flutter_inappwebview.callHandler('camfeedPickMedia', { max: 1 }).then(function (r) {
+      var x = (Array.isArray(r) ? r : []).filter(function (a) { return a && a.url && a.type !== 'video'; })[0];
+      if (x) done(x.url);
+    }).catch(function () { webPick(max, done); });
+    return;
+  }
+  webPick(max, done);
+}
+function webPick(max, done) {
+  var f = $('file'); f.value = '';
+  f.onchange = async function () {
+    var file = f.files && f.files[0]; if (!file) return;
+    done(null);                                             // null = "uploading…"
+    try { done(await upload(await shrink(file, max))); } catch (e) { done(''); }
+  };
+  f.click();
+}
+function picBox(el, url) { el.style.backgroundImage = url ? "url('" + url.replace(/'/g, '%27') + "')" : ''; el.classList.toggle('has', !!url); }
+
+// ---------- money ----------
+function price(it) {
+  var c = (st.shop && st.shop.currency) || 'usd';
+  var u = it.price_usd != null && it.price_usd !== '' ? '$' + Number(it.price_usd).toFixed(2).replace(/\.00$/, '') : '';
+  var k = it.price_khr != null && it.price_khr !== '' ? Number(it.price_khr).toLocaleString('en-US') + '៛' : '';
+  return c === 'usd' ? (u || k) : c === 'khr' ? (k || u) : [u, k].filter(Boolean).join(' · ');
+}
+function link() { return st.shop ? SITE + '/s/' + st.shop.slug : ''; }
+
+// ---------- the page ----------
+function draw() {
+  var a = $('app'); a.textContent = '';
+  var m = document.createElement('div'); m.className = 'msg'; m.id = 'msg'; a.appendChild(m);
+  if (!st.shop) { a.appendChild(intro()); a.appendChild(infoForm()); return; }
+  a.appendChild(stateCard());
+  a.appendChild(st.editInfo ? infoForm() : infoSmall());
+  a.appendChild(itemsCard());
+  var add = document.createElement('button'); add.className = 'btn fab'; add.textContent = T('➕ បន្ថែមផលិតផល', '➕ Add a product');
+  add.onclick = function () { itemSheet(null); }; a.appendChild(add);
+}
+function intro() {
+  var c = document.createElement('div'); c.className = 'card';
+  c.innerHTML = '<div class="h">' + T('🛍 បង្កើតហាង ឬមីនុយរបស់អ្នក', '🛍 Make your shop or menu') + '</div><div class="muted">' +
+    T('ដាក់រូប ឈ្មោះ និងតម្លៃផលិតផល ឬម្ហូបរបស់អ្នក ហើយទទួលបានលីងមួយ សម្រាប់ផ្ញើឲ្យអតិថិជនមើល — ឥតគិតថ្លៃ។ អតិថិជនមិនចាំបាច់មានគណនី CamFeed ទេ។ CamFeed នឹងពិនិត្យហាងថ្មីមុនបើក (ជាធម្មតាក្នុង 1 ថ្ងៃ)។',
+      'Add pictures, names and prices of your products or food, and get one link to send to customers — free. Customers do not need a CamFeed account. CamFeed checks a new shop before it opens (usually within 1 day).') + '</div>';
+  return c;
+}
+function stateCard() {
+  var s = st.shop, c = document.createElement('div'); c.className = 'card';
+  var box = document.createElement('div'); box.className = 'state ' + s.status;
+  box.textContent = s.status === 'approved' ? T('✅ ហាងរបស់អ្នកបើកហើយ · មានអ្នកមើល ' + Number(s.views || 0).toLocaleString('en-US') + ' ដង', '✅ Your shop is open · ' + Number(s.views || 0).toLocaleString('en-US') + ' views')
+    : s.status === 'pending' ? T('⏳ CamFeed កំពុងពិនិត្យហាងរបស់អ្នក (ជាធម្មតាក្នុង 1 ថ្ងៃ)។ ចន្លោះពេលនេះ អ្នកអាចបន្ថែមផលិតផលបាន។', '⏳ CamFeed is checking your shop (usually within 1 day). You can add products meanwhile.')
+    : s.status === 'rejected' ? T('⚠️ ហាងមិនទាន់បើកបានទេ', '⚠️ The shop could not open yet') + (s.note ? ' — ' + s.note : '') + T('។ សូមកែ ហើយចុចរក្សាទុកម្ដងទៀត។', '. Please fix it and save again.')
+    : T('⛔ ហាងនេះត្រូវបានបិទ', '⛔ This shop is closed') + (s.note ? ' — ' + s.note : '') + T('។ សូមទាក់ទង CamFeed។', '. Please contact CamFeed.');
+  c.appendChild(box);
+  var l = document.createElement('div'); l.className = 'link'; l.textContent = '🔗 ' + link().replace(/^https:\/\//, ''); c.appendChild(l);
+  var acts = document.createElement('div'); acts.className = 'acts';
+  function b(text, fn, cls) { var x = document.createElement('button'); x.textContent = text; x.onclick = fn; if (cls) x.className = cls; acts.appendChild(x); }
+  b(T('📋 ចម្លងលីង', '📋 Copy link'), function () { copy(link()); });
+  b(T('↗️ ចែករំលែក', '↗️ Share'), function () { if (navigator.share) navigator.share({ title: s.name, url: link() }).catch(function () {}); else copy(link()); });
+  b(T('👁 មើលហាង', '👁 View shop'), function () { if (s.status !== 'approved') return toast(T('មើលបានពេលហាងបើករួច', 'You can view it once the shop is open'), false); location.href = '/s/' + s.slug; });
+  b(T('🚀 ផ្សព្វផ្សាយ', '🚀 Promote'), function () { promote(null); }, 'p');
+  c.appendChild(acts);
+  return c;
+}
+function copy(t) {
+  (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { toast(T('✅ បានចម្លងលីង', '✅ Link copied'), true); })
+    .catch(function () { var i = document.createElement('input'); i.value = t; document.body.appendChild(i); i.select(); try { document.execCommand('copy'); } catch (e) {} i.remove(); toast(T('✅ បានចម្លងលីង', '✅ Link copied'), true); });
+}
+function promote(it) {
+  var s = st.shop;
+  if (s.status !== 'approved') return toast(T('អាចផ្សព្វផ្សាយបាន ពេលហាងបើករួច', 'You can promote once the shop is open'), false);
+  var q = new URLSearchParams({ link: link(), text: it ? it.name + (price(it) ? ' · ' + price(it) : '') : s.name + (s.about ? ' — ' + s.about.slice(0, 120) : ''), name: it ? it.name : s.name });
+  var p = it ? it.pic : (s.cover || s.logo); if (p) q.set('pic', p);
+  location.href = 'advertise.html?' + q.toString();
+}
+function infoSmall() {
+  var s = st.shop, c = document.createElement('div'); c.className = 'card';
+  c.innerHTML = '<div class="h" style="justify-content:space-between"><span>' + esc(s.name) + '</span></div>' +
+    '<div class="muted">' + [s.phone ? '📞 ' + esc(s.phone) : '', s.tg ? '✈️ @' + esc(s.tg) : '', s.hours ? '🕒 ' + esc(s.hours) : '', s.address ? '📍 ' + esc(s.address) : ''].filter(Boolean).join('<br>') + '</div>';
+  var e = document.createElement('button'); e.className = 'btn g'; e.textContent = T('✏️ កែព័ត៌មានហាង', '✏️ Edit shop details');
+  e.onclick = function () { st.editInfo = true; draw(); }; c.appendChild(e);
+  return c;
+}
+function infoForm() {
+  var s = st.shop || { currency: 'usd' }, c = document.createElement('div'); c.className = 'card';
+  c.innerHTML = '<div class="h">' + T('🏪 ព័ត៌មានហាង', '🏪 Shop details') + '</div>' +
+    '<div class="pics"><div class="pk logo" id="pLogo">' + T('ឡូហ្គោ', 'Logo') + '</div><div class="pk cover" id="pCover">' + T('រូបគម្រប', 'Cover picture') + '</div></div>' +
+    '<label>' + T('ឈ្មោះហាង *', 'Shop name *') + '</label><input type="text" id="fName" maxlength="80">' +
+    '<label>' + T('លីងហាង *', 'Shop link *') + '</label><div class="slug"><span>camfeedkh.com/s/</span><input type="text" id="fSlug" maxlength="30" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="myshop"></div><div class="hint" id="slugHint"></div>' +
+    '<label>' + T('អំពីហាង', 'About the shop') + '</label><textarea id="fAbout" rows="3" maxlength="1000" placeholder="' + T('ឧ. ម្ហូបខ្មែរឆ្ងាញ់ ដឹកជញ្ជូនដល់ផ្ទះ', 'e.g. Tasty Khmer food, home delivery') + '"></textarea>' +
+    '<label>' + T('រូបិយប័ណ្ណ', 'Currency') + '</label><div class="chips" id="fCur"></div>' +
+    '<div class="row2"><div><label>' + T('📞 លេខទូរស័ព្ទ', '📞 Phone') + '</label><input type="tel" id="fPhone" maxlength="20" placeholder="012 345 678"></div>' +
+    '<div><label>' + T('✈️ Telegram', '✈️ Telegram') + '</label><input type="text" id="fTg" maxlength="40" autocapitalize="off" placeholder="@myshop"></div></div>' +
+    '<label>' + T('🕒 ម៉ោងបើក', '🕒 Opening hours') + '</label><input type="text" id="fHours" maxlength="120" placeholder="' + T('ឧ. ម៉ោង 7:00 - 21:00 រៀងរាល់ថ្ងៃ', 'e.g. 7:00 - 21:00 every day') + '">' +
+    '<label>' + T('📍 អាសយដ្ឋាន', '📍 Address') + '</label><input type="text" id="fAddr" maxlength="200">' +
+    '<label>' + T('🗺 លីង Google Maps (ស្រេចចិត្ត)', '🗺 Google Maps link (optional)') + '</label><input type="text" id="fMap" maxlength="400" autocapitalize="off" placeholder="https://maps.app.goo.gl/…">' +
+    '<button class="btn" id="fSave">' + (st.shop ? T('💾 រក្សាទុក', '💾 Save') : T('✅ បង្កើតហាង', '✅ Create the shop')) + '</button>' +
+    (st.shop ? '<button class="btn g" id="fCancel">' + T('បោះបង់', 'Cancel') + '</button>' : '');
+  var pics = { logo: s.logo || '', cover: s.cover || '' };
+  setTimeout(function () {
+    $('fName').value = s.name || ''; $('fSlug').value = s.slug || ''; $('fAbout').value = s.about || ''; $('fPhone').value = s.phone || '';
+    $('fTg').value = s.tg ? '@' + s.tg : ''; $('fHours').value = s.hours || ''; $('fAddr').value = s.address || ''; $('fMap').value = s.map_url || '';
+    picBox($('pLogo'), pics.logo); picBox($('pCover'), pics.cover);
+    var cur = s.currency || 'usd';
+    function chips() {
+      var box = $('fCur'); box.textContent = '';
+      [['usd', T('ដុល្លារ $', 'Dollar $')], ['khr', T('រៀល ៛', 'Riel ៛')], ['both', T('ទាំងពីរ', 'Both')]].forEach(function (x) {
+        var b = document.createElement('button'); b.type = 'button'; b.className = 'chip' + (cur === x[0] ? ' on' : ''); b.textContent = x[1];
+        b.onclick = function () { cur = x[0]; chips(); }; box.appendChild(b);
+      });
+    }
+    chips();
+    ['Logo', 'Cover'].forEach(function (k) {
+      $('p' + k).onclick = function () {
+        var el = $('p' + k), key = k.toLowerCase();
+        pickPic(k === 'Cover' ? 1600 : 600, function (u) {
+          if (u === null) { el.textContent = '…'; return; }
+          el.textContent = k === 'Logo' ? T('ឡូហ្គោ', 'Logo') : T('រូបគម្រប', 'Cover picture');
+          if (!u) return toast(T('ដាក់រូបមិនបាន សូមព្យាយាមម្ដងទៀត', 'Could not add the picture, please try again'), false);
+          pics[key] = u; picBox(el, u);
+        });
+      };
+    });
+    var timer = null;
+    $('fName').addEventListener('input', function () {          // a link from the name (Latin letters only) while the link box is still empty
+      if (st.shop || $('fSlug').dataset.touched) return;
+      var g = $('fName').value.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 30);
+      $('fSlug').value = g; checkSlug();
+    });
+    $('fSlug').addEventListener('input', function () { $('fSlug').dataset.touched = '1'; $('fSlug').value = $('fSlug').value.toLowerCase().replace(/[^a-z0-9-]/g, ''); clearTimeout(timer); timer = setTimeout(checkSlug, 400); });
+    async function checkSlug() {
+      var v = $('fSlug').value, h = $('slugHint');
+      if (!v) { h.textContent = ''; return; }
+      if (!/^[a-z0-9][a-z0-9-]{1,28}[a-z0-9]$/.test(v)) { h.className = 'hint bad'; h.textContent = T('ប្រើអក្សរ a-z លេខ 0-9 និង - (3 ដល់ 30 តួ)', 'Use a-z, 0-9 and - (3 to 30 characters)'); return; }
+      var d = await api('/api/shop/slug-free?s=' + encodeURIComponent(v));
+      if ($('fSlug').value !== v) return;
+      h.className = 'hint ' + (d.free ? 'ok' : 'bad'); h.textContent = d.free ? T('✅ ប្រើបាន', '✅ Available') : T('❌ មានគេប្រើហើយ', '❌ Already taken');
+    }
+    $('fSave').onclick = async function () {
+      if (!$('fName').value.trim()) return toast(T('សូមដាក់ឈ្មោះហាង', 'Please add the shop name'), false);
+      if (st.shop && st.shop.slug !== $('fSlug').value && !confirm(T('ប្ដូរលីង? លីងចាស់ដែលបានផ្ញើទៅអតិថិជន នឹងលែងប្រើបាន។', 'Change the link? The old link you sent to customers will stop working.'))) return;
+      this.disabled = true;
+      var d = await api('/api/shop/mine', { name: $('fName').value, slug: $('fSlug').value, about: $('fAbout').value, logo: pics.logo, cover: pics.cover,
+        phone: $('fPhone').value, tg: $('fTg').value, hours: $('fHours').value, address: $('fAddr').value, map: $('fMap').value, currency: cur });
+      this.disabled = false;
+      if (!d.success) return toast(d.msg || T('រក្សាទុកមិនបាន', 'Could not save'), false);
+      var first = !st.shop; st.shop = d.shop; st.editInfo = false; draw();
+      toast(first ? T('✅ បានបង្កើតហាង! ឥឡូវបន្ថែមផលិតផលរបស់អ្នក។', '✅ Shop created! Now add your products.') : T('✅ បានរក្សាទុក', '✅ Saved'), true);
+    };
+    if ($('fCancel')) $('fCancel').onclick = function () { st.editInfo = false; draw(); };
+  }, 0);
+  return c;
+}
+function cats() { var o = []; st.items.forEach(function (i) { if (i.cat && o.indexOf(i.cat) < 0) o.push(i.cat); }); return o; }
+function itemsCard() {
+  var c = document.createElement('div'); c.className = 'card';
+  c.innerHTML = '<div class="h">' + T('📋 ផលិតផល', '📋 Products') + ' <span class="muted">(' + st.items.length + ')</span></div>';
+  if (!st.items.length) { c.insertAdjacentHTML('beforeend', '<div class="empty">' + T('មិនទាន់មានផលិតផលទេ។ ចុច «➕ បន្ថែមផលិតផល» ខាងក្រោម។', 'No products yet. Tap "➕ Add a product" below.') + '</div>'); return c; }
+  var groups = [], by = {};
+  st.items.forEach(function (it) { var k = it.cat || ''; if (!(k in by)) { by[k] = []; groups.push(k); } by[k].push(it); });
+  groups.forEach(function (g) {
+    if (g || groups.length > 1) { var h = document.createElement('div'); h.className = 'cat'; h.textContent = g || T('ផ្សេងៗ', 'Other'); c.appendChild(h); }
+    by[g].forEach(function (it) {
+      var r = document.createElement('div'); r.className = 'it' + (it.available ? '' : ' off');
+      var im = document.createElement('div'); im.className = 'im'; if (it.pic) im.style.backgroundImage = "url('" + String(it.pic).replace(/'/g, '%27') + "')"; else im.textContent = '🛍';
+      var tx = document.createElement('div'); tx.className = 'tx';
+      tx.innerHTML = '<div class="nm">' + esc(it.name) + '</div><div class="pr">' + esc(price(it)) + '</div>' + (it.available ? '' : '<div class="tag">' + T('អស់ហើយ', 'Sold out') + '</div>');
+      tx.onclick = function () { itemSheet(it); }; tx.style.cursor = 'pointer';
+      var sw = document.createElement('label'); sw.className = 'sw'; sw.title = T('មានលក់', 'Available');
+      sw.innerHTML = '<input type="checkbox"' + (it.available ? ' checked' : '') + '><span></span>';
+      sw.querySelector('input').onchange = async function () {
+        var on = this.checked, d = await api('/api/shop/item', Object.assign({}, it, { itemId: it.id, available: on }));
+        if (d.success) { Object.assign(it, d.item); draw(); } else { this.checked = !on; toast(d.msg || T('មិនបាន', 'Failed'), false); }
+      };
+      var up = document.createElement('button'); up.className = 'ib'; up.textContent = '↑'; up.title = T('ឡើងលើ', 'Move up');
+      up.onclick = function () { move(it, -1); };
+      r.appendChild(im); r.appendChild(tx); r.appendChild(up); r.appendChild(sw); c.appendChild(r);
+    });
+  });
+  return c;
+}
+async function move(it, dir) {
+  var i = st.items.indexOf(it), j = i + dir; if (j < 0 || j >= st.items.length) return;
+  st.items.splice(i, 1); st.items.splice(j, 0, it); draw();
+  await api('/api/shop/item-order', { ids: st.items.map(function (x) { return x.id; }) });
+}
+function itemSheet(it) {
+  var cur = (st.shop && st.shop.currency) || 'usd', ed = it || { available: true, cat: (st.items[st.items.length - 1] || {}).cat || '' }, pic = ed.pic || '';
+  var ov = document.createElement('div'); ov.className = 'ov';
+  var sh = document.createElement('div'); sh.className = 'sheet'; ov.appendChild(sh);
+  sh.innerHTML = '<div class="sh"><span>' + (it ? T('✏️ កែផលិតផល', '✏️ Edit product') : T('➕ ផលិតផលថ្មី', '➕ New product')) + '</span><button class="x" id="iX">✕</button></div>' +
+    '<label>' + T('រូបភាព', 'Picture') + '</label><div class="pk item" id="iPic">' + T('📷 ចុចដើម្បីដាក់រូប', '📷 Tap to add a picture') + '</div>' +
+    '<label>' + T('ឈ្មោះ *', 'Name *') + '</label><input type="text" id="iName" maxlength="100" placeholder="' + T('ឧ. បាយសាច់ជ្រូក', 'e.g. Pork and rice') + '">' +
+    '<label>' + T('ក្រុម (ស្រេចចិត្ត)', 'Group (optional)') + '</label><input type="text" id="iCat" maxlength="60" list="catList" placeholder="' + T('ឧ. ម្ហូប, ភេសជ្ជៈ, អាវ…', 'e.g. Food, Drinks, Shirts…') + '"><datalist id="catList">' + cats().map(function (x) { return '<option value="' + esc(x) + '">'; }).join('') + '</datalist>' +
+    '<div class="row2">' + (cur !== 'khr' ? '<div><label>' + T('តម្លៃ ($)', 'Price ($)') + '</label><input type="number" id="iUsd" min="0" step="0.01" inputmode="decimal" placeholder="2.50"></div>' : '') +
+    (cur !== 'usd' ? '<div><label>' + T('តម្លៃ (៛)', 'Price (៛)') + '</label><input type="number" id="iKhr" min="0" step="100" inputmode="numeric" placeholder="10000"></div>' : '') + '</div>' +
+    '<label>' + T('ពណ៌នា (ស្រេចចិត្ត)', 'Description (optional)') + '</label><textarea id="iAbout" rows="2" maxlength="400"></textarea>' +
+    '<label style="display:flex;align-items:center;gap:10px;margin-top:14px"><span class="sw"><input type="checkbox" id="iOn"><span></span></span>' + T('មានលក់', 'Available') + '</label>' +
+    '<button class="btn" id="iSave">' + T('💾 រក្សាទុក', '💾 Save') + '</button>' +
+    (it && st.shop.status === 'approved' ? '<button class="btn g" id="iPromo">' + T('🚀 ផ្សព្វផ្សាយផលិតផលនេះ', '🚀 Promote this product') + '</button>' : '') +
+    (it ? '<button class="del" id="iDel">' + T('🗑 លុបផលិតផលនេះ', '🗑 Delete this product') + '</button>' : '');
+  document.body.appendChild(ov);
+  var close = function () { ov.remove(); };
+  ov.addEventListener('click', function (e) { if (e.target === ov) close(); });
+  $('iX').onclick = close;
+  $('iName').value = ed.name || ''; $('iCat').value = ed.cat || ''; $('iAbout').value = ed.about || ''; $('iOn').checked = ed.available !== false;
+  if ($('iUsd')) $('iUsd').value = ed.price_usd != null ? Number(ed.price_usd) : '';
+  if ($('iKhr')) $('iKhr').value = ed.price_khr != null ? Number(ed.price_khr) : '';
+  picBox($('iPic'), pic);
+  $('iPic').onclick = function () {
+    var el = this;
+    pickPic(1200, function (u) {
+      if (u === null) { el.textContent = '…'; return; }
+      el.textContent = T('📷 ចុចដើម្បីដាក់រូប', '📷 Tap to add a picture');
+      if (!u) return alert(T('ដាក់រូបមិនបាន សូមព្យាយាមម្ដងទៀត', 'Could not add the picture, please try again'));
+      pic = u; picBox(el, u);
+    });
+  };
+  $('iSave').onclick = async function () {
+    if (!$('iName').value.trim()) return alert(T('សូមដាក់ឈ្មោះ', 'Please add a name'));
+    this.disabled = true;
+    var d = await api('/api/shop/item', { itemId: it ? it.id : '', name: $('iName').value, cat: $('iCat').value, about: $('iAbout').value, pic: pic, available: $('iOn').checked,
+      price_usd: $('iUsd') ? $('iUsd').value : (it ? it.price_usd : ''), price_khr: $('iKhr') ? $('iKhr').value : (it ? it.price_khr : '') });
+    this.disabled = false;
+    if (!d.success) return alert(d.msg || T('រក្សាទុកមិនបាន', 'Could not save'));
+    if (it) Object.assign(it, d.item); else st.items.push(d.item);
+    close(); draw(); toast(T('✅ បានរក្សាទុក', '✅ Saved'), true);
+  };
+  if ($('iPromo')) $('iPromo').onclick = function () { promote(it); };
+  if ($('iDel')) $('iDel').onclick = async function () {
+    if (!confirm(T('លុប «' + it.name + '»?', 'Delete "' + it.name + '"?'))) return;
+    var d = await api('/api/shop/item-delete', { itemId: it.id });
+    if (!d.success) return alert(T('លុបមិនបាន', 'Could not delete'));
+    st.items = st.items.filter(function (x) { return x !== it; }); close(); draw();
+  };
+}
+
+(async function load() {
+  var d = await api('/api/shop/mine');
+  if (!d.success) { $('loading').textContent = d.msg || T('បណ្ដាញមានបញ្ហា សូមព្យាយាមម្ដងទៀត', 'Network problem, please try again'); return; }
+  st.shop = d.shop; st.items = d.items || []; draw();
+})();
+})();
+</script>
+</body>
+</html>

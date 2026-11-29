@@ -757,6 +757,18 @@
             if (new URLSearchParams(location.search).get('tab') === 'mine') showTab('mine');
             const boost = Number(new URLSearchParams(location.search).get('boost') || 0);
             if (boost > 0) { st.goal = 'engagement'; st.mode = 'post'; st.postId = boost; drawGoals(); syncGoal(); }
+            {   // 🛍 "🚀 Promote" from My shop: the shop link, the words and the picture are filled in
+                const qs = new URLSearchParams(location.search), sl = qs.get('link') || '';
+                if (/^https:\/\/[^\s]+\/s\/[a-z0-9-]+$/.test(sl)) {
+                    st.goal = 'traffic'; st.mode = 'new';
+                    const pic = qs.get('pic') || '';
+                    if (/^https:\/\//.test(pic) && !st.items.length) st.items.push({ url: pic, type: 'image', name: '', price: '' });
+                    drawGoals(); syncGoal();
+                    $('fTarget').value = sl; $('fCaption').value = (qs.get('text') || '').slice(0, 500); $('fAdName').value = (qs.get('name') || '').slice(0, 60);
+                    if ([...$('fCta').options].some(o => o.value === 'menu')) $('fCta').value = 'menu';
+                    syncCtaBoxes(); drawProducts(); drawPreview(); estimate();
+                }
+            }
         })();
     </script>
 </body>
