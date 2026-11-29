@@ -49,11 +49,31 @@ module.exports = function postSounds({ soundCaption, app, pool, pubMedia, r2PutB
       mirror: e.mirror === true,                                       // 🪞 front camera: kept as seen on the screen
       photo: e.photo === true,                                         // 📸 a photo + a sound → a short video
       photoSecs: Math.round(num(e.photoSecs, 3, 30, 10)),
+      look: cleanLook(e.look),                                         // ✨ beauty / colour (a phone that could not make it itself)
     };
     if (out.trimEnd && out.trimEnd < out.trimStart + 500) out.trimEnd = 0;
     return out;
   }
-  const needsWork = (e) => e.photo ? !!e.soundId : !!(e.soundId || e.overlay || e.trimStart || e.trimEnd || e.voiceVol !== 1 || e.mirror);
+  // ✨ {smooth, white 0…1, filter 1 🌸 pink + 2 ☀️ bright + 4 🎞 old film, fs [the strength of each]} or null
+  function cleanLook(l) {
+    if (!l || typeof l !== 'object') return null;
+    const smooth = num(l.smooth, 0, 1, 0), white = num(l.white, 0, 1, 0), filter = Math.round(num(l.filter, 0, 7, 0));
+    const fs = [0, 1, 2].map((i) => num(Array.isArray(l.fs) ? l.fs[i] : 0.5, 0, 1, 0.5));
+    if (smooth < 0.01 && white < 0.01 && !filter) return null;
+    return { smooth, white, filter, fs };
+  }
+  // the ffmpeg words for the look (close to what the phone's editor showed)
+  function lookFilters(l) {
+    if (!l) return [];
+    const f = [], k = (x) => x.toFixed(3);
+    if (l.smooth > 0.01) f.push(`smartblur=lr=${(1.2 + 2.6 * l.smooth).toFixed(1)}:ls=${k(0.25 + 0.65 * l.smooth)}:lt=${Math.round(3 + 9 * l.smooth)}`);   // ✨ smoother skin, the edges kept
+    if (l.white > 0.01) f.push(`curves=all='0/0 0.5/${k(0.5 + 0.17 * l.white)} 1/1'`);                                                                    // ☀️ brighter (the dark parts most)
+    if (l.filter & 1) f.push(`colorbalance=rm=${k(0.07 * l.fs[0])}:gm=${k(-0.03 * l.fs[0])}:bm=${k(0.04 * l.fs[0])}`);                                   // 🌸 pink
+    if (l.filter & 2) f.push(`eq=contrast=${k(1 + 0.12 * l.fs[1])}:brightness=${k(0.04 * l.fs[1])}:saturation=${k(1 + 0.18 * l.fs[1])}`);                // ☀️ bright & clear
+    if (l.filter & 4) f.push(`eq=saturation=${k(1 - 0.5 * l.fs[2])}`, `colorbalance=rm=${k(0.06 * l.fs[2])}:bm=${k(-0.09 * l.fs[2])}`);                  // 🎞 old film
+    return f;
+  }
+  const needsWork = (e) => e.photo ? !!e.soundId : !!(e.soundId || e.overlay || e.trimStart || e.trimEnd || e.voiceVol !== 1 || e.mirror || e.look);
   async function soundOk(id) {
     if (!id) return null;
     return (await pool.query(`SELECT s.id, s.audio_url FROM sounds s LEFT JOIN posts p ON p.id = s.post_id
@@ -129,9 +149,11 @@ module.exports = function postSounds({ soundCaption, app, pool, pubMedia, r2PutB
     const len = e.trimEnd ? (e.trimEnd - e.trimStart) / 1000 : Math.max(0.5, info.secs - e.trimStart / 1000);
     const fc = [];
     let vmap = '0:v:0', amap = null, vin = '[0:v]';
-    if (e.mirror) {
-      // 🪞 front camera: turned left-right so it looks as it did on the screen (the text / stickers are laid on after, so they read normally)
-      fc.push(oi >= 0 ? '[0:v]hflip[fl]' : '[0:v]hflip,format=yuv420p[fl]');
+    // 🪞 front camera: turned left-right so it looks as it did on the screen (the text / stickers are laid on after, so they read normally)
+    // ✨ the look (beauty / colour) when the phone could not put it in itself
+    const vf = [...(e.mirror ? ['hflip'] : []), ...lookFilters(e.look)];
+    if (vf.length) {
+      fc.push('[0:v]' + vf.join(',') + (oi >= 0 ? '' : ',format=yuv420p') + '[fl]');
       vin = '[fl]'; vmap = '[fl]';
     }
     if (oi >= 0) {
@@ -147,9 +169,9 @@ module.exports = function postSounds({ soundCaption, app, pool, pubMedia, r2PutB
     args.push('-map', vmap);
     if (amap) args.push('-map', amap);
     // the picture is copied as it is (quick) unless text / stickers are drawn on it
-    if (oi >= 0 || e.mirror) args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23'); else args.push('-c:v', 'copy');
+    if (oi >= 0 || vf.length) args.push('-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23'); else args.push('-c:v', 'copy');
     if (amap) args.push('-c:a', 'aac', '-b:a', '128k', '-ac', '2');
-    if (mi >= 0 || oi >= 0 || e.mirror) { if (len > 0) args.push('-t', len.toFixed(3)); else args.push('-shortest'); }
+    if (mi >= 0 || oi >= 0 || vf.length) { if (len > 0) args.push('-t', len.toFixed(3)); else args.push('-shortest'); }
     args.push('-movflags', '+faststart', '-threads', '1', out);
     await run(args);
   }
