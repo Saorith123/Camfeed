@@ -325,7 +325,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     const main = (await pool.query(ownedSql, [norm(me)])).rows[0];
     const open = (await pool.query("SELECT COUNT(*)::int AS n FROM biz_plan_requests WHERE biz_id = $1 AND status = 'pending' AND kind = 'branch'", [main.id])).rows[0].n;
     if (open >= 2) return res.status(400).json({ success: false, msg: 'អ្នកមានសំណើកំពុងរង់ចាំហើយ' });
-    await pool.query("INSERT INTO biz_plan_requests (biz_id, owner_email, period, usd, staff, ref, receipt, kind, branches) VALUES ($1, $2, $3, $4, 0, $5, $6, 'branch', $7)", [main.id, norm(me), period, usd, ref, receipt, Math.max(2, parseInt(t.to, 10) || 2)]);
+    await pool.query("INSERT INTO biz_plan_requests (biz_id, owner_email, period, usd, staff, ref, receipt, kind, branches) VALUES ($1, $2, $3, $4, $5, $6, $7, 'branch', $8)", [main.id, norm(me), period, usd, Math.max(1, parseInt(t.staff, 10) || 3), ref, receipt, Math.max(2, parseInt(t.to, 10) || 2)]);
     res.json({ success: true });
   });
   // 🚚 goods (by number and / or IMEI) from this branch to another of mine
@@ -1125,7 +1125,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
       }
       if (act === 'tiers') {                                              // 🏬 branch prices (separate from the menu's)
         if (!a.isSuperAdmin) return res.status(403).json({ success: false, error: 'Only a Super Admin can change prices.' });
-        const t = (Array.isArray(b.tiers) ? b.tiers : []).slice(0, 10).map((x) => ({ from: Math.max(2, parseInt(x.from, 10) || 2), to: Math.max(2, parseInt(x.to, 10) || 2), month: Math.max(0, Math.round((Number(x.month) || 0) * 100) / 100), year: Math.max(0, Math.round((Number(x.year) || 0) * 100) / 100) }))
+        const t = (Array.isArray(b.tiers) ? b.tiers : []).slice(0, 10).map((x) => ({ from: Math.max(2, parseInt(x.from, 10) || 2), to: Math.max(2, parseInt(x.to, 10) || 2), staff: Math.min(200, Math.max(1, parseInt(x.staff, 10) || 3)), month: Math.max(0, Math.round((Number(x.month) || 0) * 100) / 100), year: Math.max(0, Math.round((Number(x.year) || 0) * 100) / 100) }))
           .filter((x) => x.to >= x.from).sort((x, y) => x.from - y.from);
         await pool.query("INSERT INTO biz_cfg (k, v) VALUES ('branch_tiers', $1::jsonb) ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v", [JSON.stringify(t)]);
         if (audit) audit(a.adminEmail, 'biz_branch_tiers', '', JSON.stringify(t));
@@ -1141,6 +1141,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
             const from = z.branches_ends && new Date(z.branches_ends) > new Date() ? new Date(z.branches_ends) : new Date();
             const to = new Date(from); if (q.period === 'year') to.setFullYear(to.getFullYear() + 1); else to.setMonth(to.getMonth() + 1);
             await pool.query('UPDATE biz SET branches = $1, branches_ends = $2 WHERE id = $3', [Math.max(2, q.branches), to.toISOString(), z.id]);
+            if (q.staff > 0) await pool.query('UPDATE biz SET staff_limit = GREATEST(staff_limit, $1) WHERE owner_email = $2', [q.staff, z.owner_email]);   // 👥 the package's staff, in every shop / branch
           }
           if (audit) audit(a.adminEmail, ok ? 'biz_branch_ok' : 'biz_branch_no', q.owner_email, q.branches + ' · ' + q.period + ' $' + q.usd + (note ? ' · ' + note : ''));
           sendNotice(a.adminEmail, q.owner_email, ok ? '🏬 គម្រោងសាខា (' + q.branches + ' សាខា · ' + (q.period === 'year' ? '1 ឆ្នាំ' : '1 ខែ') + ') នៃ «' + (z ? z.name : '') + '» ចាប់ផ្ដើមហើយ។ អរគុណ!'

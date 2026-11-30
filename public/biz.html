@@ -484,7 +484,7 @@ async function branchesCard(a) {
   if (tiers.length) {
     var c0 = c; c = payWrap;
     c.appendChild(el('div', 'h', '💳 ' + T('គម្រោងសាខា', 'Branch plan')));
-    var opts = []; tiers.forEach(function (t, i) { if (t.month > 0) opts.push([i + ':month', t.from + '–' + t.to + T(' សាខា · 1 ខែ · $', ' branches · 1 month · $') + t.month]); if (t.year > 0) opts.push([i + ':year', t.from + '–' + t.to + T(' សាខា · 1 ឆ្នាំ · $', ' branches · 1 year · $') + t.year]); });
+    var opts = []; tiers.forEach(function (t, i) { var sf = t.staff ? ' · 👥 ' + t.staff + T(' នាក់/សាខា', '/shop') : ''; if (t.month > 0) opts.push([i + ':month', t.from + '–' + t.to + T(' សាខា', ' branches') + sf + T(' · 1 ខែ · $', ' · 1 month · $') + t.month]); if (t.year > 0) opts.push([i + ':year', t.from + '–' + t.to + T(' សាខា', ' branches') + sf + T(' · 1 ឆ្នាំ · $', ' · 1 year · $') + t.year]); });
     if (opts.length) {
       var pick = chooser(el('div'), opts, opts[0][0]); c.appendChild(pick);
       if (w.success && w.abaQr) c.appendChild(el('div', '', '<img src="' + esc(w.abaQr) + '" alt="ABA QR" style="display:block;width:220px;max-width:100%;margin:10px auto;border-radius:10px">'));
