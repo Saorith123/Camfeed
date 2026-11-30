@@ -2,7 +2,7 @@
    Everything shown comes from the server as TEXT (never inserted as HTML). Uses the page's currentUser / savedAdminKey. */
 (function () {
   'use strict';
-  var TABS = [['inbox', '🔔 Inbox'], ['overview', '📊 Overview'], ['umanage', '👥 Users'], ['chats', '💬 Chats'], ['content', '📝 Content'], ['audit', '🧾 Activity Log'], ['live', '🔴 Live'], ['sounds', '🎵 Sounds'], ['ads', '📢 Ads'], ['party', '🎉 Party Room'], ['coins', '💎 Diamonds & Gifts'], ['stars', '⭐ Stars'], ['challenges', '🎯 Challenges'], ['system', '⚙️ System'], ['appcfg', '🧩 App features & lists'], ['perms', '👮 Admins & rights'], ['copyright', '©️ Copyright'], ['views', '🔍 Views check'], ['keywords', '🏷️ AI Keywords'], ['verify', '✔ Official accounts'], ['shops', '🛍 Shops'], ['biz', '📱 Shop management']];
+  var TABS = [['inbox', '🔔 Inbox'], ['overview', '📊 Overview'], ['umanage', '👥 Users'], ['chats', '💬 Chats'], ['content', '📝 Content'], ['audit', '🧾 Activity Log'], ['live', '🔴 Live'], ['sounds', '🎵 Sounds'], ['ads', '📢 Ads'], ['party', '🎉 Party Room'], ['coins', '💎 Diamonds & Gifts'], ['stars', '⭐ Stars'], ['challenges', '🎯 Challenges'], ['system', '⚙️ System'], ['appcfg', '🧩 App features & lists'], ['perms', '👮 Admins & rights'], ['copyright', '©️ Copyright'], ['views', '🔍 Views check'], ['keywords', '🏷️ AI Keywords'], ['verify', '✔ Official accounts'], ['shops', '🛍 Shops'], ['biz', '📱 Shop management'], ['playtest', '🧪 Play testers']];
   // the menu, in groups (left side on a computer, on top on a phone)
   var GROUPS = [
     ['🏠 Start', ['inbox', 'overview', 'audit']],
@@ -10,7 +10,7 @@
     ['🛡️ Content & safety', ['reports', 'copyright', 'content', 'keywords', 'posts', 'live']],
     ['💰 Money', ['monetization', 'views', 'coins', 'ads', 'shops', 'biz']],
     ['🎉 Fun', ['party', 'challenges', 'stars', 'sounds']],
-    ['⚙️ Settings', ['system', 'appcfg', 'perms']],
+    ['⚙️ Settings', ['system', 'appcfg', 'perms', 'playtest']],
   ];
 
   // ---------- 🌐 the Admin's language: Khmer or English, one at a time (the button at the top right) ----------
@@ -1135,6 +1135,37 @@
   }
 
   // ---------- 📱 Shop management (stock + money + repairs + pawn): one price for the whole system, ABA payments, the shops ----------
+  // ---------- 🧪 Google Play closed test: who of the testers really uses the Android app, since when ----------
+  function playtestAdmin(body) {
+    var card = el('div', { class: 'at-card' }), list = el('div', { class: 'at-card', style: 'margin-top:14px' }), rec = el('div', { class: 'at-card', style: 'margin-top:14px' });
+    body.appendChild(card); body.appendChild(list); body.appendChild(rec);
+    function dmy(d) { if (!d) return '—'; var x = String(d).slice(0, 10).split('-'); return x[2] + '/' + x[1]; }
+    function draw(d) {
+      card.textContent = ''; list.textContent = ''; rec.textContent = '';
+      card.appendChild(el('div', { class: 'at-h', text: AT('🧪 អ្នកសាកល្បង Google Play', '🧪 Google Play testers') }));
+      card.appendChild(el('div', { style: 'color:#65676b;font-size:13px;line-height:1.6;margin-bottom:8px', text: AT('Google ត្រូវការអ្នកសាកល្បង 12 នាក់ ដែលចូលរួមជាប់គ្នា 14 ថ្ងៃ។ បិទភ្ជាប់ Gmail អ្នកសាកល្បងពី Play Console (មួយបន្ទាត់ មួយ)។ តារាងបង្ហាញថ្ងៃដែលម្នាក់ៗប្រើ App Android លើកដំបូង និងថ្ងៃដែលគ្រប់ 14 ថ្ងៃ (ប៉ាន់ស្មានពីការប្រើ App របស់យើង — បញ្ជី opt-in របស់ Google ជាអ្នកសម្រេច)។', 'Google needs 12 testers opted in for 14 days in a row. Paste the testers\' Gmail list from Play Console (one per line). The table shows the first day each used the Android app and when they reach 14 days (from our own app use — Google\'s opt-in list decides).') }));
+      var ta = el('textarea', { class: 'at-in', rows: '6', placeholder: 'tester1@gmail.com\ntester2@gmail.com' }); ta.value = (d.testers || []).map(function (t) { return t.email; }).join('\n'); card.appendChild(ta);
+      card.appendChild(el('button', { class: 'btn-sm', style: 'margin-top:8px', text: AT('💾 រក្សាទុកបញ្ជី', '💾 Save the list'), onclick: function () { adm('/api/admin/playtest', { action: 'save', emails: ta.value }).then(function (x) { if (x.success) draw(x); else alert(x.error || 'Failed'); }); } }));
+      var n = (d.testers || []).length, ok = d.ready || 0;
+      list.appendChild(el('div', { class: 'at-h', text: AT('📋 អ្នកសាកល្បង ', '📋 Testers ') + n + AT(' នាក់ · ✅ គ្រប់ 14 ថ្ងៃ៖ ', ' · ✅ 14 days reached: ') + ok + ' / 12' }));
+      list.appendChild(el('div', { style: 'font-weight:800;margin-bottom:6px;color:' + (ok >= 12 ? '#176f35' : '#b45309'), text: ok >= 12 ? AT('✅ គ្រប់ 12 នាក់ហើយ — អាចចុច Apply for production នៅ Play Console', '✅ 12 reached — you can press Apply for production in Play Console') : AT('⏳ ត្រូវការ ', '⏳ Need ') + Math.max(0, 12 - ok) + AT(' នាក់ទៀត', ' more') }));
+      (d.testers || []).forEach(function (t) {
+        var st = !t.account ? AT('❌ រកគណនី CamFeed មិនឃើញ (Gmail ខុស ឬមិនទាន់ចុះឈ្មោះ)', '❌ No CamFeed account (wrong Gmail or not signed up)')
+          : !t.first_day ? AT('⚠️ មិនទាន់បើក App Android ទេ', '⚠️ Has not opened the Android app')
+          : t.ready ? AT('✅ គ្រប់ 14 ថ្ងៃ', '✅ 14 days reached') : AT('⏳ គ្រប់ថ្ងៃ ', '⏳ Ready on ') + dmy(t.ready_day);
+        var late = t.last_day && d.today && (new Date(d.today) - new Date(t.last_day)) / 864e5 >= 3;
+        list.appendChild(el('div', { style: 'border-bottom:1px solid #eee;padding:8px 0;font-size:13.5px' }, [
+          el('div', { style: 'font-weight:800', text: t.email + (t.name ? ' · ' + t.name : '') }),
+          el('div', { text: st }),
+          el('div', { style: 'color:#65676b', text: AT('ចាប់ផ្ដើម ', 'First ') + dmy(t.first_day) + AT(' · ចុងក្រោយ ', ' · last ') + dmy(t.last_day) + AT(' · ប្រើ ', ' · used ') + t.d14 + AT('/14 ថ្ងៃចុងក្រោយ', '/14 last days') + (t.build ? ' · build ' + t.build : '') }),
+          late ? el('div', { style: 'color:#b42318;font-size:12.5px', text: AT('⚠️ មិនបានបើក App ' , '⚠️ Has not opened the app for ') + Math.round((new Date(d.today) - new Date(t.last_day)) / 864e5) + AT(' ថ្ងៃហើយ — រំលឹកគាត់ឲ្យបើកប្រើ', ' days — remind them to use it') }) : null]));
+      });
+      rec.appendChild(el('div', { class: 'at-h', text: AT('📱 អ្នកប្រើ App Android 30 ថ្ងៃចុងក្រោយ (', '📱 Android app users, last 30 days (') + (d.androidUsers30 || 0) + ')' }));
+      rec.appendChild(el('div', { style: 'color:#65676b;font-size:12.5px;margin-bottom:6px', text: AT('➕ = មិនទាន់នៅក្នុងបញ្ជីអ្នកសាកល្បង (អាចបន្ថែមក្នុង Play Console)', '➕ = not in the tester list yet (you can add them in Play Console)') }));
+      (d.recent || []).forEach(function (r) { rec.appendChild(el('div', { style: 'font-size:13px;padding:3px 0', text: (r.listed ? '✅ ' : '➕ ') + r.email + ' · ' + dmy(r.first_day) + ' → ' + dmy(r.last_day) + ' · ' + r.n + AT(' ថ្ងៃ', ' days') + (r.build ? ' · build ' + r.build : '') })); });
+    }
+    adm('/api/admin/playtest', { action: 'list' }).then(function (d) { if (d.success) draw(d); else card.textContent = d.error || 'Failed'; });
+  }
   function bizAdmin(body) {
     var st = { status: 'pending' };
     var top = el('div', { class: 'at-card' }), reqs = el('div', { class: 'at-card', style: 'margin-top:14px' }), list = el('div', { class: 'at-card', style: 'margin-top:14px' });
@@ -3138,7 +3169,7 @@
 
   // ---------- wiring ----------
   window.onAdminTab = function (tab) {
-    if (tab === 'inbox') loadInbox(); else if (tab === 'overview') loadOverview(); else if (tab === 'umanage') { if (!document.getElementById('uQuery')) buildUsers(); } else if (tab === 'content') { if (!document.getElementById('cQuery')) buildContent(); } else if (tab === 'audit') loadAudit(true); else if (tab === 'system') loadSystem(); else if (tab === 'monetization') loadMonetizationAdmin(); else if (tab === 'ads') loadAdsAdmin(); else if (tab === 'live') loadLiveAdmin(); else if (tab === 'sounds') loadSoundsAdmin(); else if (tab === 'party') { var pp = document.getElementById('panel-party'); pp.textContent = ''; partyAdmin(pp); } else if (tab === 'coins') { var pc = document.getElementById('panel-coins'); pc.textContent = ''; coinsAdmin(pc); } else if (tab === 'stars') { var ps = document.getElementById('panel-stars'); ps.textContent = ''; starsAdmin(ps); } else if (tab === 'challenges') { var pg = document.getElementById('panel-challenges'); pg.textContent = ''; challengesAdmin(pg); } else if (tab === 'appcfg') { var pa = document.getElementById('panel-appcfg'); pa.textContent = ''; appConfigAdmin(pa); } else if (tab === 'perms') { var pp2 = document.getElementById('panel-perms'); pp2.textContent = ''; permsAdmin(pp2); } else if (tab === 'reports') { chatReportsAdmin(); } else if (tab === 'copyright') { var pcr = document.getElementById('panel-copyright'); pcr.textContent = ''; copyrightAdmin(pcr); } else if (tab === 'views') { var pvw = document.getElementById('panel-views'); pvw.textContent = ''; viewsAdmin(pvw); } else if (tab === 'chats') { if (!document.getElementById('chatQ')) loadChatsAdmin(); } else if (tab === 'keywords') { var pkw = document.getElementById('panel-keywords'); pkw.textContent = ''; keywordsAdmin(pkw); } else if (tab === 'verify') { var pvf = document.getElementById('panel-verify'); pvf.textContent = ''; verifyAdmin(pvf); } else if (tab === 'shops') { var psh = document.getElementById('panel-shops'); psh.textContent = ''; shopsAdmin(psh); } else if (tab === 'biz') { var pbz = document.getElementById('panel-biz'); pbz.textContent = ''; bizAdmin(pbz); }
+    if (tab === 'inbox') loadInbox(); else if (tab === 'overview') loadOverview(); else if (tab === 'umanage') { if (!document.getElementById('uQuery')) buildUsers(); } else if (tab === 'content') { if (!document.getElementById('cQuery')) buildContent(); } else if (tab === 'audit') loadAudit(true); else if (tab === 'system') loadSystem(); else if (tab === 'monetization') loadMonetizationAdmin(); else if (tab === 'ads') loadAdsAdmin(); else if (tab === 'live') loadLiveAdmin(); else if (tab === 'sounds') loadSoundsAdmin(); else if (tab === 'party') { var pp = document.getElementById('panel-party'); pp.textContent = ''; partyAdmin(pp); } else if (tab === 'coins') { var pc = document.getElementById('panel-coins'); pc.textContent = ''; coinsAdmin(pc); } else if (tab === 'stars') { var ps = document.getElementById('panel-stars'); ps.textContent = ''; starsAdmin(ps); } else if (tab === 'challenges') { var pg = document.getElementById('panel-challenges'); pg.textContent = ''; challengesAdmin(pg); } else if (tab === 'appcfg') { var pa = document.getElementById('panel-appcfg'); pa.textContent = ''; appConfigAdmin(pa); } else if (tab === 'perms') { var pp2 = document.getElementById('panel-perms'); pp2.textContent = ''; permsAdmin(pp2); } else if (tab === 'reports') { chatReportsAdmin(); } else if (tab === 'copyright') { var pcr = document.getElementById('panel-copyright'); pcr.textContent = ''; copyrightAdmin(pcr); } else if (tab === 'views') { var pvw = document.getElementById('panel-views'); pvw.textContent = ''; viewsAdmin(pvw); } else if (tab === 'chats') { if (!document.getElementById('chatQ')) loadChatsAdmin(); } else if (tab === 'keywords') { var pkw = document.getElementById('panel-keywords'); pkw.textContent = ''; keywordsAdmin(pkw); } else if (tab === 'verify') { var pvf = document.getElementById('panel-verify'); pvf.textContent = ''; verifyAdmin(pvf); } else if (tab === 'shops') { var psh = document.getElementById('panel-shops'); psh.textContent = ''; shopsAdmin(psh); } else if (tab === 'biz') { var pbz = document.getElementById('panel-biz'); pbz.textContent = ''; bizAdmin(pbz); } else if (tab === 'playtest') { var ppt = document.getElementById('panel-playtest'); ppt.textContent = ''; playtestAdmin(ppt); }
   };
   window.onAdminUnlocked = function () {
     switchAdminTab('inbox');

@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 313;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 314;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
 // Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
@@ -588,6 +588,8 @@ app.use('/api', security.hideServerErrors);        // the browser never sees dat
 app.use('/api', rateLimits.network);
 app.use('/api', publicIds.inbound, publicIds.outbound);
 app.use('/api', auth.sanitizeJson, authCore.authenticate, authCore.forceActor);
+// 🧪 Google Play closed test: which accounts use the Android app, and since which day (marked right after sign-in is known)
+require('./playtest')({ app, pool, adminGate: (req, res) => adminGate(req, res), audit: (...a) => audit(...a) });
 app.use('/api', rateLimits.person);                // per person: creating things / chatting / everything
 app.use('/api', security.inputGuard);              // clean text, only our own https links, only real ids and choices
 app.use('/api', markActive);                       // remembers the days a person used CamFeed (for the invitation reward)
@@ -2766,7 +2768,7 @@ function adminNeed(path, body) {
     live: 'live', sounds: 'sounds', ads: 'ads', 'ad-requests': 'ads',
     withdrawals: 'money', wallet: 'money', 'monetization-action': 'money', 'monetization-requests': 'money', 'monetization-rules': 'money',
     'creator-earning': 'money', 'creator-path': 'money', 'earn-report': 'money', 'earn-months': 'money', 'video-rating': 'money', 'creator-rate': 'money', referrals: 'money',
-    coins: 'coins', party: 'party', 'party-access': 'party', 'view-guard': 'money', challenges: 'challenges', stars: 'stars', 'app-config': 'system', copyright: 'content', keywords: 'content', 'tg-pay': 'money', 'ad-rules': 'ads', shops: 'ads', biz: 'ads', verify: 'users', 'ad-wallet': 'money', apk: 'system' })[first];
+    coins: 'coins', party: 'party', 'party-access': 'party', 'view-guard': 'money', challenges: 'challenges', stars: 'stars', 'app-config': 'system', copyright: 'content', keywords: 'content', 'tg-pay': 'money', 'ad-rules': 'ads', shops: 'ads', biz: 'ads', verify: 'users', 'ad-wallet': 'money', apk: 'system', playtest: 'system' })[first];
   if (!sec) return null;
   const b = body || {}, act = String(b.action || '');
   const keys = Object.keys(b).filter((k) => !['adminEmail', 'adminKey', 'action'].includes(k));

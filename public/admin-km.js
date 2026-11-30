@@ -221,5 +221,6 @@ window.ADMIN_KM = {
   // 🗂 the kinds of posts (chips "Food · 6 (5%)")
   'Comedy · ': 'កំប្លែង · ', 'Music · ': 'តន្ត្រី · ', 'Dance · ': 'រាំ · ', 'Movies & Drama · ': 'ភាពយន្ត និងរឿង · ', 'Gaming · ': 'ហ្គេម · ', 'Food · ': 'អាហារ · ', 'Vehicles & Motorcycles · ': 'យានយន្ត និងម៉ូតូ · ', 'Technology · ': 'បច្ចេកវិទ្យា · ', 'News · ': 'ព័ត៌មាន · ', 'Sports · ': 'កីឡា · ', 'Education · ': 'អប់រំ · ', 'Travel · ': 'ដើរលេង · ', 'Beauty & Fashion · ': 'សម្រស់ និងម៉ូដ · ', 'Business & Selling · ': 'ជំនួញ និងលក់ដូរ · ', 'Home & DIY · ': 'ផ្ទះ និងធ្វើដោយដៃ · ', 'Farming & Nature · ': 'កសិកម្ម និងធម្មជាតិ · ', 'Animals & Pets · ': 'សត្វ · ', 'Family & Kids · ': 'គ្រួសារ និងកុមារ · ', 'Love & Relationships · ': 'ស្នេហា · ', 'Health & Fitness · ': 'សុខភាព និងហាត់ប្រាណ · ', 'Religion & Culture · ': 'សាសនា និងវប្បធម៌ · ', 'Motivation & Stories · ': 'លើកទឹកចិត្ត និងរឿងរ៉ាវ · ', 'Cartoons & Animation · ': 'តុក្កតា និងគំនូរជីវចល · ', 'Lifestyle · ': 'របៀបរស់នៅ · ', 'General · ': 'ទូទៅ · ',
   '🪶 Lite mode by itself on low-memory phones (smooth scrolling)': '🪶 របៀបស្រាលដោយស្វ័យប្រវត្តិ លើទូរសព្ទ RAM តិច (អូសរលូន)', '🪶 Lite mode by itself for phones with RAM up to (MB)': '🪶 បើករបៀបស្រាលដោយខ្លួនឯង សម្រាប់ទូរសព្ទ RAM មិនលើស (MB)',
+  '🧪 Play testers': '🧪 អ្នកសាកល្បង Play',
   'Logged in as:': 'ចូលជា៖', 'Logged in as: ': 'ចូលជា៖ '
 };
