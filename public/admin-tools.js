@@ -1157,6 +1157,24 @@
         top.appendChild(el('button', { class: 'btn-sm', text: AT('💾 រក្សាទុកតម្លៃ', '💾 Save prices'), onclick: function () {
           adm('/api/admin/biz', { action: 'cfg', trial: tr.value, month: m.value, year: y.value, staff: sf.value }).then(function (r) { if (r.success) load(); else alert(r.error || 'Failed'); });
         } }));
+        // 🏬 branch prices (separate from the menu's): 1 shop free, more by these steps
+        top.appendChild(el('div', { class: 'at-h', text: AT('🏬 តម្លៃសាខា (ប្រព័ន្ធគ្រប់គ្រងហាង)', '🏬 Branch prices (shop management)') }));
+        top.appendChild(el('div', { style: 'color:#65676b;font-size:13px;margin-bottom:6px', text: AT('1 ហាង ឥតគិតថ្លៃ។ "ពី–ដល់" = ចំនួនហាងសរុប (រួមហាងមេ)។ ដាច់ពីតម្លៃសាខាមីនុយ។ តម្លៃ 0 = មិនលក់រយៈពេលនោះ។', '1 shop is free. "From–to" = shops in all (with the main one). Separate from the menu\'s branch prices. Price 0 = that period is not sold.') }));
+        var tb = el('div'); top.appendChild(tb);
+        var rows = (d.tiers || []).map(function (t) { return t; }); if (!rows.length) rows.push({ from: 2, to: 5, month: 0, year: 0 });
+        function drawTiers() {
+          tb.textContent = '';
+          tb.appendChild(el('div', { style: 'display:grid;grid-template-columns:repeat(4,80px) 40px;gap:6px;font-size:12px;color:#65676b;font-weight:700' }, [el('span', { text: AT('ពី', 'From') }), el('span', { text: AT('ដល់', 'To') }), el('span', { text: AT('$ / ខែ', '$ / month') }), el('span', { text: AT('$ / ឆ្នាំ', '$ / year') }), el('span')]));
+          rows.forEach(function (t, i) {
+            var f = num(t.from, 80), to = num(t.to, 80), mo = num(t.month, 80), yr = num(t.year, 80);
+            [f, to, mo, yr].forEach(function (x, k) { x.oninput = function () { rows[i][['from', 'to', 'month', 'year'][k]] = x.value; }; });
+            tb.appendChild(el('div', { style: 'display:grid;grid-template-columns:repeat(4,80px) 40px;gap:6px;margin:4px 0' }, [f, to, mo, yr, el('button', { class: 'btn-sm btn-gray', text: '✕', onclick: function () { rows.splice(i, 1); drawTiers(); } })]));
+          });
+        }
+        drawTiers();
+        top.appendChild(el('div', { class: 'at-row', style: 'gap:6px;margin-top:6px' }, [
+          el('button', { class: 'btn-sm btn-gray', text: AT('➕ កម្រិតថ្មី', '➕ New step'), onclick: function () { var l = rows[rows.length - 1]; rows.push({ from: l ? Number(l.to) + 1 : 2, to: l ? Number(l.to) + 5 : 5, month: 0, year: 0 }); drawTiers(); } }),
+          el('button', { class: 'btn-sm', text: AT('💾 រក្សាទុកតម្លៃសាខា', '💾 Save branch prices'), onclick: function () { adm('/api/admin/biz', { action: 'tiers', tiers: rows }).then(function (r) { if (r.success) load(); else alert(r.error || 'Failed'); }); } })]));
         // payments
         reqs.textContent = '';
         reqs.appendChild(el('div', { class: 'at-h', text: AT('💳 ការបង់ប្រាក់ (ABA)', '💳 Payments (ABA)') }));
@@ -1172,8 +1190,8 @@
             adm('/api/admin/biz', { action: 'decide', id: q.id, ok: ok, note: note }).then(function (r) { if (r.success) load(); else alert(r.error || 'Failed'); });
           }
           reqs.appendChild(el('div', { style: 'border-bottom:1px solid #eee;padding:10px 0' }, [
-            el('div', { style: 'font-weight:800', text: '📱 ' + q.shop + ' · 👤 ' + (q.owner || '—') }),
-            el('div', { style: 'font-size:13.5px', text: (q.period === 'year' ? AT('1 ឆ្នាំ', '1 year') : AT('1 ខែ', '1 month')) + ' · $' + Number(q.usd).toFixed(2) + ' · 👥 ' + q.staff + (q.ref ? ' · Ref: ' + q.ref : '') + ' · ' + ago(q.created_at) }),
+            el('div', { style: 'font-weight:800', text: (q.kind === 'branch' ? '🏬 ' + AT('សាខា ', 'Branches ') + q.branches + ' · ' : '📱 ') + q.shop + ' · 👤 ' + (q.owner || '—') }),
+            el('div', { style: 'font-size:13.5px', text: (q.period === 'year' ? AT('1 ឆ្នាំ', '1 year') : AT('1 ខែ', '1 month')) + ' · $' + Number(q.usd).toFixed(2) + (q.kind === 'branch' ? '' : ' · 👥 ' + q.staff) + (q.ref ? ' · Ref: ' + q.ref : '') + ' · ' + ago(q.created_at) }),
             q.receipt ? el('a', { href: q.receipt, target: '_blank', rel: 'noopener' }, [el('img', { src: q.receipt, loading: 'lazy', style: 'max-width:200px;max-height:260px;border-radius:8px;margin-top:6px;display:block' })]) : null,
             q.note ? el('div', { style: 'font-size:12.5px;color:#9b1229', text: '📝 ' + q.note }) : null,
             q.status === 'pending' ? el('div', { class: 'at-row', style: 'gap:6px;margin-top:6px' }, [
@@ -1186,7 +1204,8 @@
         d.shops.forEach(function (z) {
           var F = z.features || {};
           list.appendChild(el('div', { style: 'border-bottom:1px solid #eee;padding:9px 0;font-size:13.5px' }, [
-            el('div', { style: 'font-weight:800', text: (z.status === 'pending' ? '⏳ ' : z.status === 'blocked' ? '⛔ ' : z.status === 'rejected' ? '✖ ' : '✅ ') + (z.kind === 'general' ? '🛒 ' : '📱 ') + z.name + ' · 👤 ' + (z.owner || '—') }),
+            el('div', { style: 'font-weight:800', text: (z.parent_id ? '↳ 🏬 ' : '') + (z.status === 'pending' ? '⏳ ' : z.status === 'blocked' ? '⛔ ' : z.status === 'rejected' ? '✖ ' : '✅ ') + (z.kind === 'general' ? '🛒 ' : '📱 ') + z.name + ' · 👤 ' + (z.owner || '—') }),
+            !z.parent_id && (z.n_branches || (z.branches_ends && new Date(z.branches_ends) > new Date())) ? el('div', { style: 'font-size:12.5px;color:#0f766e', text: '🏬 ' + (z.n_branches + 1) + AT(' ហាង · គម្រោង ', ' shops · plan ') + (z.branches_ends && new Date(z.branches_ends) > new Date() ? z.branches + AT(' ដល់ ', ' until ') + fmt(z.branches_ends) : '1') }) : null,
             z.status_note ? el('div', { style: 'font-size:12.5px;color:#9b1229', text: '📝 ' + z.status_note }) : null,
             el('div', { class: 'at-row', style: 'gap:6px;margin:4px 0' }, (z.status === 'approved' ? [['blocked', AT('⛔ បិទ', '⛔ Close'), 'btn-sm btn-red']] : z.status === 'pending' ? [['approved', AT('✅ អនុម័ត', '✅ Approve'), 'btn-sm btn-green'], ['rejected', AT('✖ មិនអនុម័ត', '✖ Not approve'), 'btn-sm btn-gray']] : [['approved', AT('↩ បើកវិញ', '↩ Open again'), 'btn-sm btn-green']]).map(function (x) {
               return el('button', { class: x[2], text: x[1], onclick: function () { var note = x[0] === 'approved' ? '' : prompt(AT('មូលហេតុ (ម្ចាស់ហាងនឹងឃើញ)៖', 'Reason (the owner will see it):'), ''); if (note === null) return;
@@ -1201,7 +1220,8 @@
             el('button', { class: 'btn-sm btn-gray', style: 'margin-top:4px', text: AT('🎁 ផ្ដល់ថ្ងៃ / បុគ្គលិក', '🎁 Give days / staff'), onclick: function () {
               var days = prompt(AT('ប្រើបានរហូតដល់ប៉ុន្មានថ្ងៃទៀត?', 'Usable for how many more days?'), '30'); if (days === null) return;
               var staff = prompt(AT('បុគ្គលិកបានប៉ុន្មាននាក់?', 'How many staff?'), '3'); if (staff === null) return;
-              adm('/api/admin/biz', { action: 'give', id: z.id, days: days, staff: staff }).then(function (r) { if (r.success) load(); else alert(r.error || 'Failed'); });
+              var brs = z.parent_id ? '' : prompt(AT('ចំនួនហាងសរុប (រួមហាងមេ) · ទុកទទេ = មិនប្ដូរ', 'Shops in all (with the main one) · empty = no change'), ''); if (brs === null) return;
+              adm('/api/admin/biz', { action: 'give', id: z.id, days: days, staff: staff, branches: brs }).then(function (r) { if (r.success) load(); else alert(r.error || 'Failed'); });
             } })]));
         });
       });

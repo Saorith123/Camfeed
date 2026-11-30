@@ -21,7 +21,8 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
   // 💳 the plan: trial days, price a month / a year, staff included. Everything 0 = free (nothing is checked)
   const PLAN_DEF = { trial: 30, month: 0, year: 0, staff: 3 };
   async function planCfg() { const r = (await pool.query("SELECT v FROM biz_cfg WHERE k = 'plan'")).rows[0]; return Object.assign({}, PLAN_DEF, r ? r.v : {}); }
-  async function planOf(b) {
+  async function planOf(b0) {
+    const b = b0.main || b0;                                   // 🏬 a branch follows the main shop's plan
     const c = await planCfg(), free = !(c.month > 0 || c.year > 0);
     const trialEnds = new Date(new Date(b.created_at).getTime() + c.trial * 864e5);
     const ends = b.plan_ends && new Date(b.plan_ends) > trialEnds ? new Date(b.plan_ends) : trialEnds;
@@ -78,10 +79,18 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
         // ✅ every new shop is checked by CamFeed before it can be used (shops made before this stay open)
         await pool.query("ALTER TABLE biz ADD COLUMN IF NOT EXISTS status VARCHAR(10) NOT NULL DEFAULT 'approved'");
         await pool.query("ALTER TABLE biz ADD COLUMN IF NOT EXISTS status_note VARCHAR(300) DEFAULT ''");
+        // 🏬 branches: one owner, several shops (each with its own stock, money, pawns, repairs, staff). The first one is the main shop.
+        await pool.query('ALTER TABLE biz DROP CONSTRAINT IF EXISTS biz_owner_email_key');
+        await pool.query('CREATE INDEX IF NOT EXISTS biz_owner_idx ON biz (owner_email)');
+        await pool.query('ALTER TABLE biz ADD COLUMN IF NOT EXISTS parent_id INTEGER');                       // null = the main shop
+        await pool.query('ALTER TABLE biz ADD COLUMN IF NOT EXISTS branches INTEGER NOT NULL DEFAULT 1');      // (main shop) shops allowed while branches_ends is ahead
+        await pool.query('ALTER TABLE biz ADD COLUMN IF NOT EXISTS branches_ends TIMESTAMPTZ');
         await pool.query(`CREATE TABLE IF NOT EXISTS biz_cfg (k VARCHAR(40) PRIMARY KEY, v JSONB NOT NULL)`);
         await pool.query(`CREATE TABLE IF NOT EXISTS biz_plan_requests (id SERIAL PRIMARY KEY, biz_id INTEGER NOT NULL, owner_email VARCHAR(255) NOT NULL, period VARCHAR(6) NOT NULL, usd NUMERIC(10,2) NOT NULL,
           staff INTEGER NOT NULL DEFAULT 1, ref VARCHAR(80) DEFAULT '', receipt TEXT, status VARCHAR(10) NOT NULL DEFAULT 'pending', note VARCHAR(300) DEFAULT '',
           decided_by VARCHAR(255), decided_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+        await pool.query("ALTER TABLE biz_plan_requests ADD COLUMN IF NOT EXISTS kind VARCHAR(8) NOT NULL DEFAULT 'plan'");   // 'plan' / 'branch'
+        await pool.query('ALTER TABLE biz_plan_requests ADD COLUMN IF NOT EXISTS branches INTEGER NOT NULL DEFAULT 0');
       })().catch((e) => { ready = null; throw e; });
     }
     return ready;
@@ -94,20 +103,45 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
   const fmt = (n, cur) => (cur === 'usd' ? '$' + Number(n).toFixed(2).replace(/\.00$/, '') : Math.round(Number(n)).toLocaleString('en-US') + '៛');
   const log = (bizId, who, action, detail) => pool.query('INSERT INTO biz_logs (biz_id, actor_email, action, detail) VALUES ($1, $2, $3, $4)', [bizId, norm(who), action, clip(detail, 400)]).catch(() => {});
 
-  // who am I here: the owner (everything) or a helper (only what was turned on)
+  // 🏬 branch prices (separate from the menu's): [{ from, to, month, year }] — "from 2 to 5 shops: $X a month"
+  async function branchTiers() { const r = (await pool.query("SELECT v FROM biz_cfg WHERE k = 'branch_tiers'")).rows[0]; return r && Array.isArray(r.v) ? r.v : []; }
+  const allowOf = (m) => (m.branches_ends && new Date(m.branches_ends) > new Date() ? Math.max(1, m.branches || 1) : 1);   // the main shop counts as 1
+  const ownedSql = 'SELECT * FROM biz WHERE owner_email = $1 ORDER BY (parent_id IS NOT NULL), id';
+  // the main shop of a branch, its real status, and "paused" (a branch beyond what the plan allows: it can be seen, not written)
+  async function attach(b, owns) {
+    if (!b.parent_id) b.main = b;
+    else b.main = (owns || []).find((x) => x.id === b.parent_id) || (await pool.query('SELECT * FROM biz WHERE id = $1', [b.parent_id])).rows[0] || b;
+    b.eff_status = (b.main !== b && (b.main.status || 'approved') !== 'approved') ? b.main.status : (b.status || 'approved');
+    b.paused = false;
+    if (b.parent_id) {
+      const ids = (owns && owns.length ? owns : (await pool.query(ownedSql, [b.owner_email])).rows).map((x) => x.id);
+      b.paused = ids.indexOf(b.id) >= allowOf(b.main);
+    }
+    return b;
+  }
+  // who am I here: the owner (everything) or a helper (only what was turned on) — in the shop / branch asked for (else the first one)
   async function who(me, bizId) {
-    const own = (await pool.query('SELECT * FROM biz WHERE owner_email = $1', [norm(me)])).rows[0];
     const n = parseInt(bizId, 10);
-    if (own && (!(n > 0) || own.id === n)) return { biz: own, role: 'owner', perms: PERMS.slice() };
+    const owns = (await pool.query(ownedSql, [norm(me)])).rows;
+    const own = n > 0 ? owns.find((x) => x.id === n) : owns[0];
+    if (own) return { biz: await attach(own, owns), role: 'owner', perms: PERMS.slice() };
     const m = (await pool.query(`SELECT b.*, m.perms AS my_perms FROM biz_members m JOIN biz b ON b.id = m.biz_id WHERE m.email = $1 ${n > 0 ? 'AND b.id = ' + n : ''} ORDER BY m.id LIMIT 1`, [norm(me)])).rows[0];
     if (!m) return { biz: null, role: '', perms: [] };
     const perms = (Array.isArray(m.my_perms) ? m.my_perms : []).filter((p) => PERMS.includes(p));
     delete m.my_perms;
-    return { biz: m, role: 'staff', perms };
+    return { biz: await attach(m), role: 'staff', perms };
+  }
+  // the shops this person can open (owner: all own branches · staff: the ones they help in)
+  async function myBranches(me, w) {
+    if (w.role === 'owner') {
+      const owns = (await pool.query(ownedSql, [norm(me)])).rows, allow = allowOf(owns[0] || {});
+      return owns.map((x, i) => ({ id: x.id, name: x.name, main: !x.parent_id, paused: i >= allow }));
+    }
+    return (await pool.query('SELECT b.id, b.name, b.parent_id FROM biz_members m JOIN biz b ON b.id = m.biz_id WHERE m.email = $1 ORDER BY b.id', [norm(me)])).rows.map((x) => ({ id: x.id, name: x.name, main: !x.parent_id, paused: false }));
   }
   const can = (w, p) => w.role === 'owner' || w.perms.includes(p);
   // one guard for every route: signed in, has a shop, has the right
-  const OPEN_WHEN_ENDED = ['/api/biz/settings', '/api/biz/features', '/api/biz/plan-request', '/api/biz/member-remove'];
+  const OPEN_WHEN_ENDED = ['/api/biz/settings', '/api/biz/features', '/api/biz/plan-request', '/api/biz/member-remove', '/api/biz/branch-request', '/api/biz/branch-new'];
   function route(method, path, perm, fn) {
     app[method](path, async (req, res) => {
       const me = req.authEmail; if (!me) return res.status(401).json({ success: false });
@@ -116,8 +150,11 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
         const w = await who(me, (req.body && req.body.bizId) || req.query.bizId);
         if (!w.biz) return res.status(404).json({ success: false, error: 'no_biz' });
         if (perm === 'owner' ? w.role !== 'owner' : perm && !can(w, perm)) return res.status(403).json({ success: false, error: 'perm', msg: 'អ្នកមិនមានសិទ្ធិធ្វើការនេះទេ។ សូមសួរម្ចាស់ហាង។' });
-        if ((w.biz.status || 'approved') !== 'approved') {                      // ⏳ not checked yet / ⛔ closed: nothing can be used
-          return res.status(403).json({ success: false, error: 'status', msg: w.biz.status === 'pending' ? 'CamFeed កំពុងពិនិត្យហាងនេះ។ សូមរង់ចាំបន្តិច។' : 'ហាងនេះត្រូវបានបិទ។ សូមទាក់ទង CamFeed។' });
+        if (w.biz.eff_status !== 'approved') {                                  // ⏳ not checked yet / ⛔ closed: nothing can be used
+          return res.status(403).json({ success: false, error: 'status', msg: w.biz.eff_status === 'pending' ? 'CamFeed កំពុងពិនិត្យហាងនេះ។ សូមរង់ចាំបន្តិច។' : 'ហាងនេះត្រូវបានបិទ។ សូមទាក់ទង CamFeed។' });
+        }
+        if (method === 'post' && w.biz.paused && !OPEN_WHEN_ENDED.includes(path)) {   // 🏬 a branch beyond the plan: can be seen, nothing new is written
+          return res.status(402).json({ success: false, error: 'branch', msg: w.role === 'owner' ? 'សាខានេះផ្អាក ព្រោះលើសចំនួនសាខាក្នុងគម្រោង។ សូមជ្រើសគម្រោងសាខានៅ ⚙️ ការកំណត់ › 🏬 សាខា។ ទិន្នន័យនៅដដែល។' : 'សាខានេះផ្អាកបណ្ដោះអាសន្ន។ សូមប្រាប់ម្ចាស់ហាង។' });
         }
         if (method === 'post' && !OPEN_WHEN_ENDED.includes(path) && !(await planOf(w.biz)).active) {      // 💳 ended: everything can still be seen, nothing new is written
           return res.status(402).json({ success: false, error: 'plan', msg: w.role === 'owner' ? 'គម្រោងផុតកំណត់។ សូមបង់ប្រាក់នៅ ⚙️ ការកំណត់ › 💳 គម្រោង ដើម្បីប្រើបន្ត។ ទិន្នន័យទាំងអស់នៅដដែល។' : 'គម្រោងរបស់ហាងផុតកំណត់។ សូមប្រាប់ម្ចាស់ហាង។' });
@@ -147,14 +184,15 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
       await ensure();
       const w = await who(me, req.query.bizId);
       if (!w.biz) return res.json({ success: true, biz: null });
-      const b = w.biz;
+      const b = w.biz, branches = await myBranches(me, w);
       const products = (await pool.query('SELECT * FROM biz_products WHERE biz_id = $1 AND active ORDER BY cat, brand, model', [b.id])).rows
         .map((p) => (can(w, 'money') || can(w, 'buy') || can(w, 'stock') ? p : Object.assign({}, p, { cost: null })));   // a seller does not see cost prices
       const today = can(w, 'money') ? await report(b, 'day') : null;
-      if ((b.status || 'approved') !== 'approved') return res.json({ success: true, biz: { id: b.id, name: b.name, status: b.status, note: b.status_note || '', kind: b.kind }, role: w.role, perms: [] });
+      if (b.eff_status !== 'approved') return res.json({ success: true, biz: { id: b.id, name: b.name, status: b.eff_status, note: (b.main && b.main.status_note) || b.status_note || '', kind: b.kind }, role: w.role, perms: [], branches });
       res.json({ success: true, biz: { id: b.id, name: b.name, status: 'approved', rate: b.rate, cats: b.cats, brands: b.brands, exp_cats: b.exp_cats, inc_cats: b.inc_cats, staff_limit: b.staff_limit,
           pawn: Object.assign({ on: false, rate: 2000, cur: 'khr', days: 10, min: 3, lockRate: false }, b.pawn || {}, { on: feats(b).pawn }), kind: b.kind, features: feats(b), repair_types: b.repair_types && b.repair_types.length ? b.repair_types : ['ប្ដូរអេក្រង់', 'ប្ដូរថ្ម', 'ប្ដូររន្ធសាក', 'ប្ដូរសំបក', 'អ៊ុតកញ្ចក់', 'ដំឡើងកម្មវិធី', 'ផ្សេងៗ'] },
-        role: w.role, perms: w.perms, plan: await planOf(b).then((p) => ({ active: p.active, free: p.free, ends: p.ends, trial: p.trial })), balances: can(w, 'money') ? await balances(b.id) : null, products, today });
+        role: w.role, perms: w.perms, branches, branch: { paused: b.paused, main: !b.parent_id, allow: allowOf(b.main || b) },
+        plan: await planOf(b).then((p) => ({ active: p.active, free: p.free, ends: p.ends, trial: p.trial })), balances: can(w, 'money') ? await balances(b.id) : null, products, today });
     } catch (e) { console.error('[biz] me:', e.message); res.status(500).json({ success: false }); }
   });
   app.post('/api/biz/setup', async (req, res) => {
@@ -165,8 +203,11 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     try {
       await ensure();
       const staff = (await planCfg()).staff;
-      const r = (await pool.query(`INSERT INTO biz (owner_email, name, cats, brands, exp_cats, inc_cats, kind, features, pawn, staff_limit, status) VALUES ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb, $6::jsonb, $7, $8::jsonb, $9::jsonb, $10, 'pending')
-        ON CONFLICT (owner_email) DO UPDATE SET status = 'pending', name = EXCLUDED.name, status_note = '' WHERE biz.status = 'rejected' RETURNING id`, [norm(me), name, JSON.stringify(d.cats), JSON.stringify(d.brands), JSON.stringify(DEF.exp), JSON.stringify(kind === 'phone' ? DEF.inc : ['សេវា', 'ផ្សេងៗ']), kind, JSON.stringify(f), JSON.stringify({ on: f.pawn }), Math.max(1, staff)])).rows[0];
+      // the main shop once (more shops are made as 🏬 branches); a "not approved" shop can ask again
+      const ex = (await pool.query('SELECT id, status FROM biz WHERE owner_email = $1 AND parent_id IS NULL ORDER BY id LIMIT 1', [norm(me)])).rows[0];
+      const r = ex ? (ex.status === 'rejected' ? (await pool.query("UPDATE biz SET status = 'pending', name = $1, status_note = '' WHERE id = $2 RETURNING id", [name, ex.id])).rows[0] : null)
+        : (await pool.query(`INSERT INTO biz (owner_email, name, cats, brands, exp_cats, inc_cats, kind, features, pawn, staff_limit, status) VALUES ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb, $6::jsonb, $7, $8::jsonb, $9::jsonb, $10, 'pending')
+        RETURNING id`, [norm(me), name, JSON.stringify(d.cats), JSON.stringify(d.brands), JSON.stringify(DEF.exp), JSON.stringify(kind === 'phone' ? DEF.inc : ['សេវា', 'ផ្សេងៗ']), kind, JSON.stringify(f), JSON.stringify({ on: f.pawn }), Math.max(1, staff)])).rows[0];
       if (r) log(r.id, me, 'setup', name);
       res.json({ success: true });
     } catch (e) { res.status(500).json({ success: false }); }
@@ -204,6 +245,90 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     const open = (await pool.query("SELECT COUNT(*)::int AS n FROM biz_plan_requests WHERE biz_id = $1 AND status = 'pending'", [w.biz.id])).rows[0].n;
     if (open >= 2) return res.status(400).json({ success: false, msg: 'អ្នកមានសំណើកំពុងរង់ចាំហើយ' });
     await pool.query('INSERT INTO biz_plan_requests (biz_id, owner_email, period, usd, staff, ref, receipt) VALUES ($1, $2, $3, $4, $5, $6, $7)', [w.biz.id, norm(me), period, usd, c.staff, ref, receipt]);
+    res.json({ success: true });
+  });
+
+  // ---------------- 🏬 branches (the owner) ----------------
+  route('get', '/api/biz/branches', 'owner', async (req, res, w, me) => {
+    const owns = (await pool.query(ownedSql, [norm(me)])).rows, main = owns[0];
+    const goods = (await pool.query('SELECT biz_id, COUNT(*)::int AS n FROM biz_products WHERE biz_id = ANY($1::int[]) AND active GROUP BY biz_id', [owns.map((x) => x.id)])).rows;
+    const allow = allowOf(main);
+    const reqs = (await pool.query("SELECT id, period, usd, branches, status, note, created_at FROM biz_plan_requests WHERE biz_id = $1 AND kind = 'branch' ORDER BY id DESC LIMIT 10", [main.id])).rows;
+    res.json({ success: true, allow, ends: main.branches_ends && new Date(main.branches_ends) > new Date() ? main.branches_ends : null, tiers: await branchTiers(), requests: reqs,
+      branches: owns.map((x, i) => ({ id: x.id, name: x.name, main: !x.parent_id, paused: i >= allow, goods: (goods.find((g) => g.biz_id === x.id) || {}).n || 0, created_at: x.created_at })) });
+  });
+  route('post', '/api/biz/branch-new', 'owner', async (req, res, w, me, b) => {
+    const name = clip(b.name, 80); if (!name) return res.status(400).json({ success: false, msg: 'សូមដាក់ឈ្មោះសាខា' });
+    const owns = (await pool.query(ownedSql, [norm(me)])).rows, main = owns[0];
+    if (owns.length >= allowOf(main)) return res.status(402).json({ success: false, error: 'plan', msg: allowOf(main) <= 1 ? 'ឥតគិតថ្លៃបានតែ 1 ហាង។ សូមជ្រើសគម្រោងសាខា ដើម្បីបន្ថែមសាខា។' : 'គម្រោងរបស់អ្នកមានបាន ' + allowOf(main) + ' សាខា។ សូមជ្រើសគម្រោងធំជាងនេះ។' });
+    if (owns.length >= 60) return res.status(400).json({ success: false, msg: 'សាខាច្រើនពេក' });
+    // the new branch takes the main shop's kind, parts, lists and rate (its stock and money start empty)
+    const nb = (await pool.query(`INSERT INTO biz (owner_email, name, rate, cats, brands, exp_cats, inc_cats, pawn, repair_types, staff_limit, kind, features, status, parent_id)
+      SELECT owner_email, $2, rate, cats, brands, exp_cats, inc_cats, pawn, repair_types, staff_limit, kind, features, CASE WHEN status = 'approved' THEN 'approved' ELSE 'pending' END, id FROM biz WHERE id = $1 RETURNING *`, [main.id, name])).rows[0];
+    const from = owns.find((x) => x.id === parseInt(b.copyFrom, 10));
+    let copied = 0;
+    if (from) {                                                       // 📋 the list of goods (names, prices, groups) — the number in stock starts at 0
+      copied = (await pool.query(`INSERT INTO biz_products (biz_id, cat, brand, model, track_imei, cost, price, cur, low, barcode)
+        SELECT $1, cat, brand, model, track_imei, cost, price, cur, low, barcode FROM biz_products WHERE biz_id = $2 AND active ORDER BY id LIMIT ${MAX_PRODUCTS}`, [nb.id, from.id])).rowCount;
+    }
+    log(main.id, me, 'branch_new', name + (from ? ' · 📋 ' + copied + ' ពី ' + from.name : ''));
+    log(nb.id, me, 'setup', name);
+    res.json({ success: true, branch: { id: nb.id, name: nb.name }, copied });
+  });
+  route('post', '/api/biz/branch-request', 'owner', async (req, res, w, me, b) => {    // 💳 a branch plan, paid by ABA (CamFeed checks the receipt)
+    const tiers = await branchTiers(), t = tiers[parseInt(b.tier, 10)], period = b.period === 'year' ? 'year' : 'month';
+    if (!t) return res.status(400).json({ success: false, msg: 'សូមជ្រើសគម្រោង' });
+    const usd = Number(period === 'year' ? t.year : t.month) || 0; if (!(usd > 0)) return res.status(400).json({ success: false, msg: 'គម្រោងនេះមិនទាន់មានតម្លៃទេ' });
+    const receipt = /^https:\/\//.test(String(b.receipt || '')) ? String(b.receipt).slice(0, 600) : null, ref = clip(b.ref, 80);
+    if (!receipt && !ref) return res.status(400).json({ success: false, msg: 'សូមដាក់រូបវិក្កយបត្រ ឬលេខប្រតិបត្តិការ' });
+    const main = (await pool.query(ownedSql, [norm(me)])).rows[0];
+    const open = (await pool.query("SELECT COUNT(*)::int AS n FROM biz_plan_requests WHERE biz_id = $1 AND status = 'pending' AND kind = 'branch'", [main.id])).rows[0].n;
+    if (open >= 2) return res.status(400).json({ success: false, msg: 'អ្នកមានសំណើកំពុងរង់ចាំហើយ' });
+    await pool.query("INSERT INTO biz_plan_requests (biz_id, owner_email, period, usd, staff, ref, receipt, kind, branches) VALUES ($1, $2, $3, $4, 0, $5, $6, 'branch', $7)", [main.id, norm(me), period, usd, ref, receipt, Math.max(2, parseInt(t.to, 10) || 2)]);
+    res.json({ success: true });
+  });
+  // 🚚 goods (by number and / or IMEI) from this branch to another of mine
+  route('post', '/api/biz/move-stock', 'owner', async (req, res, w, me, b) => {
+    const to = (await pool.query('SELECT * FROM biz WHERE id = $1 AND owner_email = $2', [parseInt(b.toBiz, 10), norm(me)])).rows[0];
+    if (!to || to.id === w.biz.id) return res.status(400).json({ success: false, msg: 'សូមជ្រើសសាខាដែលត្រូវផ្ទេរទៅ' });
+    const p = (await pool.query('SELECT * FROM biz_products WHERE id = $1 AND biz_id = $2 AND active', [parseInt(b.productId, 10), w.biz.id])).rows[0];
+    if (!p) return res.status(404).json({ success: false, msg: 'រកទំនិញមិនឃើញ' });
+    const imeis = p.track_imei ? [...new Set((Array.isArray(b.imeis) ? b.imeis : []).map((x) => String(x).replace(/\D/g, '')).filter(Boolean))].slice(0, 200) : [];
+    const loose = Math.max(0, parseInt(b.qty, 10) || 0);                           // pieces without an IMEI
+    let units = [];
+    if (imeis.length) {
+      units = (await pool.query("SELECT id, imei, cost FROM biz_units WHERE biz_id = $1 AND product_id = $2 AND status = 'in' AND imei = ANY($3::text[])", [w.biz.id, p.id, imeis])).rows;
+      if (units.length !== imeis.length) return res.status(400).json({ success: false, msg: 'IMEI ខ្លះមិនមាននៅក្នុងស្តុកសាខានេះទេ' });
+    }
+    if (loose && p.track_imei) {
+      const inU = (await pool.query("SELECT COUNT(*)::int AS n FROM biz_units WHERE biz_id = $1 AND product_id = $2 AND status = 'in'", [w.biz.id, p.id])).rows[0].n;
+      if (p.qty - inU < loose) return res.status(400).json({ success: false, msg: 'គ្មាន IMEI នៅសល់តែ ' + Math.max(0, p.qty - inU) });
+    }
+    const n = units.length + loose; if (!(n > 0 && n <= 10000)) return res.status(400).json({ success: false, msg: 'ចំនួនមិនត្រឹមត្រូវ' });
+    const ok = (await pool.query('UPDATE biz_products SET qty = qty - $1, updated_at = NOW() WHERE id = $2 AND qty >= $1 RETURNING qty', [n, p.id])).rows[0];
+    if (!ok) return res.status(400).json({ success: false, msg: 'ស្តុកមិនគ្រប់ទេ (នៅសល់ ' + p.qty + ')' });
+    // the same goods in the other branch (made there if it is not in its list yet)
+    let tp = (await pool.query('SELECT * FROM biz_products WHERE biz_id = $1 AND active AND model = $2 AND COALESCE(brand, \'\') = $3 AND track_imei = $4 ORDER BY id LIMIT 1', [to.id, p.model, p.brand || '', p.track_imei])).rows[0];
+    if (!tp) tp = (await pool.query('INSERT INTO biz_products (biz_id, cat, brand, model, track_imei, cost, price, cur, low, barcode) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *',
+      [to.id, p.cat, p.brand, p.model, p.track_imei, p.cost, p.price, p.cur, p.low, (p.barcode && !(await pool.query('SELECT 1 FROM biz_products WHERE biz_id = $1 AND active AND barcode = $2', [to.id, p.barcode])).rows.length) ? p.barcode : ''])).rows[0];
+    await pool.query('UPDATE biz_products SET qty = qty + $1, updated_at = NOW() WHERE id = $2', [n, tp.id]);
+    if (units.length) await pool.query('UPDATE biz_units SET biz_id = $1, product_id = $2 WHERE id = ANY($3::int[])', [to.id, tp.id, units.map((x) => x.id)]);
+    const costUsd = usdOf(Number(p.cost) * n, p.cur, w.biz.rate), note = clip(b.note, 200);
+    const t1 = await addTx(w, me, { kind: 'move_out', wallet: 'cash', cur: 'usd', amount: 0, product_id: p.id, qty: n, imeis, cost_usd: costUsd, note: '🚚 ទៅ «' + to.name + '»' + (note ? ' · ' + note : '') });
+    await addTx({ biz: to }, me, { kind: 'move_in', wallet: 'cash', cur: 'usd', amount: 0, product_id: tp.id, qty: n, imeis, cost_usd: costUsd, note: '🚚 ពី «' + w.biz.name + '»' + (note ? ' · ' + note : ''), ref: t1.id });
+    log(w.biz.id, me, 'move_stock', n + ' × ' + p.model + ' → ' + to.name);
+    res.json({ success: true, left: ok.qty });
+  });
+  // 🚚 money from this branch's wallet to another branch's wallet
+  route('post', '/api/biz/move-money', 'owner', async (req, res, w, me, b) => {
+    const to = (await pool.query('SELECT * FROM biz WHERE id = $1 AND owner_email = $2', [parseInt(b.toBiz, 10), norm(me)])).rows[0];
+    if (!to || to.id === w.biz.id) return res.status(400).json({ success: false, msg: 'សូមជ្រើសសាខាដែលត្រូវផ្ទេរទៅ' });
+    const { wallet, cur } = wc(b), toWallet = WALLETS.includes(b.toWallet) ? b.toWallet : wallet, amount = money(b.amount);
+    if (isNaN(amount) || amount <= 0) return res.status(400).json({ success: false, msg: 'សូមដាក់ចំនួនលុយ' });
+    const now = (await balances(w.biz.id))[wallet][cur]; if (amount > now) return res.status(400).json({ success: false, msg: 'លុយក្នុងកាបូបនេះមិនគ្រប់ទេ (មាន ' + fmt(now, cur) + ')' });
+    const note = clip(b.note, 200);
+    const t1 = await addTx(w, me, { kind: 'money_out', wallet, cur, amount: -amount, note: '🚚 ទៅ «' + to.name + '»' + (note ? ' · ' + note : '') });
+    await addTx({ biz: to }, me, { kind: 'money_in', wallet: toWallet, cur, amount, note: '🚚 ពី «' + w.biz.name + '»' + (note ? ' · ' + note : ''), ref: t1.id });
     res.json({ success: true });
   });
 
@@ -361,6 +486,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     const t = (await pool.query('SELECT * FROM biz_tx WHERE id = $1 AND biz_id = $2 AND NOT void', [parseInt(b.txId, 10), w.biz.id])).rows[0];
     if (!t) return res.status(400).json({ success: false, msg: 'បានលុបចោលរួចហើយ' });
     if (['pawn_out', 'pawn_back', 'pawn_int'].includes(t.kind)) return res.status(400).json({ success: false, msg: 'កំណត់ត្រាបញ្ចាំ កែនៅក្នុងផ្ទាំង 💸 បញ្ចាំ' });
+    if (['move_out', 'move_in', 'money_out', 'money_in'].includes(t.kind)) return res.status(400).json({ success: false, msg: 'ការផ្ទេររវាងសាខា លុបចោលមិនបានទេ។ សូមផ្ទេរត្រឡប់វិញ។' });
     if (t.kind === 'buy' && t.product_id) {                                    // stock bought in goes out again (only if it is still there)
       if ((t.imeis || []).length) {
         const n = (await pool.query("SELECT COUNT(*)::int AS n FROM biz_units WHERE buy_tx = $1 AND status = 'in'", [t.id])).rows[0].n;
@@ -424,10 +550,25 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     }
     return out;
   }
-  route('get', '/api/biz/report', 'money', async (req, res, w) => {
+  route('get', '/api/biz/report', 'money', async (req, res, w, me) => {
     const span = ['day', 'month', 'range'].includes(req.query.span) ? req.query.span : 'month';
     const d = (x) => (/^\d{4}-\d{2}-\d{2}$/.test(String(x || '')) ? x : null);
     if (span === 'range' && !(d(req.query.from) && d(req.query.to))) return res.status(400).json({ success: false });
+    if (req.query.all === '1' && w.role === 'owner') {           // 📊 every branch together (the owner)
+      const owns = (await pool.query(ownedSql, [norm(me)])).rows;
+      let tot = null; const bal = { cash: { khr: 0, usd: 0 }, bank: { khr: 0, usd: 0 } }, low = [], per = [];
+      const add = (a, b) => { Object.keys(b).forEach((k) => { if (typeof b[k] === 'number') a[k] = Math.round(((a[k] || 0) + b[k]) * 100) / 100; else if (b[k] && typeof b[k] === 'object' && !Array.isArray(b[k])) add(a[k] = a[k] || {}, b[k]); }); };
+      const merge = (a, b, key, val) => { (b || []).forEach((x) => { const f = a.find((y) => key.every((k) => y[k] === x[k])); if (f) f[val] = Number(f[val]) + Number(x[val]); else a.push(Object.assign({}, x)); }); };
+      for (const o of owns) {
+        const r = await report(o, span, d(req.query.from), d(req.query.to)), b = await balances(o.id);
+        per.push({ id: o.id, name: o.name, profit_usd: r.profit_usd, sales_usd: Math.round(r.sales_usd * 100) / 100 });
+        if (!tot) tot = JSON.parse(JSON.stringify(r)); else { const t2 = tot.top || [], e2 = tot.exp_by || []; add(tot, r); merge(t2, r.top, ['model'], 'qty'); merge(e2, r.exp_by, ['cat', 'cur'], 's'); tot.top = t2.sort((x, y) => y.qty - x.qty).slice(0, 10); tot.exp_by = e2; }
+        add(bal, b);
+        (await pool.query('SELECT model, qty, low FROM biz_products WHERE biz_id = $1 AND active AND low > 0 AND qty <= low ORDER BY qty LIMIT 10', [o.id])).rows.forEach((x) => low.push(Object.assign(x, { model: o.name + ' · ' + x.model })));
+      }
+      if (tot) tot.capital_all = owns.length ? tot.capital_all : { khr: 0, usd: 0 };
+      return res.json({ success: true, all: true, report: tot, low, balances: bal, branches: per });
+    }
     const low = (await pool.query('SELECT model, qty, low FROM biz_products WHERE biz_id = $1 AND active AND low > 0 AND qty <= low ORDER BY qty LIMIT 30', [w.biz.id])).rows;
     res.json({ success: true, report: await report(w.biz, span, d(req.query.from), d(req.query.to)), low, balances: await balances(w.biz.id) });
   });
@@ -663,10 +804,11 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
       if (act === 'list') {
         const st = ['pending', 'approved', 'rejected'].includes(b.status) ? b.status : 'pending';
         const reqs = (await pool.query('SELECT q.*, z.name AS shop FROM biz_plan_requests q JOIN biz z ON z.id = q.biz_id WHERE q.status = $1 ORDER BY q.id DESC LIMIT 100', [st])).rows;
-        const shops = (await pool.query(`SELECT z.id, z.name, z.kind, z.features, z.created_at, z.plan_ends, z.owner_email, z.status, z.status_note, (SELECT COUNT(*) FROM biz_products p WHERE p.biz_id = z.id AND p.active)::int AS goods,
+        const shops = (await pool.query(`SELECT z.id, z.name, z.kind, z.features, z.created_at, z.plan_ends, z.owner_email, z.status, z.status_note, z.parent_id, z.branches, z.branches_ends,
+          (SELECT COUNT(*) FROM biz c WHERE c.parent_id = z.id)::int AS n_branches, (SELECT COUNT(*) FROM biz_products p WHERE p.biz_id = z.id AND p.active)::int AS goods,
           (SELECT COUNT(*) FROM biz_members m WHERE m.biz_id = z.id)::int AS staff, (SELECT MAX(created_at) FROM biz_tx t WHERE t.biz_id = z.id) AS last_at FROM biz z ORDER BY (z.status = 'pending') DESC, z.id DESC LIMIT 200`)).rows;
         const nm = await names(reqs.map((x) => x.owner_email).concat(shops.map((x) => x.owner_email)));
-        return res.json({ success: true, cfg: await planCfg(), requests: reqs.map((x) => Object.assign(x, { owner: nm[norm(x.owner_email)] || '' })), shops: shops.map((x) => Object.assign(x, { owner: nm[norm(x.owner_email)] || '' })) });
+        return res.json({ success: true, cfg: await planCfg(), tiers: await branchTiers(), requests: reqs.map((x) => Object.assign(x, { owner: nm[norm(x.owner_email)] || '' })), shops: shops.map((x) => Object.assign(x, { owner: nm[norm(x.owner_email)] || '' })) });
       }
       if (act === 'cfg') {
         if (!a.isSuperAdmin) return res.status(403).json({ success: false, error: 'Only a Super Admin can change prices.' });
@@ -675,11 +817,30 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
         if (audit) audit(a.adminEmail, 'biz_plan_cfg', '', JSON.stringify(c));
         return res.json({ success: true, cfg: c });
       }
+      if (act === 'tiers') {                                              // 🏬 branch prices (separate from the menu's)
+        if (!a.isSuperAdmin) return res.status(403).json({ success: false, error: 'Only a Super Admin can change prices.' });
+        const t = (Array.isArray(b.tiers) ? b.tiers : []).slice(0, 10).map((x) => ({ from: Math.max(2, parseInt(x.from, 10) || 2), to: Math.max(2, parseInt(x.to, 10) || 2), month: Math.max(0, Math.round((Number(x.month) || 0) * 100) / 100), year: Math.max(0, Math.round((Number(x.year) || 0) * 100) / 100) }))
+          .filter((x) => x.to >= x.from).sort((x, y) => x.from - y.from);
+        await pool.query("INSERT INTO biz_cfg (k, v) VALUES ('branch_tiers', $1::jsonb) ON CONFLICT (k) DO UPDATE SET v = EXCLUDED.v", [JSON.stringify(t)]);
+        if (audit) audit(a.adminEmail, 'biz_branch_tiers', '', JSON.stringify(t));
+        return res.json({ success: true, tiers: t });
+      }
       if (act === 'decide') {
         const ok = b.ok === true, note = clip(b.note, 300);
         const q = (await pool.query("UPDATE biz_plan_requests SET status = $1, note = $2, decided_by = $3, decided_at = NOW() WHERE id = $4 AND status = 'pending' RETURNING *", [ok ? 'approved' : 'rejected', note, a.adminEmail, parseInt(b.id, 10)])).rows[0];
         if (!q) return res.status(400).json({ success: false, error: 'Already decided.' });
         const z = (await pool.query('SELECT * FROM biz WHERE id = $1', [q.biz_id])).rows[0];
+        if (q.kind === 'branch') {                                         // 🏬 a branch plan: more shops until the end date
+          if (ok && z) {
+            const from = z.branches_ends && new Date(z.branches_ends) > new Date() ? new Date(z.branches_ends) : new Date();
+            const to = new Date(from); if (q.period === 'year') to.setFullYear(to.getFullYear() + 1); else to.setMonth(to.getMonth() + 1);
+            await pool.query('UPDATE biz SET branches = $1, branches_ends = $2 WHERE id = $3', [Math.max(2, q.branches), to.toISOString(), z.id]);
+          }
+          if (audit) audit(a.adminEmail, ok ? 'biz_branch_ok' : 'biz_branch_no', q.owner_email, q.branches + ' · ' + q.period + ' $' + q.usd + (note ? ' · ' + note : ''));
+          sendNotice(a.adminEmail, q.owner_email, ok ? '🏬 គម្រោងសាខា (' + q.branches + ' សាខា · ' + (q.period === 'year' ? '1 ឆ្នាំ' : '1 ខែ') + ') នៃ «' + (z ? z.name : '') + '» ចាប់ផ្ដើមហើយ។ អរគុណ!'
+            : '🏬 CamFeed មិនទាន់អាចបើកគម្រោងសាខាបានទេ' + (note ? '៖ ' + note : '។') + ' សូមទាក់ទង CamFeed។').catch(() => {});
+          return res.json({ success: true });
+        }
         if (ok && z) {                                                       // the time goes on after what is left (trial or paid)
           const p = await planOf(z), from = p.ends && p.ends > new Date() ? p.ends : new Date();
           const to = new Date(from); if (q.period === 'year') to.setFullYear(to.getFullYear() + 1); else to.setMonth(to.getMonth() + 1);
@@ -695,6 +856,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
         const note = clip(b.note, 300);
         const z = (await pool.query('UPDATE biz SET status = $1, status_note = $2 WHERE id = $3 RETURNING id, owner_email, name', [to, note, parseInt(b.id, 10)])).rows[0];
         if (!z) return res.status(404).json({ success: false });
+        if (to === 'approved') await pool.query("UPDATE biz SET status = 'approved' WHERE parent_id = $1 AND status = 'pending'", [z.id]);   // its branches open with it
         log(z.id, a.adminEmail, 'status', to + (note ? ' · ' + note : ''));
         if (audit) audit(a.adminEmail, 'biz_' + to, z.owner_email, z.name + (note ? ' · ' + note : ''));
         sendNotice(a.adminEmail, z.owner_email, to === 'approved' ? '📱 ប្រព័ន្ធគ្រប់គ្រងហាង «' + z.name + '» ប្រើបានហើយ! បើកនៅ Menu › ប្រព័ន្ធគ្រប់គ្រង។'
@@ -714,6 +876,10 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
       if (act === 'give') {                                               // a gift / a fix: set the end date and the staff number by hand
         if (!a.isSuperAdmin) return res.status(403).json({ success: false, error: 'Only a Super Admin can do this.' });
         const days = Math.min(3650, Math.max(0, parseInt(b.days, 10) || 0)), staff = Math.min(200, Math.max(1, parseInt(b.staff, 10) || 1));
+        if (b.branches !== undefined && b.branches !== '') {             // 🎁 branches as a gift too (until the same day)
+          const nb = Math.min(60, Math.max(1, parseInt(b.branches, 10) || 1));
+          await pool.query("UPDATE biz SET branches = $1, branches_ends = NOW() + ($2 || ' days')::interval WHERE id = $3", [nb, String(days), parseInt(b.id, 10)]);
+        }
         const z = (await pool.query('UPDATE biz SET plan_ends = NOW() + ($1 || \' days\')::interval, staff_limit = $2 WHERE id = $3 RETURNING owner_email, name', [String(days), staff, parseInt(b.id, 10)])).rows[0];
         if (z && audit) audit(a.adminEmail, 'biz_give', z.owner_email, z.name + ' · ' + days + ' days · ' + staff + ' staff');
         return res.json({ success: true });

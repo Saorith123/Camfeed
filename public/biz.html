@@ -95,10 +95,17 @@ var EN = false; try { EN = localStorage.getItem('camfeed_lang') === 'en'; } catc
 var T = function (km, en) { return EN ? en : km; };
 var $ = function (id) { return document.getElementById(id); };
 var esc = window.esc;
-var st = { biz: null, role: '', perms: [], bal: null, products: [], today: null, tab: 'home', stockQ: '', stockCat: '' };
+var st = { biz: null, role: '', perms: [], bal: null, products: [], today: null, tab: 'home', stockQ: '', stockCat: '', branches: [], branch: null, bizId: null };
+// 🏬 the branch that is open (remembered on this phone)
+try { st.bizId = parseInt(localStorage.getItem('cf_biz_branch'), 10) || null; } catch (e) {}
+function setBranch(id) { st.bizId = id; try { localStorage.setItem('cf_biz_branch', String(id || '')); } catch (e) {} st.tab = 'home'; load(); window.scrollTo({ top: 0 }); }
 document.title = 'CamFeed - ' + T('គ្រប់គ្រងហាង', 'Shop management');
 
 async function api(path, body) {
+  if (st.bizId && !/\/api\/biz\/setup|\/api\/ad-wallet|\/api\/videos\//.test(path)) {   // every call is about the branch that is open
+    if (body) { if (body.bizId === undefined) body.bizId = st.bizId; }
+    else if (/^\/api\/biz\//.test(path) && !/[?&]bizId=/.test(path)) path += (path.indexOf('?') >= 0 ? '&' : '?') + 'bizId=' + st.bizId;
+  }
   try { var r = await fetch(path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : undefined); return await r.json(); }
   catch (e) { return { success: false, msg: T('បណ្ដាញមានបញ្ហា សូមព្យាយាមម្ដងទៀត', 'Network problem, please try again') }; }
 }
@@ -390,12 +397,115 @@ function draw() {
   if (!st.biz) { $('nav').style.display = 'none'; return setup(a); }
   if (st.biz.status && st.biz.status !== 'approved') { $('nav').style.display = 'none'; return waiting(a); }
   drawNav();
+  branchBar(a);
   ({ home: home, stock: stock, hist: hist, rep: rep, set: settings, pawn: pawnPage, repair: repairPage })[st.tab](a);
 }
 function drawNav() {
   var n = $('nav'); n.style.display = 'flex'; n.textContent = '';
   [['home', '🏠', T('ទំព័រដើម', 'Home')], ['stock', '📦', T('ស្តុក', 'Stock')], ['hist', '🧾', T('ប្រវត្តិ', 'History')]].concat(can('money') ? [['rep', '📊', T('របាយការណ៍', 'Reports')]] : []).concat(st.role === 'owner' ? [['set', '⚙️', T('ការកំណត់', 'Settings')]] : [])
     .forEach(function (t) { var b = el('button', st.tab === t[0] ? 'on' : '', '<span>' + t[1] + '</span>' + esc(t[2])); b.onclick = function () { st.tab = t[0]; draw(); window.scrollTo({ top: 0 }); }; n.appendChild(b); });
+}
+// 🏬 the branches: one tap to switch (the owner also sees ➕)
+function branchBar(a) {
+  var list = st.branches || [];
+  if (list.length < 2 && st.role !== 'owner') return;
+  var bar = el('div', 'chips'); bar.style.cssText = 'flex-wrap:nowrap;overflow-x:auto;margin-bottom:10px;padding-bottom:2px';
+  list.forEach(function (x) {
+    var b = el('button', 'chip' + (st.biz && x.id === st.biz.id ? ' on' : ''), (x.main ? '🏠 ' : '🏬 ') + esc(x.name) + (x.paused ? ' ⏸' : '')); b.type = 'button'; b.style.flex = '0 0 auto';
+    b.onclick = function () { if (!st.biz || x.id !== st.biz.id) setBranch(x.id); }; bar.appendChild(b);
+  });
+  if (st.role === 'owner') { var nb = el('button', 'chip', T('➕ សាខា', '➕ Branch')); nb.type = 'button'; nb.style.flex = '0 0 auto'; nb.onclick = function () { st.tab = 'set'; st.goBranches = true; draw(); }; bar.appendChild(nb); }
+  a.appendChild(bar);
+  if (st.branch && st.branch.paused) a.appendChild(el('div', 'banner e', '⏸ ' + (st.role === 'owner' ? T('សាខានេះផ្អាក ព្រោះលើសចំនួនសាខាក្នុងគម្រោង។ អាចមើលបាន តែកត់ថ្មីមិនបាន។ សូមជ្រើសគម្រោងនៅ ⚙️ ការកំណត់ › 🏬 សាខា។', 'This branch is paused: more branches than the plan allows. You can look, not record. Choose a plan in ⚙️ Settings › 🏬 Branches.') : T('សាខានេះផ្អាកបណ្ដោះអាសន្ន។ សូមប្រាប់ម្ចាស់ហាង។', 'This branch is paused for now. Please tell the owner.'))));
+}
+// 🏬 branches (owner, in ⚙️): the list, a new branch (copy the goods list or start empty), the branch plan (ABA)
+async function branchesCard(a) {
+  var c = el('div', 'card'); c.id = 'brCard'; a.appendChild(c); c.innerHTML = '<div class="h">🏬 ' + T('សាខា', 'Branches') + '</div><div class="empty">…</div>';
+  var d = await api('/api/biz/branches'), w = await api('/api/ad-wallet');
+  if (!d.success) { c.querySelector('.empty').textContent = T('មិនបាន', 'Failed'); return; }
+  c.innerHTML = '<div class="h">🏬 ' + T('សាខា', 'Branches') + '</div><div class="muted">' + T('សាខានីមួយៗមានស្តុក លុយ បញ្ចាំ ជួសជុល និងបុគ្គលិករបស់ខ្លួន។ 1 ហាង ឥតគិតថ្លៃ។ ប្រើបាន ', 'Each branch has its own stock, money, pawns, repairs and staff. 1 shop is free. You may have ') + d.allow + T(' សាខា', ' branches') +
+    (d.ends ? T(' (ដល់ថ្ងៃ ', ' (until ') + day(d.ends).slice(0, 5) + '/' + new Date(d.ends).getFullYear() + ')' : '') + '។</div>';
+  d.branches.forEach(function (x, i) {
+    var r = el('div', 'pr', '<div class="tx"><div class="nm">' + (x.main ? '🏠 ' : '🏬 ') + esc(x.name) + (x.paused ? ' <span class="muted">⏸ ' + T('ផ្អាក', 'paused') + '</span>' : '') + '</div><div class="sb">' + x.goods + T(' មុខទំនិញ', ' goods') + (x.main ? T(' · ហាងមេ', ' · main shop') : '') + '</div></div><div class="q">' + (i + 1) + '</div>');
+    r.onclick = function () { setBranch(x.id); }; c.appendChild(r);
+  });
+  // ➕ a new branch
+  var add = el('button', 'btn', T('➕ បង្កើតសាខាថ្មី', '➕ New branch')); c.appendChild(add);
+  var form = el('div'); c.appendChild(form);
+  add.onclick = function () {
+    form.textContent = ''; add.style.display = 'none';
+    form.appendChild(el('label', '', T('ឈ្មោះសាខា', 'Branch name'))); var nm = el('input'); nm.type = 'text'; nm.maxLength = 80; nm.value = st.biz.name + T(' សាខា ', ' branch ') + (d.branches.length + 1); form.appendChild(nm);
+    form.appendChild(el('label', '', T('📋 បញ្ជីទំនិញ', '📋 Goods list')));
+    var from = chooser(el('div'), [['', T('បង្កើតថ្មី (ទទេ)', 'Start empty')]].concat(d.branches.map(function (x) { return [String(x.id), T('ចម្លងពី ', 'Copy from ') + x.name]; })), String(st.biz.id)); form.appendChild(from);
+    form.appendChild(el('div', 'muted', T('ចម្លងតែឈ្មោះ តម្លៃ និងប្រភេទ · ចំនួនក្នុងស្តុកចាប់ពី 0 · ប្រភេទហាង និងមុខងារ ដូចហាងមេ', 'Only names, prices and groups are copied · stock starts at 0 · same kind and parts as the main shop')));
+    var go = el('button', 'btn', T('✅ បង្កើតសាខា', '✅ Create the branch')); form.appendChild(go);
+    go.onclick = async function () {
+      go.disabled = true; var r = await api('/api/biz/branch-new', { name: nm.value, copyFrom: from.get() || undefined }); go.disabled = false;
+      if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false);
+      toast(T('✅ បានបង្កើតសាខា', '✅ Branch created') + (r.copied ? ' · 📋 ' + r.copied : ''), true); setBranch(r.branch.id);
+    };
+  };
+  // 💳 the branch plan
+  var tiers = d.tiers || [];
+  if (tiers.length) {
+    c.appendChild(el('div', 'h', '💳 ' + T('គម្រោងសាខា', 'Branch plan')));
+    var opts = []; tiers.forEach(function (t, i) { if (t.month > 0) opts.push([i + ':month', t.from + '–' + t.to + T(' សាខា · 1 ខែ · $', ' branches · 1 month · $') + t.month]); if (t.year > 0) opts.push([i + ':year', t.from + '–' + t.to + T(' សាខា · 1 ឆ្នាំ · $', ' branches · 1 year · $') + t.year]); });
+    if (opts.length) {
+      var pick = chooser(el('div'), opts, opts[0][0]); c.appendChild(pick);
+      if (w.success && w.abaQr) c.appendChild(el('div', '', '<img src="' + esc(w.abaQr) + '" alt="ABA QR" style="display:block;width:220px;max-width:100%;margin:10px auto;border-radius:10px">'));
+      if (w.success && w.abaLink) { var al = el('a', 'btn g', T('📱 បើក ABA ដើម្បីបង់', '📱 Open ABA to pay')); al.href = w.abaLink; al.style.cssText = 'display:block;text-align:center;text-decoration:none'; c.appendChild(al); }
+      if (!(w.success && (w.abaQr || w.abaLink))) c.appendChild(el('div', 'muted', T('សូមទាក់ទង CamFeed តាម Telegram @Camfeed ដើម្បីទទួលព័ត៌មានបង់ប្រាក់។', 'Please contact CamFeed on Telegram @Camfeed for the payment details.')));
+      c.appendChild(el('label', '', T('រូបវិក្កយបត្រ', 'Receipt picture'))); var rc = el('div', 'pk', T('📷 ដាក់រូបវិក្កយបត្រ', '📷 Add the receipt')); c.appendChild(rc); var receipt = '';
+      rc.onclick = function () { pickPic(function (u) { if (u === null) { rc.textContent = '…'; return; } if (!u) { rc.textContent = T('❌ មិនបាន', '❌ Failed'); return; } receipt = u; rc.textContent = ''; rc.style.backgroundImage = "url('" + u.replace(/'/g, '%27') + "')"; }); };
+      c.appendChild(el('label', '', T('លេខប្រតិបត្តិការ (ស្រេចចិត្ត)', 'Transaction ID (optional)'))); var ref = el('input'); ref.type = 'text'; ref.maxLength = 80; c.appendChild(ref);
+      var send = el('button', 'btn', T('📨 ផ្ញើសំណើ', '📨 Send the request')); c.appendChild(send);
+      send.onclick = async function () { var v = pick.get().split(':'); send.disabled = true; var r = await api('/api/biz/branch-request', { tier: +v[0], period: v[1], receipt: receipt, ref: ref.value }); send.disabled = false;
+        if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); toast(T('✅ បានផ្ញើ! CamFeed នឹងពិនិត្យការបង់ប្រាក់។', '✅ Sent! CamFeed will check the payment.'), true); draw(); };
+    }
+  } else if (d.allow <= 1) c.appendChild(el('div', 'muted', T('ចង់បានសាខាបន្ថែម? សូមទាក់ទង CamFeed តាម Telegram @Camfeed។', 'Want more branches? Contact CamFeed on Telegram @Camfeed.')));
+  (d.requests || []).forEach(function (x) { c.appendChild(el('div', 'muted', day(x.created_at) + ' · ' + x.branches + T(' សាខា · ', ' branches · ') + (x.period === 'year' ? T('1 ឆ្នាំ', '1 year') : T('1 ខែ', '1 month')) + ' · $' + Number(x.usd) + ' · ' + (x.status === 'pending' ? T('⏳ កំពុងពិនិត្យ', '⏳ Being checked') : x.status === 'approved' ? T('✅ បានបើក', '✅ Started') : T('❌ មិនអនុម័ត', '❌ Not approved') + (x.note ? ' — ' + esc(x.note) : '')))); });
+  if (st.goBranches) { st.goBranches = false; setTimeout(function () { c.scrollIntoView({ behavior: 'smooth' }); }, 50); }
+}
+// 🚚 between branches (owner): goods (by number / IMEI) or money
+function moveSheet() {
+  var others = (st.branches || []).filter(function (x) { return x.id !== st.biz.id; });
+  sheet(T('🚚 ផ្ទេរទៅសាខាផ្សេង', '🚚 Move to another branch'), function (body, close) {
+    body.appendChild(el('div', 'muted', T('ពី «', 'From "') + esc(st.biz.name) + T('»', '"')));
+    body.appendChild(el('label', '', T('ទៅសាខា', 'To branch')));
+    var to = chooser(el('div'), others.map(function (x) { return [String(x.id), x.name]; }), others[0] ? String(others[0].id) : ''); body.appendChild(to);
+    body.appendChild(el('label', '', T('ផ្ទេរអ្វី', 'What')));
+    var box = el('div');
+    var what = chooser(el('div'), [['goods', T('📦 ទំនិញ', '📦 Goods')], ['money', T('💵 លុយ', '💵 Money')]], 'goods', function () { drawW(); }); body.appendChild(what); body.appendChild(box);
+    function drawW() {
+      box.textContent = '';
+      if (what.get() === 'money') {
+        var wc = walletCur(box, 'usd');
+        box.appendChild(el('label', '', T('ចូលកាបូបសាខានោះ', 'Into that branch\'s wallet'))); var tw = chooser(el('div'), [['cash', WAL.cash], ['bank', WAL.bank]], 'cash'); box.appendChild(tw);
+        box.appendChild(el('label', '', T('ចំនួនលុយ', 'Amount'))); var a = mon(); box.appendChild(a);
+        var go = el('button', 'btn', T('🚚 ផ្ទេរលុយ', '🚚 Move the money')); box.appendChild(go);
+        go.onclick = async function () { go.disabled = true; var r = await api('/api/biz/move-money', { toBiz: +to.get(), wallet: wc.w.get(), cur: wc.c.get(), toWallet: tw.get(), amount: a.value }); go.disabled = false;
+          if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); close(); toast(T('✅ បានផ្ទេរលុយ', '✅ Money moved'), true); load(); };
+        return;
+      }
+      var form = el('div');
+      productPicker(box, function (p) {
+        form.textContent = '';
+        form.appendChild(el('div', 'h', '📦 ' + esc(p.model) + T(' · នៅ ', ' · left ') + p.qty));
+        var qty = el('input'); qty.type = 'number'; qty.min = 0; qty.value = p.track_imei ? 0 : 1; var chosen = [];
+        if (p.track_imei) {
+          form.appendChild(el('label', '', T('ជ្រើស IMEI', 'Choose IMEI'))); var ib = el('div', 'imeis', '…'); form.appendChild(ib);
+          api('/api/biz/units?productId=' + p.id).then(function (u) { ib.textContent = ''; (u.imeis || []).forEach(function (im) { var l = el('label', '', '<input type="checkbox" value="' + esc(im) + '"> ' + esc(im)); l.querySelector('input').onchange = function () { chosen = [].map.call(ib.querySelectorAll('input:checked'), function (x) { return x.value; }); }; ib.appendChild(l); });
+            if (!(u.imeis || []).length) ib.appendChild(el('div', 'muted', T('គ្មាន IMEI', 'No IMEI'))); if (u.noImei > 0) { form.insertBefore(el('label', '', T('ចំនួនគ្មាន IMEI (នៅ ', 'Pieces without IMEI (left ') + u.noImei + ')'), qty); } });
+        } else form.appendChild(el('label', '', T('ចំនួន', 'Quantity')));
+        form.appendChild(qty);
+        var go = el('button', 'btn', T('🚚 ផ្ទេរទំនិញ', '🚚 Move the goods')); form.appendChild(go);
+        go.onclick = async function () { go.disabled = true; var r = await api('/api/biz/move-stock', { toBiz: +to.get(), productId: p.id, qty: qty.value, imeis: chosen }); go.disabled = false;
+          if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); close(); toast(T('✅ បានផ្ទេរទំនិញ', '✅ Goods moved'), true); load(); };
+      }, function (x) { return x.qty > 0; });
+      box.appendChild(form);
+    }
+    drawW();
+  });
 }
 // ⏳ every new shop is checked by CamFeed first
 function waiting(a) {
@@ -459,7 +569,7 @@ function home(a) {
    ['expense', '➖', T('ចំណាយ', 'Expense'), function () { moneySheet('expense'); }], ['transfer', '🔁', T('ផ្ទេរលុយ', 'Move money'), transferSheet],
    ['pawn', '💸', T('បញ្ចាំ', 'Pawn'), function () { st.tab = 'pawn'; draw(); window.scrollTo({ top: 0 }); }],
    ['repair', '🛠', T('ជួសជុល', 'Repairs'), function () { st.tab = 'repair'; draw(); window.scrollTo({ top: 0 }); }], ['', '🔍', T('រក IMEI', 'Find IMEI'), findSheet],
-   ['owner', '🏦', T('ដើមទុន', 'Capital'), capitalSheet]]
+   ['owner', '🏦', T('ដើមទុន', 'Capital'), capitalSheet], ['owner', '🚚', T('ផ្ទេរសាខា', 'Branch move'), function () { if ((st.branches || []).length < 2) { st.tab = 'set'; st.goBranches = true; draw(); return; } moveSheet(); }]]
     .forEach(function (x) { var F = st.biz.features || {}; if (x[0] === 'pawn' && !F.pawn) return; if (x[0] === 'repair' && !F.repair) return; if (x[2] === T('រក IMEI', 'Find IMEI') && !F.imei) return;
       if (x[0] === 'owner' ? st.role !== 'owner' : x[0] === 'repair' ? !(can('repair') || can('tech')) : x[0] && !can(x[0])) return; var b = el('button', '', '<span>' + x[1] + '</span>' + esc(x[2])); b.onclick = x[3]; qa.appendChild(b); });
   a.appendChild(qa);
@@ -506,10 +616,12 @@ function productMenu(p) {
 }
 var KIND = { sale: ['🛒', T('លក់', 'Sale')], buy: ['📥', T('ទិញចូល', 'Bought in')], income: ['➕', T('ចំណូល', 'Income')], expense: ['➖', T('ចំណាយ', 'Expense')], transfer: ['🔁', T('ផ្ទេរ', 'Move')], adjust: ['✏️', T('កែលុយ', 'Money set')],
   pawn_out: ['💸', T('ទទួលបញ្ចាំ', 'Pawn taken')], pawn_back: ['🔓', T('លស់ (ប្រាក់ដើម)', 'Redeemed (principal)')], pawn_int: ['💵', T('ការប្រាក់បញ្ចាំ', 'Pawn interest')], repair: ['🛠', T('ជួសជុល', 'Repair')],
-  capital: ['🏦', T('ដាក់ដើមទុន', 'Capital in')], draw: ['💼', T('ដកដើមទុន', 'Capital out')] };
+  capital: ['🏦', T('ដាក់ដើមទុន', 'Capital in')], draw: ['💼', T('ដកដើមទុន', 'Capital out')],
+  move_out: ['🚚', T('ផ្ទេរទំនិញចេញ', 'Goods moved out')], move_in: ['🚚', T('ទទួលទំនិញពីសាខា', 'Goods from a branch')], money_out: ['🚚', T('ផ្ទេរលុយចេញ', 'Money moved out')], money_in: ['🚚', T('ទទួលលុយពីសាខា', 'Money from a branch')] };
 var LOGK = { setup: T('ចាប់ផ្ដើម', 'Started'), settings: T('កែការកំណត់', 'Changed settings'), rate: T('ប្ដូរអត្រាប្ដូរប្រាក់', 'Changed the rate'), product_new: T('ទំនិញថ្មី', 'New goods'), product_edit: T('កែទំនិញ', 'Changed goods'),
   product_hide: T('លុបទំនិញ', 'Deleted goods'), member_add: T('បន្ថែមបុគ្គលិក', 'Added staff'), member_perms: T('ប្ដូរសិទ្ធិបុគ្គលិក', 'Changed staff rights'), member_remove: T('ដកបុគ្គលិក', 'Removed staff'), kind: T('CamFeed ប្ដូរប្រភេទហាង', 'CamFeed changed the kind of shop'), features: T('បើក/បិទមុខងារ', 'Turned parts on / off'),
-  pawn_settings: T('ការកំណត់បញ្ចាំ', 'Pawn settings'), pawn_forfeit: T('បញ្ចាំផុតកំណត់ → ហាង', 'Pawn not redeemed → shop'), repair_stock: T('ជួសជុលរួច → ស្តុក', 'Repaired → stock') };
+  pawn_settings: T('ការកំណត់បញ្ចាំ', 'Pawn settings'), pawn_forfeit: T('បញ្ចាំផុតកំណត់ → ហាង', 'Pawn not redeemed → shop'), repair_stock: T('ជួសជុលរួច → ស្តុក', 'Repaired → stock'),
+  branch_new: T('🏬 សាខាថ្មី', '🏬 New branch'), move_stock: T('🚚 ផ្ទេរទំនិញទៅសាខា', '🚚 Goods to a branch'), status: T('CamFeed ប្ដូរស្ថានភាព', 'CamFeed changed the status') };
 function hist(a) {
   var c = el('div', 'card'); a.appendChild(c);
   var mode = 'tx';
@@ -552,6 +664,10 @@ function voidTx(t) {
 function rep(a) {
   var c = el('div', 'card'); a.appendChild(c);
   var span = st.repSpan || 'day', sw = el('div'); c.appendChild(sw);
+  if (st.role === 'owner' && (st.branches || []).length > 1) {   // 📊 this branch / every branch together
+    var sw2 = el('div'); sw2.style.marginBottom = '8px'; c.insertBefore(sw2, sw);
+    chooser(sw2, [['one', '🏬 ' + st.biz.name], ['all', T('📊 គ្រប់សាខា', '📊 All branches')]], st.repAll ? 'all' : 'one', function (v) { st.repAll = v === 'all'; go(); });
+  }
   var rng = el('div', 'row2'); var f = el('input'), t = el('input'); f.type = t.type = 'date'; var now = new Date(); t.value = now.toISOString().slice(0, 10); now.setDate(1); f.value = now.toISOString().slice(0, 10);
   rng.appendChild(f); rng.appendChild(t); rng.style.marginTop = '8px'; c.appendChild(rng);
   var box = el('div'); c.appendChild(box);
@@ -559,7 +675,7 @@ function rep(a) {
   f.onchange = t.onchange = go;
   async function go() {
     rng.style.display = span === 'range' ? '' : 'none'; box.innerHTML = '<div class="empty">…</div>';
-    var r = await api('/api/biz/report?span=' + span + (span === 'range' ? '&from=' + f.value + '&to=' + t.value : ''));
+    var r = await api('/api/biz/report?span=' + span + (span === 'range' ? '&from=' + f.value + '&to=' + t.value : '') + (st.repAll ? '&all=1' : ''));
     if (!r.success) { box.innerHTML = '<div class="empty">' + T('មិនបាន', 'Failed') + '</div>'; return; }
     var d = r.report, R = st.biz.rate, row = function (k, v, cls) { return '<div class="pr" style="cursor:default"><div class="tx">' + k + '</div><div class="a ' + (cls || '') + '" style="font-weight:800">' + v + '</div></div>'; };
     box.innerHTML = row(T('🛒 លក់ (' + d.sale.n + ' ដង · ' + d.sale.qty + ' គ្រឿង)', '🛒 Sales (' + d.sale.n + ' · ' + d.sale.qty + ' pcs)'), fmt(d.sale.khr, 'khr') + ' + ' + fmt(d.sale.usd, 'usd')) +
@@ -574,6 +690,7 @@ function rep(a) {
       ((d.capital.khr || d.capital.usd || d.draw.khr || d.draw.usd) ? row(T('🏦 ដាក់ដើមទុន · ដកដើមទុន', '🏦 Capital in · out'), fmt(d.capital.khr, 'khr') + ' + ' + fmt(d.capital.usd, 'usd') + ' · ' + fmt(d.draw.khr, 'khr') + ' + ' + fmt(d.draw.usd, 'usd')) : '') +
       (d.capital_all && (d.capital_all.khr || d.capital_all.usd) ? row('<b>' + T('🏦 ដើមទុនសរុបក្នុងហាង', '🏦 Total capital in the shop') + '</b>', fmt(d.capital_all.khr, 'khr') + ' + ' + fmt(d.capital_all.usd, 'usd')) : '') +
       row(T('💸 ឲ្យបញ្ចាំចេញ · លស់ចូលវិញ', '💸 Pawn money out · back'), fmt(d.pawn_out.khr, 'khr') + ' · ' + fmt(d.pawn_back.khr, 'khr') + (d.pawn_out.usd || d.pawn_back.usd ? ' · ' + fmt(d.pawn_out.usd, 'usd') + ' · ' + fmt(d.pawn_back.usd, 'usd') : ''));
+    if (r.branches && r.branches.length) box.innerHTML += '<div class="h" style="margin-top:12px">🏬 ' + T('តាមសាខា', 'By branch') + '</div>' + r.branches.map(function (x) { return '<div class="muted">' + esc(x.name) + T(' — លក់ ', ' — sales ') + fmt(x.sales_usd, 'usd') + T(' · ចំណេញ ', ' · profit ') + fmt(x.profit_usd, 'usd') + '</div>'; }).join('');
     if (d.top && d.top.length) box.innerHTML += '<div class="h" style="margin-top:12px">🏆 ' + T('លក់ដាច់ជាងគេ', 'Best sellers') + '</div>' + d.top.map(function (x) { return '<div class="muted">' + esc(x.model) + ' — ' + x.qty + '</div>'; }).join('');
     if (d.exp_by && d.exp_by.length) box.innerHTML += '<div class="h" style="margin-top:12px">➖ ' + T('ចំណាយតាមប្រភេទ', 'Expenses by type') + '</div>' + d.exp_by.map(function (x) { return '<div class="muted">' + esc(x.cat || '—') + ' — ' + fmt(x.s, x.cur) + '</div>'; }).join('');
     if (r.low && r.low.length) box.innerHTML += '<div class="h" style="margin-top:12px">⚠️ ' + T('ជិតអស់ស្តុក', 'Running low') + '</div>' + r.low.map(function (x) { return '<div class="muted">' + esc(x.model) + ' — ' + x.qty + '</div>'; }).join('');
@@ -631,7 +748,7 @@ async function planCard(a) {
   (d.requests || []).forEach(function (x) { c.appendChild(el('div', 'muted', day(x.created_at) + ' · ' + (x.period === 'year' ? T('1 ឆ្នាំ', '1 year') : T('1 ខែ', '1 month')) + ' · $' + Number(x.usd) + ' · ' + (x.status === 'pending' ? T('⏳ កំពុងពិនិត្យ', '⏳ Being checked') : x.status === 'approved' ? T('✅ បានបើក', '✅ Started') : T('❌ មិនអនុម័ត', '❌ Not approved') + (x.note ? ' — ' + esc(x.note) : '')))); });
 }
 function settings(a) {
-  planCard(a); featuresCard(a);
+  planCard(a); branchesCard(a); featuresCard(a);
   var b = st.biz, c = el('div', 'card');
   c.innerHTML = '<div class="h">⚙️ ' + T('ហាង', 'Shop') + '</div><label>' + T('ឈ្មោះហាង', 'Shop name') + '</label><input type="text" id="gName" maxlength="80"><label>' + T('អត្រាប្ដូរប្រាក់ (1$ = ? ៛)', 'Exchange rate (1$ = ? ៛)') + '</label><input type="number" id="gRate">' +
     '<label>' + T('ប្រភេទទំនិញ (មួយបន្ទាត់ មួយ)', 'Goods groups (one per line)') + '</label><textarea id="gCats" rows="4"></textarea>' +
@@ -887,7 +1004,9 @@ function repairDetail(x, meta) {
 async function load() {
   var d = await api('/api/biz/me');
   if (!d.success) { toast(d.msg || T('បណ្ដាញមានបញ្ហា', 'Network problem'), false); return; }
+  if (d.biz && st.bizId && d.biz.id !== st.bizId) { st.bizId = null; try { localStorage.removeItem('cf_biz_branch'); } catch (e) {} }   // that branch is gone: the first one
   st.biz = d.biz; st.role = d.role; st.perms = d.perms || []; st.bal = d.balances; st.products = d.products || []; st.today = d.today; st.plan = d.plan;
+  st.branches = d.branches || []; st.branch = d.branch || null;
   if (st.tab === 'rep' && !can('money')) st.tab = 'home';
   draw();
 }
