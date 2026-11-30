@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 293;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 294;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
 // Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
@@ -1594,6 +1594,10 @@ app.get('/api/posts', async (req, res) => {
         op.feed_url AS orig_feed_url,
         op.video_secs AS orig_video_secs,
         op.media_aspect AS orig_media_aspect,
+        COALESCE(op.views_count, 0) AS orig_views_count,
+        (SELECT COUNT(*)::int FROM likes lo WHERE lo.post_id = op.id) AS orig_likes_count,
+        (SELECT COUNT(*)::int FROM comments co WHERE co.post_id = op.id) AS orig_comments_count,
+        (SELECT reaction_type FROM likes lo2 WHERE lo2.post_id = op.id AND lo2.user_email = $1 LIMIT 1) AS orig_user_reaction,
         op.created_at AS orig_created_at,
         op.privacy AS orig_privacy,
         ou.email AS orig_author_email,
@@ -1783,6 +1787,11 @@ app.get('/api/posts/:id', async (req, res) => {
       op.thumb_url as orig_thumb_url,
       op.feed_url as orig_feed_url,
       op.video_secs as orig_video_secs,
+      op.media_aspect as orig_media_aspect,
+      COALESCE(op.views_count, 0) as orig_views_count,
+      (SELECT COUNT(*)::int FROM likes lo WHERE lo.post_id = op.id) as orig_likes_count,
+      (SELECT COUNT(*)::int FROM comments co WHERE co.post_id = op.id) as orig_comments_count,
+      (SELECT reaction_type FROM likes lo2 WHERE lo2.post_id = op.id AND lo2.user_email = $2 LIMIT 1) as orig_user_reaction,
       op.created_at as orig_created_at,
       op.privacy as orig_privacy,
       ou.email as orig_author_email,

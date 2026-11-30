@@ -294,8 +294,10 @@ function createVisibility(pool) {
     if (!post || !post.orig_id) return post;
     const mine = String(post.orig_author_email || '').toLowerCase() === String(viewerEmail || '').toLowerCase();
     if (String(post.orig_privacy || 'public') !== 'public' && !mine) {
-      post.orig_id = null; post.orig_content = ''; post.orig_media_url = null; post.orig_media_type = null; post.orig_media_aspect = '';
+      post.orig_id = null; post.orig_content = ''; post.orig_media_url = null; post.orig_media_type = null; post.orig_media_aspect = ''; post.orig_likes_count = 0; post.orig_comments_count = 0; post.orig_user_reaction = null; post.orig_views_count = null;
     }
+    // 👁 a shared video: its views are counted on the original (the video is the same), so the share shows those views
+    if (post.orig_views_count != null) post.views_count = Math.max(Number(post.views_count) || 0, Number(post.orig_views_count) || 0);
     return post;
   }
   return { canViewPost, guardPost, postIdOfComment, scrubOriginal };
