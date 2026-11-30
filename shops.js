@@ -485,7 +485,7 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
 ${image ? `<meta property="og:image" content="${pubEsc(image)}"><meta name="twitter:image" content="${pubEsc(image)}">` : ''}<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/png" href="/icons/favicon-48.png"><link href="https://fonts.googleapis.com/css2?family=Battambang:wght@400;700;900&display=swap" rel="stylesheet">
 <style>*{box-sizing:border-box}body{margin:0;background:#f0f2f5;color:#050505;font-family:'Battambang',system-ui,sans-serif}
-.wrap{max-width:720px;margin:0 auto;padding-bottom:84px}.cv{height:170px;background:#cfd9e6 center/cover no-repeat}
+.wrap{max-width:720px;margin:0 auto;padding-bottom:24px}.cv{height:170px;background:#cfd9e6 center/cover no-repeat}.cv.none{height:60px;background:linear-gradient(135deg,#1877f2,#42a5f5)}
 .hd{background:#fff;padding:0 16px 14px;text-align:center;box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .lg{width:96px;height:96px;border-radius:50%;border:4px solid #fff;margin:-48px auto 0;display:block;object-fit:cover;background:#e4e6eb}
 .lg.t{display:flex;align-items:center;justify-content:center;font-size:40px;font-weight:900;color:#1877f2}
@@ -561,7 +561,7 @@ h1{font-size:22px;margin:8px 0 4px}.ab{white-space:pre-wrap;color:#444;font-size
       const btns = [tel ? `<a href="${pubEsc(tel)}">📞 ${pubEsc(s.phone)}</a>` : '', tg ? `<a href="${pubEsc(tg)}">✈️ Telegram</a>` : '', chat ? `<a href="${pubEsc(chat)}">💬 ឆាត CamFeed</a>` : '', s.map_url ? `<a href="${pubEsc(s.map_url)}">📍 ផែនទី</a>` : ''].filter(Boolean).join('');
       const fixed = '';   // no bar at the bottom: a guest's tap there took them away from the menu (call / chat stay at the top and on each product)
       const json = JSON.stringify(data).replace(/</g, '\\u003c').replace(/[\u2028\u2029]/g, '');
-      const body = `<div class="cv"${cover ? ` style="background-image:url('${pubEsc(cover)}')"` : ''}></div>
+      const body = `<div class="cv${cover ? '' : ' none'}"${cover ? ` style="background-image:url('${pubEsc(cover)}')"` : ''}></div>
         <div class="hd">${logo ? `<img class="lg" src="${pubEsc(logo)}" alt="">` : `<div class="lg t">${pubEsc(Array.from(s.name)[0] || '🛍')}</div>`}
         <h1 class="notranslate" translate="no">${pubEsc(s.name)}</h1>${s.about ? `<div class="ab">${pubEsc(s.about)}</div>` : ''}
         ${s.hours ? `<div class="mt">🕒 ${pubEsc(s.hours)}</div>` : ''}${s.address ? `<div class="mt">📍 ${pubEsc(s.address)}</div>` : ''}
