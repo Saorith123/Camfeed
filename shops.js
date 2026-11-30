@@ -559,7 +559,7 @@ h1{font-size:22px;margin:8px 0 4px}.ab{white-space:pre-wrap;color:#444;font-size
       const secs = groups.map((c, i) => `<div class="sec" id="c${i}" data-c="${i}">${named ? `<h2>${pubEsc(c || 'ផ្សេងៗ')}</h2>` : ''}<div class="grid">${byCat.get(c).map(card).join('')}</div></div>`).join('');
       const cats = named ? `<div class="cats"><button class="on" data-c="all">ចម្រុះ</button>${groups.map((c, i) => `<button data-c="${i}">${pubEsc(c || 'ផ្សេងៗ')}</button>`).join('')}</div>` : '';
       const btns = [tel ? `<a href="${pubEsc(tel)}">📞 ${pubEsc(s.phone)}</a>` : '', tg ? `<a href="${pubEsc(tg)}">✈️ Telegram</a>` : '', chat ? `<a href="${pubEsc(chat)}">💬 ឆាត CamFeed</a>` : '', s.map_url ? `<a href="${pubEsc(s.map_url)}">📍 ផែនទី</a>` : ''].filter(Boolean).join('');
-      const fixed = kinds.length && (tel || tg || chat) ? `<div class="fb">${tel ? `<a class="g" href="${pubEsc(tel)}">📞 ហៅ</a>` : ''}${tg || chat ? `<a href="${pubEsc(tg || chat)}">💬 កម្មង់</a>` : ''}</div>` : '';
+      const fixed = '';   // no bar at the bottom: a guest's tap there took them away from the menu (call / chat stay at the top and on each product)
       const json = JSON.stringify(data).replace(/</g, '\\u003c').replace(/[\u2028\u2029]/g, '');
       const body = `<div class="cv"${cover ? ` style="background-image:url('${pubEsc(cover)}')"` : ''}></div>
         <div class="hd">${logo ? `<img class="lg" src="${pubEsc(logo)}" alt="">` : `<div class="lg t">${pubEsc(Array.from(s.name)[0] || '🛍')}</div>`}
