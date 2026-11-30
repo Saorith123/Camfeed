@@ -23,8 +23,8 @@
     '.nav-menus .menu-btn.active .fillable{fill:currentColor}' +
     '.nav-menus .menu-btn.active #menuVideosPlay{fill:#fff}' +
     '.nav-menus .menu-btn .notif-badge{top:2px!important;right:calc(50% - 22px)!important}' +
-    '.top-left .unified-plus-btn{width:38px!important;height:38px!important;min-width:38px;border-radius:50%!important;background:#1877f2!important;box-shadow:0 2px 8px rgba(24,119,242,.35)!important;font-size:0!important;padding:0;border:none;display:flex;align-items:center;justify-content:center;cursor:pointer}' +
-    '.top-left .unified-plus-btn svg{width:22px;height:22px}' +
+    '.top-left .unified-plus-btn{width:32px!important;height:32px!important;min-width:32px;border-radius:50%!important;background:#1877f2!important;box-shadow:0 2px 8px rgba(24,119,242,.35)!important;font-size:0!important;padding:0;border:none;display:flex;align-items:center;justify-content:center;cursor:pointer}' +
+    '.top-left .unified-plus-btn svg{width:20px;height:20px}' +
     '.nav-menus .nv-party{flex-direction:column;gap:2px;background:none;border:none;cursor:pointer;flex:1;display:flex;align-items:center;justify-content:center;padding:4px 0;color:#7c3aed}' +
     '.nav-menus .nv-party .pill{width:56px;height:32px;border-radius:16px;background:linear-gradient(135deg,#7c3aed,#ec4899);display:flex;align-items:center;justify-content:center;box-shadow:0 3px 10px rgba(124,58,237,.35);transition:transform .15s}' +
     '.nav-menus .nv-party:hover .pill{transform:scale(1.06)}' +
@@ -58,15 +58,16 @@
       badges.forEach(function (x) { b.appendChild(x); });
     });
     var v = document.querySelector('#menuVideos path[fill]'); if (v) v.id = 'menuVideosPlay';
-    // ＋ (new post) goes up next to the name, like the app: [＋] CamFeed [menu]; the middle of the bar becomes 🎉 Party Room
+    // ＋ (new post) goes up right after the name, like the app: [menu] CamFeed [＋]; the middle of the bar becomes 🎉 Party Room
     var plus = document.querySelector('.nav-menus .unified-plus-btn'), left = document.querySelector('.top-bar-row1 .top-left'), logo = left && left.querySelector('.logo-nav');
     var menu = document.querySelector('.top-bar-row1 .menu-icon-btn');
     if (plus && left && logo) {
       var slot = plus.parentNode;
       plus.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>';
       plus.setAttribute('aria-label', KM ? 'បង្កើតការបង្ហោះ' : 'Create a post'); plus.title = KM ? 'បង្កើតការបង្ហោះ' : 'Create a post';
-      left.insertBefore(plus, left.firstChild);
-      if (menu) left.insertBefore(menu, logo.nextSibling);
+      // like the app: [menu] CamFeed [＋]
+      if (menu) left.insertBefore(menu, left.firstChild);
+      left.insertBefore(plus, logo.nextSibling);
       var party = document.createElement('button');
       party.type = 'button'; party.className = 'nv-party'; party.setAttribute('aria-label', KM ? 'បន្ទប់' : 'Rooms');
       party.innerHTML = '<span class="pill"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20 8.5 8.5l7 7z"/><path d="M14 4.5c.4 1.2.2 2.3-.6 3.2M19.5 10c-1.2-.4-2.3-.2-3.2.6M17 3.5v1.6M20.5 7h-1.6M12.5 2.8l.6.6"/></svg></span><span class="nv-lbl"></span>';
@@ -75,6 +76,9 @@
       if (slot && slot.classList.contains('center-plus-slot')) slot.parentNode.replaceChild(party, slot); else document.querySelector('.nav-menus').insertBefore(party, document.getElementById('menuFriends'));
     }
     if (menu) menu.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="2.2"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="2.2"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="2.2"/><rect x="13" y="13" width="7.5" height="7.5" rx="2.2"/></svg>';
+    // ☰ the menu opens the full Menu page (like the app), not the small list
+    if (menu) { menu.removeAttribute('onclick'); menu.setAttribute('aria-label', KM ? 'ម៉ឺនុយ' : 'Menu'); menu.title = KM ? 'ម៉ឺនុយ' : 'Menu';
+      menu.addEventListener('click', function (e) { e.preventDefault(); e.stopPropagation(); location.href = 'menu.html'; }); }
     var sb = document.querySelector('.top-bar-row1 .search-submit-btn');
     if (sb) sb.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" style="display:block"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 4.5 4.5"/></svg>';
     // 📱 a small screen: only the 🔍 button (like the app); a tap opens the search box over the bar

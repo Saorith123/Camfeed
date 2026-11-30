@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="km" data-native-dark>
+<head>
+<script src="auth-client.js"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#1877f2">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>CamFeed - Sound</title>
+<link rel="icon" type="image/png" href="logo-icon.png">
+<link href="https://fonts.googleapis.com/css2?family=Battambang:wght@400;700;900&family=Plus+Jakarta+Sans:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+/* 🎵 the page of one sound (like the app): its name and first owner, listen, 🔖 save it, and the public videos that use it */
+:root{--bg:#f0f2f5;--card:#fff;--text:#1c1e21;--muted:#65676b;--line:#e4e6eb;--chip:#e4e6eb;--primary:#1877f2}
+html[data-theme="dark"]{--bg:#18191a;--card:#242526;--text:#e4e6eb;--muted:#b0b3b8;--line:#3a3b3c;--chip:#3a3b3c;--primary:#2d88ff}
+*{box-sizing:border-box}html[data-theme="dark"]{color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--text);font-family:'Battambang','Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif}
+button{font-family:inherit;cursor:pointer}
+.top{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:calc(8px + env(safe-area-inset-top,0px)) 12px 8px;display:flex;align-items:center;gap:10px}
+.back{width:40px;height:40px;border-radius:50%;border:0;background:var(--chip);color:var(--text);font-size:20px}
+.top h1{margin:0;font-size:18px;font-weight:800}
+.wrap{max-width:680px;margin:0 auto;padding:12px}
+.head{background:var(--card);border-radius:16px;padding:14px;display:flex;gap:14px;align-items:center}
+.cov{width:96px;height:96px;border-radius:14px;background:#111 center/cover no-repeat;flex:0 0 auto;position:relative;border:0}
+.cov span{position:absolute;inset:0;margin:auto;width:42px;height:42px;border-radius:50%;background:rgba(0,0,0,.5);color:#fff;display:flex;align-items:center;justify-content:center;font-size:18px}
+.nm{font-weight:800;font-size:17px;word-break:break-word}.sub{color:var(--muted);font-size:13.5px;margin-top:3px}
+.btns{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}.b{border:0;border-radius:10px;padding:9px 14px;font-weight:700;background:var(--primary);color:#fff}.b.gray{background:var(--chip);color:var(--text)}
+.note{color:var(--muted);font-size:13px;margin-top:8px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin-top:12px}
+.grid a{aspect-ratio:9/14;background:#111 center/cover no-repeat;border-radius:6px;position:relative;display:block}
+.grid a span{position:absolute;left:5px;bottom:4px;color:#fff;font-size:12px;font-weight:700;text-shadow:0 1px 2px #000}
+.grid a b{position:absolute;left:5px;top:4px;background:#ef4444;color:#fff;font-size:10.5px;border-radius:5px;padding:1px 5px}
+.empty{text-align:center;color:var(--muted);padding:40px 10px}
+</style>
+</head>
+<body>
+<div class="top"><button class="back" id="back" type="button">←</button><h1 id="h"></h1></div>
+<div class="wrap" id="body"><div class="empty" id="msg"></div></div>
+<audio id="aud" preload="none"></audio>
+<script>
+(function () {
+  'use strict';
+  var EN = (function () { try { return localStorage.getItem('camfeed_lang') === 'en'; } catch (e) { return false; } })();
+  var L = { title: ['សំឡេង', 'Sound'], loading: ['⏳ កំពុងរៀបចំសំឡេង…', '⏳ Getting the sound ready…'], fail: ['បើកសំឡេងនេះមិនបាន', 'Could not open this sound'], orig: ['សំឡេងពីវីដេអូ', 'Sound from the video'],
+    videos: ['{0} វីដេអូ', '{0} videos'], save: ['🔖 រក្សាទុក', '🔖 Save'], saved: ['✅ បានរក្សាទុក', '✅ Saved'], use: ['🎥 ប្រើសំឡេងនេះ', '🎥 Use this sound'], useApp: ['ការថតជាមួយសំឡេងនេះ ធ្វើបានក្នុងកម្មវិធី CamFeed', 'Recording with this sound is done in the CamFeed app'],
+    noUse: ['ម្ចាស់មិនអនុញ្ញាតឱ្យអ្នកផ្សេងប្រើសំឡេងនេះទេ', 'The owner does not let others use this sound'], first: ['ដើម', 'Original'], cant: ['ចាក់សំឡេងនេះមិនបាន សូមព្យាយាមម្ដងទៀត', 'Could not play this sound, please try again'] };
+  var t = function (k) { return (L[k] || [k, k])[EN ? 1 : 0]; };
+  var $ = function (id) { return document.getElementById(id); };
+  var el = function (tag, cls, txt) { var e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+  var api = function (u, b) { return fetch(u, b ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) } : { cache: 'no-store' }).then(function (r) { return r.json(); }).catch(function () { return { success: false }; }); };
+  var compact = function (n) { n = Number(n) || 0; return n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : String(n); };
+  $('h').textContent = t('title'); document.title = 'CamFeed - ' + t('title');
+  $('back').onclick = function () { if (history.length > 1) history.back(); else location.href = 'videos.html'; };
+  var q = new URLSearchParams(location.search), id = parseInt(q.get('id'), 10) || 0, post = parseInt(q.get('post'), 10) || 0;
+  async function start() {
+    if (!id && post) {
+      $('msg').textContent = t('loading');
+      var d = await api('/api/sounds/original/' + post, {});
+      id = d && d.id || 0;
+      if (id) history.replaceState(null, '', 'sound.html?id=' + id);
+    }
+    if (!id) { $('msg').textContent = t('fail'); return; }
+    var p = await api('/api/sounds/' + id + '/page');
+    if (!p.success) { $('msg').textContent = p.error || t('fail'); return; }
+    draw(p);
+  }
+  function draw(p) {
+    var s = p.sound, body = $('body'); body.textContent = '';
+    var who = String(s.owner || '').trim();
+    var name = s.original ? (String(s.caption || '').trim() || (who ? who + ' - ' + t('orig') : t('orig'))) : String(s.title || '');
+    var h = el('div', 'head'), cov = el('button', 'cov'); cov.type = 'button';
+    if (/^https?:|^\//.test(String(s.cover || ''))) cov.style.backgroundImage = 'url("' + String(s.cover).replace(/"/g, '') + '")';
+    var play = el('span', '', '▶'); cov.appendChild(play);
+    var aud = $('aud');
+    cov.onclick = function () {
+      if (!aud.src) aud.src = s.url;
+      if (aud.paused) aud.play().then(function () { play.textContent = '❚❚'; }).catch(function () { alert(t('cant')); }); else { aud.pause(); play.textContent = '▶'; }
+    };
+    aud.onended = function () { play.textContent = '▶'; };
+    h.appendChild(cov);
+    var tx = el('div'); tx.style.cssText = 'flex:1;min-width:0';
+    tx.appendChild(el('div', 'nm', name));
+    var sub = [who && name.indexOf(who) < 0 ? who : '', String(t('videos')).replace('{0}', compact(s.videos))].filter(Boolean).join(' · ');
+    tx.appendChild(el('div', 'sub', sub));
+    var bt = el('div', 'btns');
+    var sv = el('button', 'b gray', s.saved ? t('saved') : t('save'));
+    sv.onclick = async function () { sv.disabled = true; var r = await api('/api/sounds/' + id + '/save', {}); sv.disabled = false; if (r.success) { s.saved = r.saved !== undefined ? !!r.saved : !s.saved; sv.textContent = s.saved ? t('saved') : t('save'); } };
+    bt.appendChild(sv);
+    tx.appendChild(bt);
+    if (s.canUse === false) tx.appendChild(el('div', 'note', t('noUse')));
+    h.appendChild(tx); body.appendChild(h);
+    var g = el('div', 'grid');
+    (p.posts || []).forEach(function (x, i) {
+      var a = el('a'); a.href = 'videos.html?v=' + x.id;
+      if (x.thumb) a.style.backgroundImage = 'url("' + String(x.thumb).replace(/"/g, '') + '")';
+      if (i === 0 && s.original) a.appendChild(el('b', '', t('first')));
+      a.appendChild(el('span', '', '▶ ' + compact(x.views)));
+      g.appendChild(a);
+    });
+    body.appendChild(g);
+  }
+  start();
+})();
+</script>
+</body>
+</html>

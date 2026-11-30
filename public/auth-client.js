@@ -178,9 +178,13 @@
 
   // ---- Dark mode: one switch for every page. Pages without their own dark colours are inverted (pictures / videos are turned back). ----
   (function () {
-    function apply(v) { try { document.documentElement.setAttribute('data-theme', v === 'dark' ? 'dark' : 'light'); } catch (e) {} }
-    var saved = 'light'; try { saved = localStorage.getItem('camfeed_theme') === 'dark' ? 'dark' : 'light'; } catch (e) {}
-    apply(saved);
+    // 'light' / 'dark' / 'auto' (follow the phone, like the app)
+    var mq = null; try { mq = window.matchMedia('(prefers-color-scheme: dark)'); } catch (e) {}
+    function mode() { try { var m = localStorage.getItem('camfeed_theme'); return m === 'dark' || m === 'auto' ? m : 'light'; } catch (e) { return 'light'; } }
+    function eff(m) { return m === 'auto' ? (mq && mq.matches ? 'dark' : 'light') : (m === 'dark' ? 'dark' : 'light'); }
+    function apply(m) { try { document.documentElement.setAttribute('data-theme', eff(m)); } catch (e) {} }
+    apply(mode());
+    try { if (mq) (mq.addEventListener ? mq.addEventListener('change', function () { if (mode() === 'auto') apply('auto'); }) : mq.addListener(function () { if (mode() === 'auto') apply('auto'); })); } catch (e) {}
     try {
       var st = document.createElement('style'); st.id = 'camfeed-dark-style';
       st.textContent = 'html[data-theme="dark"]:not([data-native-dark]){filter:invert(1) hue-rotate(180deg);background:#fff}' +
@@ -189,10 +193,11 @@
       (document.head || document.documentElement).appendChild(st);
     } catch (e) {}
     window.CamTheme = {
-      get: function () { try { return localStorage.getItem('camfeed_theme') === 'dark' ? 'dark' : 'light'; } catch (e) { return 'light'; } },
-      set: function (v) { try { localStorage.setItem('camfeed_theme', v === 'dark' ? 'dark' : 'light'); } catch (e) {} apply(v); }
+      get: function () { return eff(mode()); },                 // what is shown now: 'dark' / 'light'
+      mode: mode,                                               // what was chosen: 'light' / 'dark' / 'auto'
+      set: function (v) { v = v === 'dark' || v === 'auto' ? v : 'light'; try { localStorage.setItem('camfeed_theme', v); } catch (e) {} apply(v); }
     };
-    try { window.addEventListener('storage', function (e) { if (e.key === 'camfeed_theme') apply(e.newValue); }); } catch (e) {}   // another tab changed it
+    try { window.addEventListener('storage', function (e) { if (e.key === 'camfeed_theme') apply(mode()); }); } catch (e) {}   // another tab changed it
   })();
 
   window.CamAuth = { getToken: getToken, setToken: setToken, useAccount: useAccount, forgetAccount: forgetAccount, logout: function () {

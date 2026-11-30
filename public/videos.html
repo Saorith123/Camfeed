@@ -888,7 +888,8 @@
                     loadedReelVideoIds.add(String(v.wrapperPostId));
                 });
 
-                const newReelsHtml = videoItems.map(video => {
+                const newReelsHtml = videoItems.map((video, vi) => {
+                    const startNow = !appendReels && vi === 0;   // ⚡ only the first video downloads at once; the others wait (each one gets its turn as it comes near)
                     const uid = `${video.id}-${Math.random().toString(36).slice(2, 6)}`;
                     videoAuthorMap[video.id] = video.user_email;
                     videoReactionState[video.id] = {
@@ -900,7 +901,7 @@
 
                     return `
                         <div class="reel-item" id="reel-${uid}" data-post-id="${video.id}" onclick="toggleReelPlayPause('${uid}', event)">
-                            <video id="rvid-${uid}" src="${cleanVideoSrc}" data-video-src="${cleanVideoSrc}" data-earns="${video.author_earns ? '1' : '0'}" ${/^https:\/\//.test(video.thumb_url || '') ? `poster="${video.thumb_url}"` : ''} class="reel-video" loop playsinline webkit-playsinline x5-playsinline disablePictureInPicture disableremoteplayback preload="auto"
+                            <video id="rvid-${uid}" ${startNow ? `src="${cleanVideoSrc}"` : ''} data-video-src="${cleanVideoSrc}" data-earns="${video.author_earns ? '1' : '0'}" ${/^https:\/\//.test(video.thumb_url || '') ? `poster="${video.thumb_url}"` : ''} class="reel-video" loop playsinline webkit-playsinline x5-playsinline disablePictureInPicture disableremoteplayback preload="${startNow ? 'auto' : 'none'}"
                                 onloadedmetadata="handleReelMetadata('${uid}')" onloadeddata="reelHideLoading('${uid}')" onprogress="updateReelBuffer('${uid}')" oncanplay="reelHideLoading('${uid}')" onwaiting="reelShowLoading('${uid}')" onplaying="reelHideLoading('${uid}')" onerror="reelHideLoading('${uid}')"
                                 ontimeupdate="updateReelProgress('${uid}')"
                                 onplay="document.getElementById('reel-${uid}')?.classList.remove('is-paused'); const b=document.getElementById('rplay-${uid}'); if(b) b.innerHTML=YT_REEL_SVG.pause;"
@@ -987,6 +988,7 @@
                                     <div class="video-options-dropdown" id="videoOptions-${uid}" onclick="event.stopPropagation()">
                                         ${isOwn ? `<button onclick="deleteOwnVideo(${video.id}, '${uid}')" style="color:#fa383e;">🗑️ លុបវីដេអូនេះ</button>` : ''}
                                         <button onclick="saveVideoSound(${video.id}, '${uid}')">🎵 រក្សាទុកសំឡេង (Save sound)</button>
+                                        <button onclick="location.href='sound.html?post=${video.id}'">🎶 មើលសំឡេងនេះ និងវីដេអូដែលប្រើវា</button>
                                         <button onclick="openReportModal(${video.id})" style="color:#d93025;">🚩 រាយការណ៍វីដេអូ</button>
                                     </div>
                                 </div>
@@ -1842,6 +1844,21 @@
     });
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') sync(); else release(); });
     setInterval(sync, 15000);
+})();
+</script>
+<script>
+/* 🕘 "Videos I watched" (Menu): where I stopped in each video, the same list as the app (every ~10 s and when I move on) */
+(function () {
+  var sent = {};
+  function save(v, force) {
+    var it = v.closest && v.closest('.reel-item'); if (!it) return;
+    var id = parseInt(it.getAttribute('data-post-id'), 10); if (!id || !(v.duration > 0)) return;
+    var secs = Math.floor(v.currentTime || 0); if (secs < 2) return;
+    var now = Date.now(); if (!force && sent[id] && now - sent[id] < 10000) return; sent[id] = now;
+    try { fetch('/api/watch', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ post_id: id, secs: secs, duration: Math.floor(v.duration) }), keepalive: true }); } catch (e) {}
+  }
+  document.addEventListener('timeupdate', function (e) { if (e.target && e.target.classList && e.target.classList.contains('reel-video')) save(e.target, false); }, true);
+  document.addEventListener('pause', function (e) { if (e.target && e.target.classList && e.target.classList.contains('reel-video')) save(e.target, true); }, true);
 })();
 </script>
 </body>

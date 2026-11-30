@@ -1144,25 +1144,26 @@
       card.textContent = ''; list.textContent = ''; rec.textContent = '';
       card.appendChild(el('div', { class: 'at-h', text: AT('🧪 អ្នកសាកល្បង Google Play', '🧪 Google Play testers') }));
       card.appendChild(el('div', { style: 'color:#65676b;font-size:13px;line-height:1.6;margin-bottom:8px', text: AT('Google ត្រូវការអ្នកសាកល្បង 12 នាក់ ដែលចូលរួមជាប់គ្នា 14 ថ្ងៃ។ បិទភ្ជាប់ Gmail អ្នកសាកល្បងពី Play Console (មួយបន្ទាត់ មួយ)។ តារាងបង្ហាញថ្ងៃដែលម្នាក់ៗប្រើ App Android លើកដំបូង និងថ្ងៃដែលគ្រប់ 14 ថ្ងៃ (ប៉ាន់ស្មានពីការប្រើ App របស់យើង — បញ្ជី opt-in របស់ Google ជាអ្នកសម្រេច)។', 'Google needs 12 testers opted in for 14 days in a row. Paste the testers\' Gmail list from Play Console (one per line). The table shows the first day each used the Android app and when they reach 14 days (from our own app use — Google\'s opt-in list decides).') }));
-      var ta = el('textarea', { class: 'at-in', rows: '6', placeholder: 'tester1@gmail.com\ntester2@gmail.com' }); ta.value = (d.testers || []).map(function (t) { return t.email; }).join('\n'); card.appendChild(ta);
+      card.appendChild(el('div', { style: 'background:#fff7e6;border-radius:10px;padding:8px 10px;font-size:12.5px;color:#7a4b00;line-height:1.6;margin-bottom:8px', text: AT('💡 អ្នកខ្លះចូល CamFeed ដោយលេខទូរសព្ទ មិនមែន Gmail នោះទេ ទើបចេញ ❌។ ភ្ជាប់គណនីបាន ដោយសរសេរនៅជួរដដែល បន្ទាប់ពី Gmail៖ លេខ ID CamFeed 15 ខ្ទង់ ឬលេខទូរសព្ទ ឬអ៊ីមែល CamFeed។ ឧ. sok@gmail.com 012345678 · ❌ មិនមែនមានន័យថា Google មិនរាប់ទេ — Google រាប់តាម Gmail ដែល opt-in ប៉ុណ្ណោះ។', '💡 Some sign in to CamFeed with a phone number, not the Gmail — that is the ❌. Link the account on the same line after the Gmail: the 15-digit CamFeed ID, the phone, or the CamFeed e-mail. e.g. sok@gmail.com 012345678 · ❌ does not mean Google does not count them — Google counts the opted-in Gmail only.') }));
+      var ta = el('textarea', { class: 'at-in', rows: '6', placeholder: 'tester1@gmail.com\ntester2@gmail.com' }); ta.value = (d.testers || []).map(function (t) { return t.email + (t.link_key ? ' ' + t.link_key : ''); }).join('\n'); card.appendChild(ta);
       card.appendChild(el('button', { class: 'btn-sm', style: 'margin-top:8px', text: AT('💾 រក្សាទុកបញ្ជី', '💾 Save the list'), onclick: function () { adm('/api/admin/playtest', { action: 'save', emails: ta.value }).then(function (x) { if (x.success) draw(x); else alert(x.error || 'Failed'); }); } }));
       var n = (d.testers || []).length, ok = d.ready || 0;
       list.appendChild(el('div', { class: 'at-h', text: AT('📋 អ្នកសាកល្បង ', '📋 Testers ') + n + AT(' នាក់ · ✅ គ្រប់ 14 ថ្ងៃ៖ ', ' · ✅ 14 days reached: ') + ok + ' / 12' }));
       list.appendChild(el('div', { style: 'font-weight:800;margin-bottom:6px;color:' + (ok >= 12 ? '#176f35' : '#b45309'), text: ok >= 12 ? AT('✅ គ្រប់ 12 នាក់ហើយ — អាចចុច Apply for production នៅ Play Console', '✅ 12 reached — you can press Apply for production in Play Console') : AT('⏳ ត្រូវការ ', '⏳ Need ') + Math.max(0, 12 - ok) + AT(' នាក់ទៀត', ' more') }));
       (d.testers || []).forEach(function (t) {
-        var st = !t.account ? AT('❌ រកគណនី CamFeed មិនឃើញ (Gmail ខុស ឬមិនទាន់ចុះឈ្មោះ)', '❌ No CamFeed account (wrong Gmail or not signed up)')
+        var st = !t.account ? (t.link_key ? AT('❌ រកគណនីតាម «', '❌ No account for "') + t.link_key + AT('» មិនឃើញ', '"') : AT('❌ Gmail នេះមិនមែនជាគណនី CamFeed — ភ្ជាប់ដោយ ID ឬលេខទូរសព្ទ (មើល 💡)', '❌ This Gmail is not a CamFeed login — link by ID or phone (see 💡)'))
           : !t.first_day ? AT('⚠️ មិនទាន់បើក App Android ទេ', '⚠️ Has not opened the Android app')
           : t.ready ? AT('✅ គ្រប់ 14 ថ្ងៃ', '✅ 14 days reached') : AT('⏳ គ្រប់ថ្ងៃ ', '⏳ Ready on ') + dmy(t.ready_day);
         var late = t.last_day && d.today && (new Date(d.today) - new Date(t.last_day)) / 864e5 >= 3;
         list.appendChild(el('div', { style: 'border-bottom:1px solid #eee;padding:8px 0;font-size:13.5px' }, [
-          el('div', { style: 'font-weight:800', text: t.email + (t.name ? ' · ' + t.name : '') }),
+          el('div', { style: 'font-weight:800', text: t.email + (t.name ? ' · ' + t.name : '') + (t.linked ? ' 🔗' : '') }),
           el('div', { text: st }),
           el('div', { style: 'color:#65676b', text: AT('ចាប់ផ្ដើម ', 'First ') + dmy(t.first_day) + AT(' · ចុងក្រោយ ', ' · last ') + dmy(t.last_day) + AT(' · ប្រើ ', ' · used ') + t.d14 + AT('/14 ថ្ងៃចុងក្រោយ', '/14 last days') + (t.build ? ' · build ' + t.build : '') }),
           late ? el('div', { style: 'color:#b42318;font-size:12.5px', text: AT('⚠️ មិនបានបើក App ' , '⚠️ Has not opened the app for ') + Math.round((new Date(d.today) - new Date(t.last_day)) / 864e5) + AT(' ថ្ងៃហើយ — រំលឹកគាត់ឲ្យបើកប្រើ', ' days — remind them to use it') }) : null]));
       });
       rec.appendChild(el('div', { class: 'at-h', text: AT('📱 អ្នកប្រើ App Android 30 ថ្ងៃចុងក្រោយ (', '📱 Android app users, last 30 days (') + (d.androidUsers30 || 0) + ')' }));
       rec.appendChild(el('div', { style: 'color:#65676b;font-size:12.5px;margin-bottom:6px', text: AT('➕ = មិនទាន់នៅក្នុងបញ្ជីអ្នកសាកល្បង (អាចបន្ថែមក្នុង Play Console)', '➕ = not in the tester list yet (you can add them in Play Console)') }));
-      (d.recent || []).forEach(function (r) { rec.appendChild(el('div', { style: 'font-size:13px;padding:3px 0', text: (r.listed ? '✅ ' : '➕ ') + r.email + ' · ' + dmy(r.first_day) + ' → ' + dmy(r.last_day) + ' · ' + r.n + AT(' ថ្ងៃ', ' days') + (r.build ? ' · build ' + r.build : '') })); });
+      (d.recent || []).forEach(function (r) { rec.appendChild(el('div', { style: 'font-size:13px;padding:3px 0', text: (r.listed ? '✅ ' : '➕ ') + (r.name || r.email) + (r.pid ? ' · ID ' + r.pid : '') + ' · ' + dmy(r.first_day) + ' → ' + dmy(r.last_day) + ' · ' + r.n + AT(' ថ្ងៃ', ' days') + (r.build ? ' · build ' + r.build : '') })); });
     }
     adm('/api/admin/playtest', { action: 'list' }).then(function (d) { if (d.success) draw(d); else card.textContent = d.error || 'Failed'; });
   }

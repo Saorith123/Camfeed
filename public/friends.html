@@ -398,7 +398,7 @@
             try {
                 const [usersRes, postsRes] = await Promise.all([
                     fetch(`/api/users?email=${encodeURIComponent(currentUser.email)}`),
-                    fetch(`/api/posts?email=${encodeURIComponent(currentUser.email)}`)
+                    fetch(`/api/search-content?keyword=${encodeURIComponent(keyword)}&type=posts&limit=40`)   // 🔎 the server searches every post (words, tags, topics), like the app
                 ]);
                 const usersData = await usersRes.json();
                 const postsData = await postsRes.json();
@@ -417,11 +417,7 @@
                     } catch (e) {}
                 }
 
-                const allMatchedPosts = (postsData.posts || []).filter(p =>
-                    (p.content || '').toLowerCase().includes(q) ||
-                    `${p.first_name || ''} ${p.last_name || ''}`.toLowerCase().includes(q) ||
-                    ((p.ai_category || '') + ' ' + (window.cfCat ? cfCat(p.ai_category || '') : '')).toLowerCase().includes(q)
-                );
+                const allMatchedPosts = postsData.posts || [];
 
                 const matchedPhotos = allMatchedPosts.filter(p =>
                     p.media_type === 'image' || (p.media_url && p.media_url.includes('"type":"image"'))

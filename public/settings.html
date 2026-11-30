@@ -63,6 +63,7 @@ input:focus,select:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(4
 .row{display:flex;align-items:center;gap:14px;padding:12px 0;border-top:1px solid var(--line)}.row:first-child{border-top:0}
 .row .r-ic{width:40px;height:40px;border-radius:12px;background:var(--chip);display:inline-flex;align-items:center;justify-content:center;font-size:19px;flex-shrink:0}
 .row .r-main{flex:1;min-width:0}.row .r-title{font-weight:700;font-size:15px;word-break:break-word}.row .r-sub{font-size:13px;color:var(--muted);word-break:break-word}
+.item.has-seg{flex-wrap:wrap}.item .iseg{flex-basis:100%;display:flex;gap:6px;padding-left:54px}.item .iseg button{flex:1;border:0;background:var(--chip);color:var(--text);border-radius:10px;padding:8px 6px;font-weight:700;font-size:13.5px}.item .iseg button.on{background:var(--primary);color:#fff}
 .empty{text-align:center;color:var(--muted);padding:22px 8px;font-size:14px}.skeleton{color:var(--muted);padding:14px 0;font-size:14px}
 #toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom,0px));transform:translate(-50%,20px);opacity:0;pointer-events:none;z-index:80;background:#242526;color:#fff;padding:12px 18px;border-radius:12px;font-size:14.5px;font-weight:600;max-width:min(92vw,460px);text-align:center;transition:.25s}
 #toast.show{opacity:1;transform:translate(-50%,0)}#toast.err{background:#b3122a}#toast.ok{background:#176f35}
@@ -84,7 +85,10 @@ input:focus,select:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(4
 <section class="view" id="v-home">
 <div class="profile-card"><div class="avatar" id="avatar">?</div><div class="p-info"><p class="p-name" id="pName">…</p><p class="p-sub" id="pSub"></p><a class="btn small outline" id="viewProfileBtn" href="profile.html" data-i18n="viewProfile">មើលប្រវត្តិរូប</a></div></div>
 <div class="group" id="personalRows" style="margin-bottom:18px"></div>
-<div class="group-title" data-i18n="g_settings">ការកំណត់ និងឯកជនភាព</div><div class="group" id="homeRows"></div>
+<div class="group-title" data-i18n="g_prefs">ចំណូលចិត្ត</div><div class="group" id="prefRows"></div>
+<div class="group-title" data-i18n="g_notif">ការជូនដំណឹង</div><div class="group" id="notifRows"></div>
+<div class="group-title" data-i18n="g_privsec">ឯកជនភាព និងសុវត្ថិភាព</div><div class="group" id="homeRows"></div>
+<div class="group-title" data-i18n="g_info">ព័ត៌មានរបស់អ្នក</div><div class="group" id="infoRows"></div>
 <div class="group-title" data-i18n="g_help">ជំនួយ និងគោលការណ៍</div><div class="group" id="helpRows"></div>
 <div class="group-title"></div><div class="group" id="endRows"></div>
 </section>
@@ -156,6 +160,8 @@ input:focus,select:focus{border-color:var(--primary);box-shadow:0 0 0 3px rgba(4
 <section class="view" id="v-blocking"><div class="card"><h2 data-i18n="bl_t">អ្នកដែលបានហាមឃាត់</h2><p class="desc" data-i18n="bl_d">អ្នកដែលអ្នកបានហាមឃាត់ មិនអាចឃើញអ្នក ឬផ្ញើសារមកអ្នកបានទេ។</p>
 <div class="note" data-i18n="bl_note">ពេលអ្នកហាមឃាត់នរណាម្នាក់ ការតាមដានរវាងអ្នកទាំងពីរត្រូវបានដកចេញដោយស្វ័យប្រវត្តិ ទោះធ្លាប់តាមដានគ្នាក៏ដោយ។</div><div id="blockedList"><div class="skeleton" data-i18n="loading">កំពុងផ្ទុក…</div></div></div></section>
 
+<section class="view" id="v-tags"><div class="card"><div class="row"><span class="r-ic">🏷️</span><div class="r-main"><div class="r-title" data-i18n="tg_rev">ពិនិត្យមុនពេល Tag បង្ហាញលើប្រូហ្វាល</div><div class="r-sub" data-i18n="tg_rev_s">ពេលគេ Tag អ្នក អ្នកត្រូវយល់ព្រមសិន ទើបបង្ហាញលើប្រូហ្វាលរបស់អ្នក</div></div><span id="tagRevSw"></span></div></div>
+<div class="card"><h2 data-i18n="tg_wait">រង់ចាំការយល់ព្រមរបស់អ្នក</h2><div id="tagPending"><div class="skeleton" data-i18n="loading">កំពុងផ្ទុក…</div></div></div></section>
 <section class="view" id="v-activity"><div class="group" id="activityRows"></div></section>
 <section class="view" id="v-activitylist"><div class="card"><div class="seg" id="activitySeg"></div><div id="activityList"><div class="skeleton" data-i18n="loading">កំពុងផ្ទុក…</div></div><button type="button" class="btn secondary block hidden" id="activityMore" style="margin-top:12px" data-i18n="more">មើលបន្ថែម</button></div></section>
 
@@ -183,7 +189,7 @@ const ID_RE = /^1\d{14}$/;
 
 const T = {
 km: {
-title:'ការកំណត់',viewProfile:'មើលប្រវត្តិរូប',logout:'ចាកចេញ',loading:'កំពុងផ្ទុក…',g_settings:'ការកំណត់ និងឯកជនភាព',g_help:'ជំនួយ និងគោលការណ៍',
+title:'ការកំណត់',viewProfile:'មើលប្រវត្តិរូប',logout:'ចាកចេញ',loading:'កំពុងផ្ទុក…',g_settings:'ការកំណត់ និងឯកជនភាព',g_prefs:'ចំណូលចិត្ត',v_tags:'Tag',tg_s:'ពិនិត្យ Tag មុនបង្ហាញ និងការ Tag ដែលរង់ចាំ',tg_rev:'ពិនិត្យមុនពេល Tag បង្ហាញលើប្រូហ្វាល',tg_rev_s:'ពេលគេ Tag អ្នក អ្នកត្រូវយល់ព្រមសិន ទើបបង្ហាញលើប្រូហ្វាលរបស់អ្នក',tg_wait:'រង់ចាំការយល់ព្រមរបស់អ្នក',tg_none:'មិនមាន Tag ដែលរង់ចាំទេ',tg_ok:'យល់ព្រម',tg_no:'បដិសេធ',tg_by:'{0} បាន Tag អ្នក',g_notif:'ការជូនដំណឹង',g_privsec:'ឯកជនភាព និងសុវត្ថិភាព',g_info:'ព័ត៌មានរបស់អ្នក',theme_t:'រូបរាង',theme_s:'ភ្លឺ ងងឹត ឬតាមទូរស័ព្ទរបស់អ្នក',th_light:'☀️ ភ្លឺ',th_dark:'🌙 ងងឹត',th_auto:'📱 តាមទូរស័ព្ទ',lang_t:'ភាសា',lang_s:'ភាសាដែលបង្ហាញលើ CamFeed',vf_t:'គណនីផ្លូវការ និងប្រភេទគណនី',vf_s:'សុំសញ្ញា ✔ ឬប្ដូរជាគណនីអាជីវកម្ម ស្ថាប័ន បុគ្គលល្បី',g_help:'ជំនួយ និងគោលការណ៍',
 save:'រក្សាទុក',copy:'ចម្លង',copied:'បានចម្លងហើយ',cancel:'បោះបង់',confirm:'បញ្ជាក់',retry:'ព្យាយាមម្តងទៀត',open:'បើក',more:'មើលបន្ថែម',soon:'ឆាប់ៗនេះ',
 qr_t:'QR code របស់ខ្ញុំ និងស្កេន',qr_s:'ឱ្យមិត្តស្កេនដើម្បីតាមដាន និងជជែក ឬស្កេនរបស់គេ',dark_t:'Dark mode',dark_s:'ប្តូរទៅពណ៌ងងឹត ទូទាំង website',active_t:'ស្ថានភាពអនឡាញ (Active status)',active_s:'បង្ហាញនៅពេលអ្នកអនឡាញ។ បើបិទ អ្នកក៏មិនឃើញស្ថានភាពអ្នកដទៃដែរ',
 nav_login:'ការចូល និងសុវត្ថិភាព',nav_login_s:'ឈ្មោះ លេខទូរស័ព្ទ ពាក្យសម្ងាត់ ឧបករណ៍ដែលបានចូល',nav_privacy:'ឯកជនភាព',nav_privacy_s:'អ្នកណាអាចឃើញព័ត៌មានរបស់អ្នក',
@@ -223,7 +229,7 @@ del_conf_t:'លុបគណនីជារៀងរហូត?',del_conf_b:'ទ�
 app_t:'កម្មវិធី CamFeed',app_d:'ដំឡើង CamFeed លើអេក្រង់ដើមដើម្បីបើកបានលឿន។',app_install:'📲 ដំឡើងកម្មវិធី',app_installed:'✓ បានដំឡើងរួចហើយ',app_ios:'ក្នុង Safari ចុចប៊ូតុង «ចែករំលែក» (Share) រួចជ្រើស «បន្ថែមទៅអេក្រង់ដើម» (Add to Home Screen)',app_other:'ក្នុងម៉ឺនុយរបស់ browser សូមជ្រើស «ដំឡើងកម្មវិធី» ឬ «បន្ថែមទៅអេក្រង់ដើម»។',about_line:'បណ្តាញសង្គមសម្រាប់ជនជាតិខ្មែរ',
 err_net:'មានបញ្ហាក្នុងការភ្ជាប់ទៅ Server',err_generic:'មានបញ្ហា សូមព្យាយាមម្តងទៀត'},
 en: {
-title:'Settings',viewProfile:'View profile',logout:'Log out',loading:'Loading…',g_settings:'Settings & privacy',g_help:'Help & policies',
+title:'Settings',viewProfile:'View profile',logout:'Log out',loading:'Loading…',g_settings:'Settings & privacy',g_prefs:'Preferences',v_tags:'Tags',tg_s:'Review tags before they show, and tags waiting for you',tg_rev:'Review tags before they show on your profile',tg_rev_s:'When somebody tags you, you approve it first before it shows on your profile',tg_wait:'Waiting for your approval',tg_none:'No tags are waiting',tg_ok:'Approve',tg_no:'Decline',tg_by:'{0} tagged you',g_notif:'Notifications',g_privsec:'Privacy and security',g_info:'Your information',theme_t:'Appearance',theme_s:'Light, dark, or the same as your phone',th_light:'☀️ Light',th_dark:'🌙 Dark',th_auto:'📱 Phone',lang_t:'Language',lang_s:'The language CamFeed is shown in',vf_t:'Official account and account type',vf_s:'Ask for the ✔ or switch to a business, organisation or public-figure account',g_help:'Help & policies',
 save:'Save',copy:'Copy',copied:'Copied',cancel:'Cancel',confirm:'Confirm',retry:'Try again',open:'Open',more:'Show more',soon:'Coming soon',
 qr_t:'My QR code & scan',qr_s:'Let friends scan to follow and chat, or scan theirs',dark_t:'Dark mode',dark_s:'Dark colours across the whole website',active_t:'Active status',active_s:'Show when you are online. When off, you also cannot see when others are online',
 nav_login:'Login and security',nav_login_s:'Name, phone, password, devices',nav_privacy:'Privacy',nav_privacy_s:'Who can see your details',
@@ -304,18 +310,40 @@ function buildRow(r){
   const sub=typeof r.s==='function'?r.s():(r.s?t(r.s):'');if(sub)tx.appendChild(el('span','s',sub));node.appendChild(tx);
   if(r.sw){const sw=makeSwitch(r.sw.get(),r.sw.set,t(r.t));node.appendChild(sw);}
   else if(isLink&&!r.noChev)node.appendChild(el('span','chev','›'));
+  if(r.seg){node.classList.add('has-seg');const g=el('div','iseg');const cur=r.seg.get();r.seg.opts.forEach(([v,lb])=>{const b=el('button',v===cur?'on':'',t(lb)||lb);b.type='button';b.addEventListener('click',(e)=>{e.stopPropagation();g.querySelectorAll('button').forEach((x)=>x.classList.remove('on'));b.classList.add('on');r.seg.set(v);});g.appendChild(b);});node.appendChild(g);}
   if(r.go)node.addEventListener('click',()=>go(r.go));if(r.act)node.addEventListener('click',r.act);
   return node;}
 function fillRows(id,rows){const box=$(id);if(!box)return;box.textContent='';rows.forEach((r)=>box.appendChild(buildRow(r)));}
 const mailto=(subject)=>'mailto:support@camfeedkh.com?subject='+encodeURIComponent(subject);
+let tagRev=false;
+async function loadTags(){
+  const sw=$('tagRevSw');sw.textContent='';
+  const a=await api('/api/settings/tags');if(a.ok&&a.data&&a.data.success)tagRev=!!a.data.review;
+  sw.appendChild(makeSwitch(tagRev,async(on)=>{const r=await api('/api/settings/tags',jsonOpts('PUT',{review:on}));if(r.ok){tagRev=on;toast(t('pr_saved'),'ok');return true;}toast(t('pr_fail'),'err');return false;},t('tg_rev')));
+  const box=$('tagPending');box.textContent='';
+  const d=await api('/api/tags/pending');const list=(d.ok&&d.data&&d.data.posts)||[];
+  if(!list.length){box.appendChild(el('div','empty',t('tg_none')));return;}
+  list.forEach((p)=>{const row=el('div','person');const av=el('div','avatar');fillAvatar(av,p);row.appendChild(av);
+    const mid=el('div','nm');mid.appendChild(el('div','',t('tg_by').replace('{0}',`${p.first_name||''} ${p.last_name||''}`.trim())));
+    const sub=el('div','');sub.style.cssText='font-weight:400;font-size:13px;color:var(--muted);cursor:pointer';sub.textContent=String(p.content||'').slice(0,90)||'📷';sub.onclick=()=>{location.href='feed.html?post='+p.id;};mid.appendChild(sub);row.appendChild(mid);
+    const ok=el('button','btn small',t('tg_ok'));const no=el('button','btn small secondary',t('tg_no'));
+    const act=async(yes)=>{ok.disabled=no.disabled=true;const r=await api('/api/tags/'+p.id+'/'+(yes?'accept':'decline'),jsonOpts('POST',{}));if(r.ok){row.remove();if(!box.children.length)box.appendChild(el('div','empty',t('tg_none')));}else{ok.disabled=no.disabled=false;toast(t('pr_fail'),'err');}};
+    ok.onclick=()=>act(true);no.onclick=()=>act(false);row.appendChild(ok);row.appendChild(no);box.appendChild(row);});
+}
 function renderAllRows(){
   fillRows('personalRows',[{ic:'👤',t:'lg_details',s:'lg_details_s',go:'details'}]);
+  const setLang=(v)=>{if(v===lang)return;lang=v;try{localStorage.setItem('camfeed_lang',lang);}catch(e){}if(window.CamI18n&&CamI18n.lang()!==lang){location.reload();return;}applyLang();};
+  fillRows('prefRows',[
+    {ic:'🎨',t:'theme_t',s:'theme_s',seg:{opts:[['light','th_light'],['dark','th_dark'],['auto','th_auto']],get:()=>window.CamTheme&&CamTheme.mode?CamTheme.mode():'light',set:(v)=>{if(window.CamTheme)CamTheme.set(v);}}},
+    {ic:'🌐',t:'lang_t',s:'lang_s',seg:{opts:[['km','🇰🇭 ខ្មែរ'],['en','🇺🇸 English']],get:()=>lang,set:setLang}}]);
+  fillRows('notifRows',[{ic:'🔔',t:'nav_notifications',s:'nav_notifications_s',go:'notifications'}]);
   fillRows('homeRows',[
-    {ic:'🔳',t:'qr_t',s:'qr_s',href:'qr.html'},
-    {ic:'🌙',t:'dark_t',s:'dark_s',sw:{get:()=>window.CamTheme&&CamTheme.get()==='dark',set:async(on)=>{if(window.CamTheme)CamTheme.set(on?'dark':'light');return true;}}},
+    {ic:'🔒',t:'nav_privacy',s:'nav_privacy_s',go:'privacy'},
     {ic:'🟢',t:'active_t',s:'active_s',sw:{get:()=>activeOn,set:async(on)=>{const r=await api('/api/settings/active-status',jsonOpts('PUT',{show:on}));if(r.ok){activeOn=on;toast(t('pr_saved'),'ok');return true;}toast(t('pr_fail'),'err');return false;}}},
-    {ic:'🔐',t:'nav_login',s:'nav_login_s',go:'login'},{ic:'🔒',t:'nav_privacy',s:'nav_privacy_s',go:'privacy'},{ic:'🔔',t:'nav_notifications',s:'nav_notifications_s',go:'notifications'},
-    {ic:'🚫',t:'nav_blocking',s:'nav_blocking_s',go:'blocking'},{ic:'🕘',t:'nav_activity',s:'nav_activity_s',go:'activity'},{ic:'📦',t:'nav_data',s:'nav_data_s',go:'data'}]);
+    {ic:'🚫',t:'nav_blocking',s:'nav_blocking_s',go:'blocking'},{ic:'🏷️',t:'v_tags',s:'tg_s',go:'tags'},{ic:'🔐',t:'nav_login',s:'nav_login_s',go:'login'}]);
+  fillRows('infoRows',[
+    {ic:'🔳',t:'qr_t',s:'qr_s',href:'qr.html'},{ic:'✔',t:'vf_t',s:'vf_s',href:'verify.html'},
+    {ic:'🕘',t:'nav_activity',s:'nav_activity_s',go:'activity'},{ic:'📦',t:'nav_data',s:'nav_data_s',go:'data'}]);
   fillRows('loginRows',[
     
     {ic:'📱',t:'lg_contact',s:()=>me.contact_mail||'—',go:'contact'},{ic:'🔑',t:'lg_pw',s:'lg_pw_s',go:'password'},
@@ -331,16 +359,16 @@ function renderAllRows(){
 }
 
 // ---------------------------------------------------------------- views
-const VIEWS={home:'v-home',login:'v-login',details:'v-details',contact:'v-contact',password:'v-password',twofa:'v-twofa',devices:'v-devices',privacy:'v-privacy',notifications:'v-notifications',blocking:'v-blocking',activity:'v-activity','activity-reactions':'v-activitylist','activity-shares':'v-activitylist','activity-comments':'v-activitylist','activity-posts':'v-activitylist',data:'v-data',install:'v-install',about:'v-about'};
+const VIEWS={home:'v-home',login:'v-login',details:'v-details',contact:'v-contact',password:'v-password',twofa:'v-twofa',devices:'v-devices',privacy:'v-privacy',notifications:'v-notifications',blocking:'v-blocking',activity:'v-activity','activity-reactions':'v-activitylist','activity-shares':'v-activitylist','activity-comments':'v-activitylist','activity-posts':'v-activitylist',data:'v-data',tags:'v-tags',install:'v-install',about:'v-about'};
 const PARENT={login:'home',details:'home',contact:'login',password:'login',twofa:'login',devices:'login',privacy:'home',notifications:'home',blocking:'home',activity:'home','activity-reactions':'activity','activity-shares':'activity','activity-comments':'activity','activity-posts':'activity',data:'home',install:'home',about:'home'};
-const TITLE_KEY={home:'v_home',login:'v_login',details:'v_details',contact:'v_contact',password:'v_password',twofa:'v_twofa',devices:'v_devices',privacy:'v_privacy',notifications:'v_notifications',blocking:'v_blocking',activity:'v_activity','activity-reactions':'ac_reactions','activity-shares':'ac_shares','activity-comments':'ac_comments','activity-posts':'ac_posts',data:'v_data',install:'v_install',about:'v_about'};
+const TITLE_KEY={home:'v_home',login:'v_login',details:'v_details',contact:'v_contact',password:'v_password',twofa:'v_twofa',devices:'v_devices',privacy:'v_privacy',notifications:'v_notifications',blocking:'v_blocking',activity:'v_activity','activity-reactions':'ac_reactions','activity-shares':'ac_shares','activity-comments':'ac_comments','activity-posts':'ac_posts',data:'v_data',tags:'v_tags',install:'v_install',about:'v_about'};
 let current='home';
 function depth(){return (history.state&&history.state.d)||0;}
 function go(name){if(location.hash==='#'+name){show(name);return;}history.pushState({d:depth()+1},'','#'+name);show(name);}
 function show(name){if(!VIEWS[name])name='home';current=name;
 document.querySelectorAll('.view').forEach((v)=>v.classList.toggle('active',v.id===VIEWS[name]));
 $('viewTitle').textContent=t(TITLE_KEY[name]);window.scrollTo({top:0});
-if(name==='privacy')renderPrivacy();if(name==='blocking')loadBlocked();if(name==='notifications')loadNotifications();if(name==='devices')loadSessions();
+if(name==='privacy')renderPrivacy();if(name==='blocking')loadBlocked();if(name==='notifications')loadNotifications();if(name==='devices')loadSessions();if(name==='tags')loadTags();
 if(name.indexOf('activity-')===0)openActivity(name.slice(9));if(name==='install')renderInstall();}
 window.addEventListener('popstate',()=>show(location.hash.replace('#','')||'home'));
 $('backBtn').addEventListener('click',()=>{if(current==='home'){if(document.referrer&&document.referrer.indexOf(location.origin)===0&&history.length>1)history.back();else location.href='feed.html';}else if(depth()>0)history.back();else{const par=PARENT[current]||'home';history.replaceState({d:0},'','#'+par);show(par);}});

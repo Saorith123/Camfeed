@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="km" data-native-dark>
+<head>
+<script src="auth-client.js"></script>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#1877f2">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>CamFeed - Menu</title>
+<link rel="icon" type="image/png" href="logo-icon.png">
+<link href="https://fonts.googleapis.com/css2?family=Battambang:wght@400;700;900&family=Plus+Jakarta+Sans:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+/* ☰ Menu: one page, the same as the phone app's Menu (profile, two big tiles, rows with a short line under each) */
+:root{--bg:#f0f2f5;--card:#fff;--text:#1c1e21;--muted:#65676b;--line:#e4e6eb;--hover:#f2f3f5;--chip:#e4e6eb;--primary:#1877f2;--danger:#e41e3f;--shadow:0 1px 3px rgba(0,0,0,.08)}
+html[data-theme="dark"]{--bg:#18191a;--card:#242526;--text:#e4e6eb;--muted:#b0b3b8;--line:#3a3b3c;--hover:#303132;--chip:#3a3b3c;--primary:#2d88ff;--danger:#ff5468;--shadow:0 1px 3px rgba(0,0,0,.5)}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}html[data-theme="dark"]{color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--text);font-family:'Battambang','Plus Jakarta Sans',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;line-height:1.45}
+a{color:inherit;text-decoration:none}button{font-family:inherit;cursor:pointer}.hidden{display:none!important}
+.top{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:calc(8px + env(safe-area-inset-top,0px)) 12px 8px;display:flex;align-items:center;gap:10px}
+.back{width:40px;height:40px;border-radius:50%;border:0;background:var(--chip);color:var(--text);font-size:20px;display:flex;align-items:center;justify-content:center}
+.top h1{margin:0;font-size:20px;font-weight:800;flex:1}
+.wrap{max-width:640px;margin:0 auto;padding:12px 12px calc(40px + env(safe-area-inset-bottom,0px))}
+.card{background:var(--card);border-radius:14px;box-shadow:var(--shadow);overflow:hidden;margin-bottom:12px}
+.me{display:flex;align-items:center;gap:12px;padding:12px 14px}
+.me img{width:48px;height:48px;border-radius:50%;object-fit:cover;background:var(--chip);flex-shrink:0}
+.me .nm{font-weight:800;font-size:16.5px;word-break:break-word}.me .sb{color:var(--muted);font-size:13px}
+.tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+.tile{background:var(--card);border-radius:14px;box-shadow:var(--shadow);padding:14px;display:flex;flex-direction:column;gap:6px;min-height:118px}
+.tile .ic{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;font-size:21px}
+.tile b{font-size:15px;line-height:1.3}.tile small{color:var(--muted);font-size:12.5px;line-height:1.35}
+.row{display:flex;align-items:center;gap:12px;width:100%;padding:12px 14px;border:0;border-top:1px solid var(--line);background:transparent;color:var(--text);text-align:left;font-size:15px}
+.card .row:first-child{border-top:0}.row:hover,.tile:hover,.me:hover{background:var(--hover)}
+.row .ic{width:38px;height:38px;border-radius:50%;background:var(--chip);display:flex;align-items:center;justify-content:center;font-size:19px;flex-shrink:0}
+.row .tx{flex:1;min-width:0}.row .t{display:block;font-weight:700}.row .s{display:block;font-size:12.5px;color:var(--muted)}
+.row .chev{color:var(--muted);font-size:22px}.badge{background:var(--primary);color:#fff;font-size:11px;font-weight:800;border-radius:10px;padding:1px 7px}
+.accs{display:none;border-top:1px solid var(--line);background:var(--bg)}.accs.open{display:block}
+.acc{display:flex;align-items:center;gap:10px;padding:9px 14px 9px 24px}.acc img{width:36px;height:36px;border-radius:50%;object-fit:cover;background:var(--chip)}
+.acc .tx{flex:1;min-width:0;font-weight:700;font-size:14px}.acc .tx small{display:block;color:var(--muted);font-weight:500;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.acc .x{border:0;background:transparent;color:var(--muted);font-size:16px;width:32px;height:32px;border-radius:50%}.acc .ok{color:var(--primary);font-weight:800}
+.out{width:100%;border:0;border-radius:12px;background:var(--card);box-shadow:var(--shadow);color:var(--danger);font-weight:800;font-size:16px;padding:13px;margin-top:4px}
+.dlg{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:16px;z-index:20}
+.dlg .box{background:var(--card);color:var(--text);border-radius:16px;padding:20px;width:100%;max-width:380px}
+.dlg h3{margin:0 0 10px;font-size:17px}.dlg input{width:100%;padding:11px 12px;border:1px solid var(--line);border-radius:10px;font-size:15px;margin-bottom:10px;background:var(--bg);color:var(--text);font-family:inherit}
+.dlg .err{color:var(--danger);font-size:13px;min-height:18px;margin-bottom:6px}.dlg .act{display:flex;gap:8px;justify-content:flex-end}
+.btn{border:0;border-radius:10px;padding:10px 16px;font-weight:700;font-size:14.5px;background:var(--primary);color:#fff}.btn.gray{background:var(--chip);color:var(--text)}.btn.red{background:var(--danger)}
+@media(min-width:700px){.wrap{padding-top:18px}}
+</style>
+</head>
+<body>
+<div class="top"><button class="back" id="back" type="button" aria-label="Back">←</button><h1 id="hTitle">ម៉ឺនុយ</h1></div>
+<div class="wrap">
+  <div class="card"><a class="me" href="profile.html"><img id="meImg" alt=""><div style="flex:1;min-width:0"><div class="nm notranslate" translate="no" id="meName">…</div><div class="sb" id="meSub">ប្រូហ្វាលរបស់ខ្ញុំ</div></div><span style="color:var(--muted);font-size:22px">›</span></a></div>
+  <div class="tiles">
+    <a class="tile" href="creator-dashboard.html"><span class="ic" style="background:#f3e8ff;color:#7c3aed">📊</span><b data-t="dash"></b><small data-t="dash_s"></small></a>
+    <a class="tile" href="monetization.html#walletBox"><span class="ic" style="background:#dcfce7;color:#16a34a">💰</span><b data-t="wallet"></b><small data-t="wallet_s"></small></a>
+  </div>
+  <div class="card" id="g1"></div>
+  <div class="card" id="g2"></div>
+  <div class="card" id="g3"></div>
+  <button class="out" id="logout" type="button">🚪 <span data-t="logout"></span></button>
+</div>
+<script>
+(function () {
+  'use strict';
+  var me = null; try { me = JSON.parse(localStorage.getItem('camfeed_user') || 'null'); } catch (e) {}
+  if (!me || !me.email) { location.href = 'index.html'; return; }
+  var KM = (function () { try { return (localStorage.getItem('camfeed_lang') || 'km') !== 'en'; } catch (e) { return true; } })();
+  document.documentElement.lang = KM ? 'km' : 'en';
+  var L = {
+    title: ['ម៉ឺនុយ', 'Menu'], myProfile: ['ប្រូហ្វាលរបស់ខ្ញុំ', 'My profile'],
+    dash: ['ផ្ទាំងអ្នកបង្កើតមាតិកា', 'Creator dashboard'], dash_s: ['ដងមើល ប្រាក់ និងអ្នកតាមដាន', 'Views, money and followers'],
+    wallet: ['កាបូបរបស់ខ្ញុំ', 'My wallet'], wallet_s: ['សមតុល្យ និងដកប្រាក់', 'Balance and withdraw'],
+    earn: ['រកប្រាក់ និងអញ្ជើញមិត្ត', 'Earn and invite friends'], earn_s: ['ចូលកម្មវិធីរកប្រាក់ និងអញ្ជើញមិត្តទទួលរង្វាន់', 'Join earning and get rewards for inviting friends'],
+    party: ['Party Room', 'Party Room'], party_s: ['និយាយលេង ច្រៀង រាប់អានមិត្ត', 'Talk, sing and meet friends'],
+    acc: ['ប្ដូរគណនី', 'Switch account'], acc_s: ['ប្ដូរ ឬបន្ថែមគណនី ដោយមិនចាំបាច់ចាកចេញ', 'Switch or add an account without logging out'],
+    addAcc: ['＋ បន្ថែមគណនី', '＋ Add an account'],
+    qr: ['QR code របស់ខ្ញុំ និងស្កេន', 'My QR code and scan'], qr_s: ['ស្កេន QR របស់គេ ដើម្បីតាមដាន និងជជែកភ្លាម', 'Scan a QR to follow and chat at once'],
+    hist: ['វីដេអូដែលខ្ញុំធ្លាប់មើល', 'Videos I watched'], hist_s: ['មើលបន្តពីកន្លែងដែលអ្នកឈប់', 'Go on from where you stopped'],
+    intr: ['ចំណាប់អារម្មណ៍របស់ខ្ញុំ', 'My interests'], intr_s: ['មើល ឬលុបអ្វីដែល CamFeed ប្រើ ដើម្បីជ្រើសវីដេអូ និងពាណិជ្ជកម្មឲ្យអ្នក', 'See or delete what CamFeed uses to pick videos and ads for you'],
+    snd: ['សំឡេងរបស់ខ្ញុំ', 'My sounds'], snd_s: ['សំឡេងដែលអ្នករក្សាទុកពីវីដេអូ · ប្រើក្នុង Story និង Party Room', 'Sounds you saved from videos · for Stories and Party Room'],
+    vf: ['គណនីផ្លូវការ និងប្រភេទគណនី', 'Official account and account type'], vf_s: ['សុំសញ្ញា ✔ ឬប្ដូរជាគណនីអាជីវកម្ម ស្ថាប័ន បុគ្គលល្បី', 'Ask for the ✔ or switch to a business, organisation or public-figure account'],
+    set: ['ការកំណត់', 'Settings'], set_s: ['គណនី ឯកជនភាព ការជូនដំណឹង រូបរាង ភាសា', 'Account, privacy, notifications, appearance, language'],
+    ads: ['ផ្សាយពាណិជ្ជកម្ម', 'Advertise'], ads_s: ['ផ្សាយពាណិជ្ជកម្មរបស់អ្នកលើ CamFeed', 'Advertise on CamFeed'],
+    sys: ['ប្រព័ន្ធគ្រប់គ្រង', 'Business tools'], sys_s: ['មីនុយ និងហាងរបស់ខ្ញុំ · ស្តុក និងចំណូល-ចំណាយ', 'My menu and shop · stock, income and costs'],
+    adm: ['ផ្ទាំងគ្រប់គ្រង', 'Control panel'], adm_s: ['សម្រាប់ក្រុមការងារ CamFeed', 'For the CamFeed team'],
+    help: ['ជំនួយ', 'Help'], help_s: ['សំណួរញឹកញាប់ និងទាក់ទងយើង', 'Questions and contact us'],
+    logout: ['ចាកចេញ', 'Log out'], logoutQ: ['ចាកចេញពីគណនី?', 'Log out of your account?'], cancel: ['បោះបង់', 'Cancel'],
+    rmQ: ['ដកគណនីនេះចេញពីបញ្ជី?', 'Remove this account from the list?'], max: ['អាចរក្សាទុកបានច្រើនបំផុត 5 គណនី', 'You can keep up to 5 accounts'],
+    reLogin: ['សូមចូលគណនីនេះម្ដងទៀត ដោយចុច "បន្ថែមគណនី"', 'Please log in to this account again with "Add an account"'],
+    addT: ['បន្ថែមគណនី', 'Add an account'], idPh: ['លេខទូរសព្ទ ឬអ៊ីមែល', 'Phone number or e-mail'], pwPh: ['ពាក្យសម្ងាត់', 'Password'],
+    login: ['ចូល', 'Log in'], need: ['សូមបញ្ចូលទាំងពីរ', 'Please fill in both'], bad: ['ព័ត៌មានមិនត្រឹមត្រូវ', 'Wrong details'], net: ['បណ្ដាញមានបញ្ហា សូមព្យាយាមម្ដងទៀត', 'Network problem, please try again']
+  };
+  var t = function (k) { return (L[k] || [k, k])[KM ? 0 : 1]; };
+  var $ = function (id) { return document.getElementById(id); };
+  var AV = 'data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Crect width=%22100%22 height=%22100%22 fill=%22%23dfe3ea%22/%3E%3Ccircle cx=%2250%22 cy=%2238%22 r=%2218%22 fill=%22%23aab1bd%22/%3E%3Cellipse cx=%2250%22 cy=%2286%22 rx=%2232%22 ry=%2226%22 fill=%22%23aab1bd%22/%3E%3C/svg%3E';
+  document.title = 'CamFeed - ' + t('title');
+  $('hTitle').textContent = t('title'); $('meSub').textContent = t('myProfile');
+  document.querySelectorAll('[data-t]').forEach(function (n) { n.textContent = t(n.getAttribute('data-t')); });
+  $('meName').textContent = ((me.first_name || '') + ' ' + (me.last_name || '')).trim() || 'CamFeed';
+  $('meImg').src = me.profile_pic || AV; $('meImg').onerror = function () { this.onerror = null; this.src = AV; };
+  $('back').onclick = function () { if (history.length > 1 && document.referrer && document.referrer.indexOf(location.host) >= 0) history.back(); else location.href = 'feed.html'; };
+
+  function row(ic, k, href, opt) {
+    opt = opt || {};
+    var n = document.createElement(href ? 'a' : 'button'); n.className = 'row'; if (href) n.href = href; else n.type = 'button';
+    if (opt.id) n.id = opt.id;
+    var i = document.createElement('span'); i.className = 'ic'; i.textContent = ic; n.appendChild(i);
+    var tx = document.createElement('span'); tx.className = 'tx';
+    var a = document.createElement('span'); a.className = 't'; a.textContent = t(k); tx.appendChild(a);
+    if (L[k + '_s']) { var b = document.createElement('span'); b.className = 's'; b.textContent = t(k + '_s'); tx.appendChild(b); }
+    n.appendChild(tx);
+    if (opt.badge) { var bd = document.createElement('span'); bd.className = 'badge'; bd.id = opt.badge; n.appendChild(bd); }
+    var c = document.createElement('span'); c.className = 'chev'; c.textContent = opt.chev || '›'; n.appendChild(c);
+    if (opt.click) n.addEventListener('click', opt.click);
+    return n;
+  }
+  var isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var inApp = /CamFeedApp/i.test(navigator.userAgent);
+
+  // group 1: earning, rooms, accounts, QR
+  var g1 = $('g1');
+  g1.appendChild(row('💸', 'earn', 'monetization.html'));
+  g1.appendChild(row('🎉', 'party', 'party.html'));
+  var accRow = row('🔄', 'acc', '', { badge: 'accN', chev: '▾', click: function () { accBox.classList.toggle('open'); drawAccs(); } });
+  g1.appendChild(accRow);
+  var accBox = document.createElement('div'); accBox.className = 'accs'; g1.appendChild(accBox);
+  g1.appendChild(row('🔳', 'qr', 'qr.html'));
+  // group 2: my things
+  var g2 = $('g2');
+  var histRow = row('🕘', 'hist', 'mine.html#history'); g2.appendChild(histRow);
+  g2.appendChild(row('🏷️', 'intr', 'mine.html#interests'));
+  g2.appendChild(row('🎵', 'snd', 'mine.html#sounds'));
+  g2.appendChild(row('✔', 'vf', 'verify.html'));
+  // group 3: settings and tools
+  var g3 = $('g3');
+  g3.appendChild(row('⚙️', 'set', 'settings.html'));
+  if (!(isIOS && inApp)) g3.appendChild(row('📢', 'ads', 'advertise.html'));
+  g3.appendChild(row('💼', 'sys', 'systemmanagement.html'));
+  g3.appendChild(row('❓', 'help', 'help.html'));
+  var role = String(me.role || '').toLowerCase();
+  if (role === 'admin' || role === 'super_admin') g3.appendChild(row('🛡️', 'adm', 'admin.html'));
+  // CamFeed can turn watch history off for everybody
+  fetch('/api/app-config').then(function (r) { return r.json(); }).then(function (d) { var f = d && d.config && d.config.features; if (f && f.watchHistory === false) histRow.classList.add('hidden'); }).catch(function () {});
+
+  // ---- accounts (the same list as before: up to 5, kept on this phone) ----
+  var KEY = 'camfeed_saved_accounts_v1', MAX = 5;
+  var list = function () { try { var x = JSON.parse(localStorage.getItem(KEY) || '[]'); return Array.isArray(x) ? x : []; } catch (e) { return []; } };
+  var save = function (l) { try { localStorage.setItem(KEY, JSON.stringify(l.slice(0, MAX))); } catch (e) {} };
+  var low = function (s) { return String(s || '').trim().toLowerCase(); };
+  (function keepMe() { var l = list(), i = l.findIndex(function (a) { return low(a.email) === low(me.email); }); if (i >= 0) l[i] = Object.assign({}, l[i], me); else { if (l.length >= MAX) l.pop(); l.unshift(me); } save(l); })();
+  function drawAccs() {
+    var l = list(); $('accN').textContent = l.length + '/' + MAX; accBox.textContent = '';
+    l.forEach(function (a) {
+      var cur = low(a.email) === low(me.email);
+      var r = document.createElement('div'); r.className = 'acc'; r.style.cursor = 'pointer';
+      var im = document.createElement('img'); im.src = a.profile_pic || AV; im.onerror = function () { this.onerror = null; this.src = AV; }; r.appendChild(im);
+      var tx = document.createElement('div'); tx.className = 'tx notranslate'; tx.setAttribute('translate', 'no');
+      tx.textContent = ((a.first_name || '') + ' ' + (a.last_name || '')).trim() || 'CamFeed';
+      var sm = document.createElement('small'); sm.textContent = a.contact_mail || ''; tx.appendChild(sm); r.appendChild(tx);
+      if (cur) { var ok = document.createElement('span'); ok.className = 'ok'; ok.textContent = '✓'; r.appendChild(ok); }
+      else {
+        var x = document.createElement('button'); x.className = 'x'; x.type = 'button'; x.textContent = '✕';
+        x.onclick = function (e) { e.stopPropagation(); ask(t('rmQ'), function () { if (window.CamAuth && CamAuth.forgetAccount) CamAuth.forgetAccount(a.email); save(list().filter(function (y) { return low(y.email) !== low(a.email); })); drawAccs(); }); };
+        r.appendChild(x);
+        r.onclick = function () {
+          if (!(window.CamAuth && CamAuth.useAccount && CamAuth.useAccount(a.email))) { alertBox(t('reLogin')); return; }
+          localStorage.setItem('camfeed_user', JSON.stringify(a)); location.href = 'feed.html';
+        };
+      }
+      accBox.appendChild(r);
+    });
+    if (l.length < MAX) { var add = document.createElement('div'); add.className = 'acc'; add.style.cursor = 'pointer'; add.style.color = 'var(--primary)'; add.style.fontWeight = '800'; add.textContent = t('addAcc'); add.onclick = addAccount; accBox.appendChild(add); }
+  }
+  drawAccs();
+
+  function dlg(build) {
+    var d = document.createElement('div'); d.className = 'dlg'; var b = document.createElement('div'); b.className = 'box'; d.appendChild(b);
+    d.onclick = function (e) { if (e.target === d) d.remove(); };
+    build(b, function () { d.remove(); }); document.body.appendChild(d); return d;
+  }
+  function btn(txt, cls, fn) { var b = document.createElement('button'); b.type = 'button'; b.className = 'btn ' + (cls || ''); b.textContent = txt; b.onclick = fn; return b; }
+  function ask(q, yes, red) { dlg(function (b, close) { var h = document.createElement('h3'); h.textContent = q; b.appendChild(h); var a = document.createElement('div'); a.className = 'act'; a.appendChild(btn(t('cancel'), 'gray', close)); a.appendChild(btn('OK', red ? 'red' : '', function () { close(); yes(); })); b.appendChild(a); }); }
+  function alertBox(q) { dlg(function (b, close) { var h = document.createElement('h3'); h.textContent = q; b.appendChild(h); var a = document.createElement('div'); a.className = 'act'; a.appendChild(btn('OK', '', close)); b.appendChild(a); }); }
+  function addAccount() {
+    if (list().length >= MAX) { alertBox(t('max')); return; }
+    dlg(function (b, close) {
+      var h = document.createElement('h3'); h.textContent = t('addT'); b.appendChild(h);
+      var id = document.createElement('input'); id.type = 'text'; id.autocomplete = 'username'; id.placeholder = t('idPh'); b.appendChild(id);
+      var pw = document.createElement('input'); pw.type = 'password'; pw.autocomplete = 'current-password'; pw.placeholder = t('pwPh'); b.appendChild(pw);
+      var er = document.createElement('div'); er.className = 'err'; b.appendChild(er);
+      var a = document.createElement('div'); a.className = 'act'; a.appendChild(btn(t('cancel'), 'gray', close));
+      var go = btn(t('login'), '', async function () {
+        if (!id.value.trim() || !pw.value) { er.textContent = t('need'); return; }
+        go.disabled = true; er.textContent = '';
+        try {
+          var r = await fetch('/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: id.value.trim(), password: pw.value }) });
+          var d = await r.json();
+          if (d.success && d.user) {
+            var l = list().filter(function (y) { return low(y.email) !== low(d.user.email); }); l.unshift(d.user); save(l);
+            localStorage.setItem('camfeed_user', JSON.stringify(d.user)); location.href = 'feed.html'; return;
+          }
+          er.textContent = d.message || t('bad');
+        } catch (e) { er.textContent = t('net'); }
+        go.disabled = false;
+      });
+      a.appendChild(go); b.appendChild(a); setTimeout(function () { id.focus(); }, 50);
+    });
+  }
+  $('logout').onclick = function () {
+    ask(t('logoutQ'), function () {
+      if (window.CamAuth && CamAuth.logout) { CamAuth.logout(); return; }
+      localStorage.removeItem('camfeed_user'); location.href = 'index.html';
+    }, true);
+  };
+})();
+</script>
+</body>
+</html>
