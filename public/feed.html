@@ -2521,6 +2521,10 @@
             reelsOpen = true; reelsOrigin = vidEl || null;
             const resumeAt = (vidEl && vidEl.currentTime > 0.5) ? Math.floor(vidEl.currentTime * 10) / 10 : 0;   // the Reels viewer continues from here, not from the start
             document.querySelectorAll('video').forEach(v => { try { v.pause(); } catch (e) {} });
+            // 📱 iPhone can decode only a few videos at once: the feed lets go of ALL its videos while the Reels viewer is open
+            //    (else the Reels video plays with sound but a black picture). They come back when it closes.
+            if (vidEl && vidEl.currentTime > 0.5) vidEl.dataset.resumeAt = String(vidEl.currentTime);
+            document.querySelectorAll('video[data-video-src]').forEach(v => { try { releaseFarVideoDecoder(v); } catch (e) {} });
             let ov = document.getElementById('reelsOverlay');
             if (!ov) { ov = document.createElement('div'); ov.id = 'reelsOverlay'; document.body.appendChild(ov); }
             try { const raw = window.CamPosts && window.CamPosts[postId]; if (raw) sessionStorage.setItem('cfReelFirst', JSON.stringify({ id: String(postId), post: raw, at: Date.now() })); } catch (e) {}   // ⚡ no waiting for the list
@@ -2536,7 +2540,16 @@
             if (ov) { ov.classList.remove('open'); ov.innerHTML = ''; }
             document.documentElement.style.overflow = '';
             if (!fromPop) { try { if (history.state && history.state.reels) history.back(); } catch (e) {} }
-            setTimeout(() => { try { evaluateCenterFeedVideo(); } catch (e) {} }, 150);
+            setTimeout(() => {
+                try { if (reelsOrigin) hydrateVideoSource(reelsOrigin); evaluateCenterFeedVideo(); } catch (e) {}
+                // continue each video from where it was (the source was let go while the viewer was open)
+                document.querySelectorAll('video[data-resume-at]').forEach(v => {
+                    const at = parseFloat(v.dataset.resumeAt); delete v.dataset.resumeAt;
+                    if (!(at > 0) || !v.getAttribute('src')) return;
+                    const go = () => { try { if (!v.duration || at < v.duration - 1) v.currentTime = at; } catch (e) {} };
+                    if (v.readyState >= 1) go(); else v.addEventListener('loadedmetadata', go, { once: true });
+                });
+            }, 150);
         }
         window.addEventListener('message', (e) => {
             if (e.origin !== location.origin || !e.data || e.data.camfeed !== 'close-reels') return;
@@ -2547,7 +2560,7 @@
                 if (!target && pid) target = document.querySelector('video[data-post-id="' + pid + '"]');
                 if (!target) target = reelsOrigin;
                 if (target) {
-                    if (t > 0.5) { try { target.currentTime = t; } catch (err) {} }
+                    if (t > 0.5) target.dataset.resumeAt = String(t);   // its picture comes back after the viewer closes; the time is put then
                     if (target !== reelsOrigin) { const w = target.closest('.feed-video-wrap') || target; w.scrollIntoView({ block: 'center' }); }
                 }
             } catch (err) {}

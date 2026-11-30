@@ -103,5 +103,28 @@
       bb.forEach(function (x) { bell.appendChild(x); });
     }
   }
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', dress); else dress();
+  // ⬆️ the top bar stays with you (like the app): it hides while you scroll down, and comes back as soon as you scroll up a little
+  //    (iPhone: "overflow-x: hidden" on the page stopped it from staying on top; "clip" keeps the page from moving sideways the same way)
+  function stickyBar() {
+    var bar = document.querySelector('.top-bar'); if (!bar || bar.dataset.nvSticky) return; bar.dataset.nvSticky = '1';
+    var st = document.createElement('style');
+    st.textContent = 'html,body{overflow-x:clip!important}.top-bar{position:sticky!important;top:0;transition:transform .22s ease}.top-bar.nv-up{transform:translateY(-100%)}';
+    document.head.appendChild(st);
+    var last = window.scrollY || 0, acc = 0;
+    window.addEventListener('scroll', function () {
+      var y = window.scrollY || 0, d = y - last; last = y;
+      if (y < 80) { bar.classList.remove('nv-up'); acc = 0; return; }
+      if (document.querySelector('.dropdown-menu[style*="block"], .notification-dropdown[style*="block"]')) return;   // a menu is open
+      acc = (d > 0) === (acc > 0) ? acc + d : d;                       // how far in the same direction
+      if (acc > 40) bar.classList.add('nv-up');
+      else if (acc < -12) bar.classList.remove('nv-up');
+    }, { passive: true });
+    // 🏠 tapped again on the home page: back to the top
+    var home = document.getElementById('menuFeed');
+    if (home && /feed\.html|\/$/.test(location.pathname + '')) home.addEventListener('click', function (e) {
+      if ((window.scrollY || 0) > 200) { e.stopImmediatePropagation(); e.preventDefault(); window.scrollTo({ top: 0, behavior: 'smooth' }); bar.classList.remove('nv-up'); }
+    }, true);
+  }
+  function start() { dress(); stickyBar(); }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
 })();
