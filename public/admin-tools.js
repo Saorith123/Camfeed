@@ -208,14 +208,14 @@
   document.head.appendChild(css);
   // grouped menu: a left column on a computer, scrolling groups on a phone
   document.head.appendChild(el('style', { text:
-    '.admin-layout{display:grid;grid-template-columns:240px minmax(0,1fr);gap:18px;align-items:start}' +
+    '.admin-layout[style*="block"]{display:grid!important}.admin-layout{grid-template-columns:240px minmax(0,1fr);gap:18px;align-items:start}' +
     '.admin-layout>*{grid-column:2}.admin-layout>.tabs-bar{grid-column:1;grid-row:1/span 60;position:sticky;top:12px;flex-direction:column;flex-wrap:nowrap;gap:12px;margin:0;' +
     'background:#fff;border:1px solid #e4e6eb;border-radius:14px;padding:12px;max-height:calc(100vh - 24px);overflow-y:auto}' +
     '.nav-group{display:flex;flex-direction:column;gap:4px}.nav-title{font-size:11.5px;font-weight:800;color:#8a8d91;text-transform:uppercase;letter-spacing:.4px;padding:2px 8px 4px}' +
     '.nav-group .tab-btn{text-align:left;border:none;background:transparent;padding:9px 10px;border-radius:9px;font-size:14px;color:#1c1e21;width:100%}' +
     '.nav-group .tab-btn:hover{background:#f0f2f5}.nav-group .tab-btn.active{background:#e7f3ff;color:#1877f2}' +
     // a narrow screen (phone, small window): the menu groups in 3 columns, everything seen at once (no sideways scrolling)
-    '@media (max-width:900px){.admin-layout{display:block}.admin-layout>.tabs-bar{position:static;display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 8px;overflow:visible;max-height:none;margin-bottom:14px}' +
+    '@media (max-width:900px){.admin-layout[style*="block"]{display:block!important}.admin-layout>.tabs-bar{position:static;display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px 8px;overflow:visible;max-height:none;margin-bottom:14px}' +
     '.nav-group{min-width:0}.nav-group .tab-btn{padding:8px 6px;font-size:13px;white-space:normal;line-height:1.3}.nav-title{padding:2px 6px 4px;font-size:10.5px}}' +
     '.at-chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:10px 0 14px}.at-chips .btn-sm{width:100%;text-align:left;white-space:normal;line-height:1.3}' }));
 
