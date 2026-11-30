@@ -446,16 +446,35 @@ function qrSheet() {
   var draw = function () { var c = qrCanvas(); $('qBox').textContent = ''; $('qBox').appendChild(c); return c; };
   var c = draw();
   if (document.fonts && document.fonts.load) document.fonts.load('900 56px Battambang').then(function () { c = draw(); }).catch(function () {});
+  // the QR card as a big picture over everything: always possible to keep it with a screenshot (an older app has no "save")
+  function bigPic(data) {
+    var o = document.createElement('div'); o.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#000;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:12px;gap:10px';
+    o.innerHTML = '<img alt="QR" style="max-width:100%;max-height:80vh;background:#fff;border-radius:8px">' +
+      '<div style="color:#fff;font-weight:700;text-align:center;line-height:1.5">' + T('📸 ថតអេក្រង់ ដើម្បីរក្សាទុក QR នេះ', '📸 Take a screenshot to keep this QR') + '</div>' +
+      '<button class="btn" style="max-width:240px">' + T('✕ បិទ', '✕ Close') + '</button>';
+    o.querySelector('img').src = data; o.querySelector('button').onclick = function () { o.remove(); };
+    document.body.appendChild(o);
+  }
   $('qSave').onclick = function () {
-    var data = c.toDataURL('image/png'), name = 'camfeed-shop-' + st.shop.slug + '.png';
+    var btn = this, data = c.toDataURL('image/png'), name = 'camfeed-shop-' + st.shop.slug + '.png';
     if (inApp()) {
+      // ⬇️ the app saves it to the gallery; an older app (no such button yet) gives no answer: after 2.5 s the big picture is shown instead
+      var done = false; btn.disabled = true;
+      var fallback = setTimeout(function () { if (done) return; done = true; btn.disabled = false; bigPic(data); }, 2500);
       window.flutter_inappwebview.callHandler('camfeedSaveImage', { data: data, name: name }).then(function (ok) {
-        if (ok === true) toast(T('✅ បានរក្សាទុកក្នុងទូរសព្ទ', '✅ Saved to your phone'), true);
-        else $('qHint').textContent = T('ចុចសង្កត់លើរូប QR ឬថតអេក្រង់ ដើម្បីរក្សាទុក', 'Press and hold the QR picture, or take a screenshot, to keep it');
-      }).catch(function () { $('qHint').textContent = T('ថតអេក្រង់ ដើម្បីរក្សាទុក QR នេះ', 'Take a screenshot to keep this QR'); });
+        if (done) return; done = true; clearTimeout(fallback); btn.disabled = false;
+        if (ok === true) toast(T('✅ បានរក្សាទុកក្នុងរូបភាព (Gallery)', '✅ Saved to your gallery'), true);
+        else bigPic(data);
+      }).catch(function () { if (done) return; done = true; clearTimeout(fallback); btn.disabled = false; bigPic(data); });
       return;
     }
-    var a = document.createElement('a'); a.href = data; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+    // 🌐 a browser: a real file download (a blob works where a long data address does not)
+    c.toBlob(function (b) {
+      if (!b) return bigPic(data);
+      var u = URL.createObjectURL(b), a = document.createElement('a'); a.href = u; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function () { URL.revokeObjectURL(u); }, 4000);
+      toast(T('✅ កំពុងទាញយករូប QR', '✅ Downloading the QR picture'), true);
+    }, 'image/png');
   };
 }
 function copy(t) {
@@ -488,7 +507,7 @@ function infoSmall() {
 }
 function infoForm() {
   var nb = st.newBranch, base = st.shop;
-  var s = nb ? { currency: base.currency, logo: base.logo, cover: base.cover, phone: base.phone, tg: base.tg, hours: base.hours, about: base.about, name: base.name + T(' សាខា ', ' branch ') + (st.shops.length + 1) } : (st.shop || { currency: 'usd' });
+  var s = nb ? { currency: base.currency, logo: base.logo, cover: base.cover, phone: base.phone, tg: base.tg, fb: base.fb, btns: base.btns, hours: base.hours, about: base.about, name: base.name + T(' សាខា ', ' branch ') + (st.shops.length + 1) } : (st.shop || { currency: 'usd' });
   var c = document.createElement('div'); c.className = 'card';
   c.innerHTML = '<div class="h">' + T('🏪 ព័ត៌មានហាង', '🏪 Shop details') + '</div>' +
     '<div class="pics"><div class="pk logo" id="pLogo">' + T('ឡូហ្គោ', 'Logo') + '</div><div class="pk cover" id="pCover">' + T('រូបគម្រប', 'Cover picture') + '</div></div>' +
@@ -498,6 +517,9 @@ function infoForm() {
     '<label>' + T('រូបិយប័ណ្ណ', 'Currency') + '</label><div class="chips" id="fCur"></div>' +
     '<div class="row2"><div><label>' + T('📞 លេខទូរស័ព្ទ', '📞 Phone') + '</label><input type="tel" id="fPhone" maxlength="20" placeholder="012 345 678"></div>' +
     '<div><label>' + T('✈️ Telegram', '✈️ Telegram') + '</label><input type="text" id="fTg" maxlength="40" autocapitalize="off" placeholder="@myshop"></div></div>' +
+    '<label>' + T('💬 Messenger (ស្រេចចិត្ត)', '💬 Messenger (optional)') + '</label><input type="text" id="fFb" maxlength="80" autocapitalize="off" placeholder="' + T('ឈ្មោះទំព័រ Facebook ឬលីង m.me/…', 'Facebook page name or m.me/… link') + '">' +
+    '<label>' + T('🔘 ប៊ូតុងក្រោមរូបទំនិញ (ជ្រើសបាន 2 · មិនជ្រើសក៏បាន)', '🔘 Buttons under each product (up to 2 · or none)') + '</label><div class="chips" id="fBtns"></div>' +
+    '<div class="hint muted" id="fBtnsHint"></div>' +
     '<label>' + T('🕒 ម៉ោងបើក', '🕒 Opening hours') + '</label><input type="text" id="fHours" maxlength="120" placeholder="' + T('ឧ. ម៉ោង 7:00 - 21:00 រៀងរាល់ថ្ងៃ', 'e.g. 7:00 - 21:00 every day') + '">' +
     '<label>' + T('📍 អាសយដ្ឋាន', '📍 Address') + '</label><input type="text" id="fAddr" maxlength="200">' +
     '<label>' + T('🗺 លីង Google Maps (ស្រេចចិត្ត)', '🗺 Google Maps link (optional)') + '</label><input type="text" id="fMap" maxlength="400" autocapitalize="off" placeholder="https://maps.app.goo.gl/…">' +
@@ -519,6 +541,29 @@ function infoForm() {
       });
     }
     chips();
+    // 🔘 the buttons under the products: tap to choose (2 at most); none chosen = a menu only to look at (e.g. inside the shop)
+    $('fFb').value = s.fb || '';
+    var btns = Array.isArray(s.btns) ? s.btns.slice(0, 2) : ['order'];
+    var BK = [['order', T('💬 កម្មង់', '💬 Order')], ['call', T('📞 ហៅ', '📞 Call')], ['tg', '✈️ Telegram'], ['fb', '💬 Messenger'], ['wa', '🟢 WhatsApp'], ['chat', T('💬 ឆាត CamFeed', '💬 CamFeed chat')], ['map', T('📍 ផែនទី', '📍 Map')]];
+    var NEED = { call: 'fPhone', wa: 'fPhone', tg: 'fTg', fb: 'fFb', map: 'fMap' };
+    function bchips() {
+      var box = $('fBtns'); box.textContent = '';
+      BK.forEach(function (x) {
+        var on = btns.indexOf(x[0]) >= 0, b = document.createElement('button'); b.type = 'button'; b.className = 'chip' + (on ? ' on' : ''); b.textContent = (on ? (btns.indexOf(x[0]) + 1) + ' · ' : '') + x[1];
+        b.onclick = function () {
+          var i = btns.indexOf(x[0]);
+          if (i >= 0) btns.splice(i, 1);
+          else { if (btns.length >= 2) return toast(T('ជ្រើសបានតែ 2 ប៊ូតុង · ចុចប៊ូតុងដែលបានជ្រើស ដើម្បីដកចេញ', 'Only 2 buttons · tap a chosen one to remove it'), false); btns.push(x[0]); }
+          bchips();
+        };
+        box.appendChild(b);
+      });
+      var miss = btns.filter(function (k) { return NEED[k] && !$(NEED[k]).value.trim(); });
+      $('fBtnsHint').textContent = !btns.length ? T('👁 គ្មានប៊ូតុង៖ អតិថិជនគ្រាន់តែមើលមីនុយ (ល្អសម្រាប់ដាក់ QR លើតុក្នុងហាង)', '👁 No buttons: customers only look at the menu (good for a QR on the table)')
+        : miss.length ? T('⚠️ សូមដាក់ ', '⚠️ Please fill in ') + miss.map(function (k) { return k === 'call' || k === 'wa' ? T('លេខទូរស័ព្ទ', 'the phone') : k === 'tg' ? 'Telegram' : k === 'fb' ? 'Messenger' : T('លីងផែនទី', 'the map link'); }).join(', ') + T(' ទើបប៊ូតុងនេះចេញ', ' for this button to show') : '';
+    }
+    bchips();
+    ['fPhone', 'fTg', 'fFb', 'fMap'].forEach(function (id) { $(id).addEventListener('input', bchips); });
     ['Logo', 'Cover'].forEach(function (k) {
       $('p' + k).onclick = function () {
         var el = $('p' + k), key = k.toLowerCase();
@@ -550,7 +595,7 @@ function infoForm() {
       if (!nb && st.shop && st.shop.slug !== $('fSlug').value && !confirm(T('ប្ដូរលីង? លីងចាស់ដែលបានផ្ញើទៅអតិថិជន នឹងលែងប្រើបាន។', 'Change the link? The old link you sent to customers will stop working.'))) return;
       this.disabled = true;
       var d = await api('/api/shop/mine', { newBranch: nb || undefined, name: $('fName').value, slug: $('fSlug').value, about: $('fAbout').value, logo: pics.logo, cover: pics.cover,
-        phone: $('fPhone').value, tg: $('fTg').value, hours: $('fHours').value, address: $('fAddr').value, map: $('fMap').value, currency: cur });
+        phone: $('fPhone').value, tg: $('fTg').value, fb: $('fFb').value, btns: btns, hours: $('fHours').value, address: $('fAddr').value, map: $('fMap').value, currency: cur });
       this.disabled = false;
       if (!d.success) return toast(d.msg || T('រក្សាទុកមិនបាន', 'Could not save'), false);
       if (nb) {                                                           // 🏬 the new branch, with the chosen products copied in

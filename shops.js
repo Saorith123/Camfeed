@@ -46,7 +46,10 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
           pos INTEGER NOT NULL DEFAULT 0,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
         await pool.query('CREATE INDEX IF NOT EXISTS shop_items_shop_idx ON shop_items (shop_id, pos)');
-        await pool.query("ALTER TABLE shops ADD COLUMN IF NOT EXISTS cats JSONB NOT NULL DEFAULT '[]'");        // 📂 the shop's own groups, in order (ម្ហូប, ស្រាបៀរ, គ្រឿងក្លែម…)
+        await pool.query("ALTER TABLE shops ADD COLUMN IF NOT EXISTS cats JSONB NOT NULL DEFAULT '[]'");
+        // 🔘 up to 2 buttons under each product picture, chosen by the shop ([] = no buttons: a menu only to look at)
+        await pool.query(`ALTER TABLE shops ADD COLUMN IF NOT EXISTS btns JSONB NOT NULL DEFAULT '["order"]'`);
+        await pool.query("ALTER TABLE shops ADD COLUMN IF NOT EXISTS fb VARCHAR(60) DEFAULT ''");          // Messenger page / name (m.me/…)        // 📂 the shop's own groups, in order (ម្ហូប, ស្រាបៀរ, គ្រឿងក្លែម…)
         await pool.query("ALTER TABLE shop_items ADD COLUMN IF NOT EXISTS pics JSONB NOT NULL DEFAULT '[]'");   // 🖼 1 to 3 pictures (pic = the first)
         // 💳 branch plans: the first shop is free; more branches = a plan (how many shops, until when), paid by ABA and checked by CamFeed
         await pool.query(`CREATE TABLE IF NOT EXISTS shop_plans (owner_email VARCHAR(255) PRIMARY KEY, branches INTEGER NOT NULL DEFAULT 1, ends_at TIMESTAMPTZ, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
@@ -114,6 +117,8 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
   const usd = (v) => { if (v === '' || v == null) return null; const n = Number(String(v).replace(/[,\s$]/g, '')); return Number.isFinite(n) && n >= 0 && n < 1e9 ? Math.round(n * 100) / 100 : undefined; };
   const khr = (v) => { if (v === '' || v == null) return null; const n = Number(String(v).replace(/[,\s៛]/g, '')); return Number.isFinite(n) && n >= 0 && n < 1e12 ? Math.round(n) : undefined; };
   const tgName = (v) => { const s = String(v || '').trim().replace(/^https?:\/\/(www\.)?(t\.me|telegram\.me)\//i, '').replace(/^@/, '').split(/[/?#\s]/)[0]; return /^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(s) ? s : ''; };
+  const BTN_KINDS = ['order', 'call', 'tg', 'chat', 'fb', 'wa', 'map'];
+  const fbName = (v) => { const s = String(v || '').trim().replace(/^https?:\/\/(www\.|m\.)?(facebook\.com|fb\.com|m\.me|messenger\.com\/t)\//i, '').replace(/^@/, '').split(/[/?#\s]/)[0]; return /^[A-Za-z0-9.]{3,50}$/.test(s) ? s : ''; };
   const phoneOk = (v) => { const s = String(v || '').replace(/[\s\-()]/g, ''); return /^\+?\d{6,15}$/.test(s) ? s : ''; };
   const mapOk = (v) => { const s = String(v || '').trim(); return /^https:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|(www\.)?google\.[a-z.]+\/maps|maps\.google\.[a-z.]+)\/?[^\s<>"']{0,400}$/i.test(s) ? s : ''; };
 
@@ -170,6 +175,10 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
         if (old.status === 'blocked') return res.status(403).json({ success: false, error: 'blocked', msg: 'ហាងនេះត្រូវបានបិទ។ សូមទាក់ទង CamFeed។' });
         s = (await pool.query(`UPDATE shops SET name = $1, slug = $2, about = $3, logo = $4, cover = $5, phone = $6, tg = $7, address = $8, map_url = $9, hours = $10, currency = $11,
           status = CASE WHEN status = 'rejected' THEN 'pending' ELSE status END, updated_at = NOW() WHERE id = $12 RETURNING *`, [...vals, old.id])).rows[0];
+      }
+      if (b.btns !== undefined || b.fb !== undefined) {   // 🔘 the buttons under the products + Messenger
+        const btns = [...new Set((Array.isArray(b.btns) ? b.btns : []).map(String).filter((x) => BTN_KINDS.includes(x)))].slice(0, 2);
+        s = (await pool.query('UPDATE shops SET btns = $1, fb = $2 WHERE id = $3 RETURNING *', [JSON.stringify(btns), fbName(b.fb), s.id])).rows[0];
       }
       log(s.id, me, old ? 'shop_edit' : 'shop_new', s.name);
       res.json({ success: true, shop: s });
@@ -493,7 +502,7 @@ h1{font-size:22px;margin:8px 0 4px}.ab{white-space:pre-wrap;color:#444;font-size
 .it .b{padding:8px 10px 10px;flex:1;display:flex;flex-direction:column;gap:3px}.it .nm{font-weight:700;font-size:14.5px;line-height:1.35}
 .it .ds{color:#65676b;font-size:12.5px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
 .it .pr{color:#e41e3f;font-weight:900;font-size:15px;margin-top:auto}.it.off{opacity:.55}.so{position:absolute;left:8px;top:8px;background:#050505cc;color:#fff;font-size:12px;font-weight:700;padding:3px 8px;border-radius:10px}
-.it a.ask{display:block;text-align:center;text-decoration:none;font-size:13px;font-weight:700;color:#1877f2;background:#e7f3ff;border-radius:8px;padding:6px;margin-top:6px}
+.it a.ask{display:block;flex:1;min-width:0;text-align:center;text-decoration:none;font-size:13px;font-weight:700;color:#1877f2;background:#e7f3ff;border-radius:8px;padding:6px 2px;margin-top:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bb{display:flex;gap:6px}.sh .bb{margin:12px 16px 0;gap:8px}.sh .bb a.ask{flex:1;margin:0}
 .cta{text-align:center;padding:26px 16px;color:#65676b;font-size:13px}.cta a{color:#1877f2;font-weight:700}
 .empty{background:#fff;margin:14px 10px;border-radius:12px;padding:28px 16px;text-align:center}
 .fb{position:fixed;left:0;right:0;bottom:0;background:#fff;box-shadow:0 -1px 6px rgba(0,0,0,.12);padding:10px;display:flex;gap:8px;justify-content:center;z-index:6}
@@ -522,6 +531,15 @@ h1{font-size:22px;margin:8px 0 4px}.ab{white-space:pre-wrap;color:#444;font-size
       const tg = s.tg ? 'https://t.me/' + s.tg : '';
       const chat = s.public_id ? '/messages.html?chat=' + encodeURIComponent(s.public_id) : '';
       const ask = (it) => tg ? tg : chat ? chat + '&text=' + encodeURIComponent('សួរអំពី៖ ' + it.name) : tel;
+      // 🔘 the shop's own buttons under each product (at most 2; none = just a menu to look at)
+      const wa = s.phone ? 'https://wa.me/' + s.phone.replace(/^\+/, '').replace(/^0/, '855') : '';
+      const fbm = s.fb ? 'https://m.me/' + s.fb : '';
+      const kinds = Array.isArray(s.btns) ? s.btns : ['order'];
+      const BTN = {
+        order: (it) => [ask(it), '💬 កម្មង់'], call: () => [tel, '📞 ហៅ'], tg: () => [tg, '✈️ Telegram'], fb: () => [fbm, '💬 Messenger'],
+        chat: (it) => [chat ? chat + '&text=' + encodeURIComponent('សួរអំពី៖ ' + it.name) : '', '💬 ឆាត'],
+        wa: (it) => [wa ? wa + '?text=' + encodeURIComponent('សួរអំពី៖ ' + it.name) : '', '🟢 WhatsApp'], map: () => [s.map_url || '', '📍 ផែនទី'] };
+      const btnsOf = (it) => kinds.map((k) => (BTN[k] ? BTN[k](it) : ['', ''])).filter((x) => x[0]);
       // 📂 groups in the shop's own order (then the ones without a group: "ផ្សេងៗ")
       const order = Array.isArray(s.cats) ? s.cats.map(String) : [];
       const byCat = new Map();
@@ -530,18 +548,18 @@ h1{font-size:22px;margin:8px 0 4px}.ab{white-space:pre-wrap;color:#444;font-size
       const picsOf = (it) => { const a = (Array.isArray(it.pics) ? it.pics : []).map((u) => security.safeUrl(String(u || ''))).filter(Boolean); if (!a.length && security.safeUrl(it.pic || '')) a.push(security.safeUrl(it.pic)); return a.slice(0, 3); };
       const data = [];                                   // for the product sheet (pictures, words, the ask link)
       const card = (it) => {
-        const ps = picsOf(it), p = ps[0], pr = money(s, it), link = it.available ? ask(it) : '';
-        const i = data.push({ n: it.name, d: it.about || '', p: pr, ps, a: link, off: !it.available }) - 1;
+        const ps = picsOf(it), p = ps[0], pr = money(s, it), bs = it.available ? btnsOf(it) : [];
+        const i = data.push({ n: it.name, d: it.about || '', p: pr, ps, b: bs, off: !it.available }) - 1;
         return `<div class="it${it.available ? '' : ' off'}" data-i="${i}" data-n="${pubEsc((it.name + ' ' + (it.about || '') + ' ' + (it.cat || '')).toLowerCase())}">
           <div class="im${p ? '' : ' n'}"${p ? ` style="background-image:url('${pubEsc(p)}')"` : ''}>${p ? '' : '🛍'}${it.available ? '' : '<span class="so">អស់ហើយ</span>'}${ps.length > 1 ? `<span class="np">🖼 ${ps.length}</span>` : ''}</div>
           <div class="b"><div class="nm notranslate" translate="no">${pubEsc(it.name)}</div>${it.about ? `<div class="ds">${pubEsc(it.about)}</div>` : ''}
-          ${pr ? `<div class="pr">${pubEsc(pr)}</div>` : ''}${link ? `<a class="ask" href="${pubEsc(link)}">💬 សួរ / កម្មង់</a>` : ''}</div></div>`;
+          ${pr ? `<div class="pr">${pubEsc(pr)}</div>` : ''}${bs.length ? `<div class="bb">${bs.map((x) => `<a class="ask" href="${pubEsc(x[0])}">${pubEsc(x[1])}</a>`).join('')}</div>` : ''}</div></div>`;
       };
       const named = groups.filter(Boolean).length;
       const secs = groups.map((c, i) => `<div class="sec" id="c${i}" data-c="${i}">${named ? `<h2>${pubEsc(c || 'ផ្សេងៗ')}</h2>` : ''}<div class="grid">${byCat.get(c).map(card).join('')}</div></div>`).join('');
       const cats = named ? `<div class="cats"><button class="on" data-c="all">ចម្រុះ</button>${groups.map((c, i) => `<button data-c="${i}">${pubEsc(c || 'ផ្សេងៗ')}</button>`).join('')}</div>` : '';
       const btns = [tel ? `<a href="${pubEsc(tel)}">📞 ${pubEsc(s.phone)}</a>` : '', tg ? `<a href="${pubEsc(tg)}">✈️ Telegram</a>` : '', chat ? `<a href="${pubEsc(chat)}">💬 ឆាត CamFeed</a>` : '', s.map_url ? `<a href="${pubEsc(s.map_url)}">📍 ផែនទី</a>` : ''].filter(Boolean).join('');
-      const fixed = (tel || tg || chat) ? `<div class="fb">${tel ? `<a class="g" href="${pubEsc(tel)}">📞 ហៅ</a>` : ''}${tg || chat ? `<a href="${pubEsc(tg || chat)}">💬 កម្មង់</a>` : ''}</div>` : '';
+      const fixed = kinds.length && (tel || tg || chat) ? `<div class="fb">${tel ? `<a class="g" href="${pubEsc(tel)}">📞 ហៅ</a>` : ''}${tg || chat ? `<a href="${pubEsc(tg || chat)}">💬 កម្មង់</a>` : ''}</div>` : '';
       const json = JSON.stringify(data).replace(/</g, '\\u003c').replace(/[\u2028\u2029]/g, '');
       const body = `<div class="cv"${cover ? ` style="background-image:url('${pubEsc(cover)}')"` : ''}></div>
         <div class="hd">${logo ? `<img class="lg" src="${pubEsc(logo)}" alt="">` : `<div class="lg t">${pubEsc(Array.from(s.name)[0] || '🛍')}</div>`}
@@ -567,7 +585,7 @@ h1{font-size:22px;margin:8px 0 4px}.ab{white-space:pre-wrap;color:#444;font-size
         ov.addEventListener('click',function(e){if(e.target===ov)close();});
         document.querySelectorAll('.it').forEach(function(e){e.addEventListener('click',function(ev){if(ev.target.closest('a'))return;var d=D[+e.getAttribute('data-i')];if(!d)return;
           sh.innerHTML='<button class="x" id="x">✕</button>'+(d.ps.length?'<div class="gal" id="gal">'+d.ps.map(function(u){return '<img src="'+E(u)+'" alt="">'}).join('')+'</div>'+(d.ps.length>1?'<div class="dots" id="dots">1 / '+d.ps.length+'</div>':''):'')+
-            '<div class="in"><h3>'+E(d.n)+'</h3>'+(d.p?'<div class="pr">'+E(d.p)+'</div>':'')+(d.off?'<div style="color:#b91c1c;font-weight:700">អស់ហើយ</div>':'')+(d.d?'<div class="ds">'+E(d.d)+'</div>':'')+'</div>'+(d.a?'<a class="ask" href="'+E(d.a)+'">💬 សួរ / កម្មង់</a>':'');
+            '<div class="in"><h3>'+E(d.n)+'</h3>'+(d.p?'<div class="pr">'+E(d.p)+'</div>':'')+(d.off?'<div style="color:#b91c1c;font-weight:700">អស់ហើយ</div>':'')+(d.d?'<div class="ds">'+E(d.d)+'</div>':'')+'</div>'+(d.b&&d.b.length?'<div class="bb">'+d.b.map(function(x){return '<a class="ask" href="'+E(x[0])+'">'+E(x[1])+'</a>'}).join('')+'</div>':'');
           ov.classList.add('on');sh.scrollTop=0;document.getElementById('x').onclick=close;
           var g=document.getElementById('gal'),dt=document.getElementById('dots');if(g&&dt)g.addEventListener('scroll',function(){dt.textContent=(Math.round(g.scrollLeft/g.clientWidth)+1)+' / '+d.ps.length;});});});})();</script>`;
       const meta = `<link rel="canonical" href="${pubEsc(url)}"><meta property="og:url" content="${pubEsc(url)}">`;

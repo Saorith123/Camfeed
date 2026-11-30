@@ -41,6 +41,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
           model VARCHAR(100) NOT NULL, track_imei BOOLEAN NOT NULL DEFAULT FALSE, qty INTEGER NOT NULL DEFAULT 0, cost NUMERIC(14,2) NOT NULL DEFAULT 0, price NUMERIC(14,2) NOT NULL DEFAULT 0,
           cur VARCHAR(3) NOT NULL DEFAULT 'usd', low INTEGER NOT NULL DEFAULT 0, active BOOLEAN NOT NULL DEFAULT TRUE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
         await pool.query('CREATE INDEX IF NOT EXISTS biz_products_idx ON biz_products (biz_id, active)');
+        await pool.query("ALTER TABLE biz_products ADD COLUMN IF NOT EXISTS barcode VARCHAR(40) NOT NULL DEFAULT ''");   // 🏷 optional (goods with a barcode)
         await pool.query(`CREATE TABLE IF NOT EXISTS biz_units (id SERIAL PRIMARY KEY, biz_id INTEGER NOT NULL, product_id INTEGER NOT NULL, imei VARCHAR(40) NOT NULL,
           cost NUMERIC(14,2) NOT NULL DEFAULT 0, status VARCHAR(6) NOT NULL DEFAULT 'in', buy_tx INTEGER, sell_tx INTEGER, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
         await pool.query('CREATE INDEX IF NOT EXISTS biz_units_idx ON biz_units (biz_id, imei)');
@@ -212,11 +213,17 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     const cost = money(b.cost || 0), price = money(b.price || 0); if (isNaN(cost) || isNaN(price)) return res.status(400).json({ success: false, msg: 'តម្លៃមិនត្រឹមត្រូវ' });
     const cur = b.cur === 'khr' ? 'khr' : 'usd', low = Math.max(0, parseInt(b.low, 10) || 0);
     const id = parseInt(b.productId, 10);
+    // 🏷 the barcode is optional; two goods of one shop can not have the same one
+    const barcode = String(b.barcode || '').replace(/[^0-9A-Za-z\-]/g, '').slice(0, 40);
+    if (barcode) {
+      const dup = (await pool.query('SELECT model FROM biz_products WHERE biz_id = $1 AND active AND barcode = $2 AND id <> $3', [w.biz.id, barcode, id > 0 ? id : 0])).rows[0];
+      if (dup) return res.status(400).json({ success: false, msg: 'បាកូដនេះមានរួចហើយ៖ ' + dup.model });
+    }
     let p;
     if (id > 0) {
       const old = (await pool.query('SELECT * FROM biz_products WHERE id = $1 AND biz_id = $2', [id, w.biz.id])).rows[0]; if (!old) return res.status(404).json({ success: false });
-      p = (await pool.query('UPDATE biz_products SET cat = $1, brand = $2, model = $3, cost = $4, price = $5, cur = $6, low = $7, updated_at = NOW() WHERE id = $8 RETURNING *',
-        [clip(b.cat, 40), clip(b.brand, 40), model, cost, price, cur, low, id])).rows[0];
+      p = (await pool.query('UPDATE biz_products SET cat = $1, brand = $2, model = $3, cost = $4, price = $5, cur = $6, low = $7, barcode = $9, updated_at = NOW() WHERE id = $8 RETURNING *',
+        [clip(b.cat, 40), clip(b.brand, 40), model, cost, price, cur, low, id, barcode])).rows[0];
       const ch = [];
       if (old.model !== p.model) ch.push(old.model + ' → ' + p.model);
       if (Number(old.price) !== Number(p.price) || old.cur !== p.cur) ch.push('តម្លៃលក់ ' + fmt(old.price, old.cur) + ' → ' + fmt(p.price, p.cur));
@@ -225,8 +232,8 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     } else {
       const n = (await pool.query('SELECT COUNT(*)::int AS n FROM biz_products WHERE biz_id = $1 AND active', [w.biz.id])).rows[0].n;
       if (n >= MAX_PRODUCTS) return res.status(400).json({ success: false, msg: 'ទំនិញច្រើនពេក' });
-      p = (await pool.query('INSERT INTO biz_products (biz_id, cat, brand, model, track_imei, cost, price, cur, low) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *',
-        [w.biz.id, clip(b.cat, 40), clip(b.brand, 40), model, b.track_imei === true, cost, price, cur, low])).rows[0];
+      p = (await pool.query('INSERT INTO biz_products (biz_id, cat, brand, model, track_imei, cost, price, cur, low, barcode) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *',
+        [w.biz.id, clip(b.cat, 40), clip(b.brand, 40), model, b.track_imei === true, cost, price, cur, low, barcode])).rows[0];
       log(w.biz.id, me, 'product_new', [p.cat, p.brand, p.model].filter(Boolean).join(' · ') + ' · ' + fmt(p.price, p.cur));
     }
     res.json({ success: true, product: p });
@@ -238,8 +245,10 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     res.json({ success: true });
   });
   route('get', '/api/biz/units', '', async (req, res, w) => {
-    const r = (await pool.query("SELECT imei FROM biz_units WHERE biz_id = $1 AND product_id = $2 AND status = 'in' ORDER BY id", [w.biz.id, parseInt(req.query.productId, 10)])).rows;
-    res.json({ success: true, imeis: r.map((x) => x.imei) });
+    const pid = parseInt(req.query.productId, 10);
+    const r = (await pool.query("SELECT imei FROM biz_units WHERE biz_id = $1 AND product_id = $2 AND status = 'in' ORDER BY id", [w.biz.id, pid])).rows;
+    const p = (await pool.query('SELECT qty FROM biz_products WHERE id = $1 AND biz_id = $2', [pid, w.biz.id])).rows[0];
+    res.json({ success: true, imeis: r.map((x) => x.imei), noImei: Math.max(0, (p ? p.qty : 0) - r.length) });   // pieces put in without an IMEI
   });
   route('get', '/api/biz/find-imei', '', async (req, res, w) => {     // 🔍 where is this phone? (in stock / sold, when, by whom)
     const q = String(req.query.imei || '').replace(/\D/g, '').slice(0, 20);
@@ -257,7 +266,9 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     let imeis = [], qty = parseInt(b.qty, 10) || 0;
     if (p.track_imei) {
       imeis = [...new Set((Array.isArray(b.imeis) ? b.imeis : []).map((x) => String(x).replace(/\D/g, '')).filter((x) => x.length >= 8 && x.length <= 20))].slice(0, 200);
-      if (!imeis.length) return res.status(400).json({ success: false, msg: 'សូមដាក់ IMEI (8 ដល់ 20 ខ្ទង់)' });
+      // the IMEI is optional: none written = only the number of pieces (like other goods)
+    }
+    if (p.track_imei && imeis.length) {
       const dup = (await pool.query("SELECT imei FROM biz_units WHERE biz_id = $1 AND status = 'in' AND imei = ANY($2::text[])", [w.biz.id, imeis])).rows;
       if (dup.length) return res.status(400).json({ success: false, msg: 'IMEI នេះមាននៅក្នុងស្តុករួចហើយ៖ ' + dup.map((x) => x.imei).join(', ') });
       qty = imeis.length;
@@ -281,7 +292,13 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     let imeis = [], qty = parseInt(b.qty, 10) || 0, costUsd = 0;
     if (p.track_imei) {
       imeis = [...new Set((Array.isArray(b.imeis) ? b.imeis : []).map((x) => String(x).replace(/\D/g, '')).filter(Boolean))].slice(0, 50);
-      if (!imeis.length) return res.status(400).json({ success: false, msg: 'សូមជ្រើស IMEI របស់គ្រឿងដែលលក់' });
+    }
+    if (p.track_imei && !imeis.length) {                                 // 📦 pieces put in without an IMEI: sold by number
+      const inU = (await pool.query("SELECT COUNT(*)::int AS n FROM biz_units WHERE biz_id = $1 AND product_id = $2 AND status = 'in'", [w.biz.id, p.id])).rows[0].n;
+      if (!(qty > 0)) return res.status(400).json({ success: false, msg: 'សូមជ្រើស IMEI ឬដាក់ចំនួន' });
+      if (p.qty - inU < qty) return res.status(400).json({ success: false, msg: 'គ្មាន IMEI នៅសល់តែ ' + Math.max(0, p.qty - inU) + ' · សូមជ្រើស IMEI' });
+    }
+    if (p.track_imei && imeis.length) {
       const u = (await pool.query("UPDATE biz_units SET status = 'sold' WHERE biz_id = $1 AND product_id = $2 AND status = 'in' AND imei = ANY($3::text[]) RETURNING id, cost", [w.biz.id, p.id, imeis])).rows;
       if (u.length !== imeis.length) {                                   // somebody sold one of them a second ago: give them back
         if (u.length) await pool.query("UPDATE biz_units SET status = 'in' WHERE id = ANY($1::int[])", [u.map((x) => x.id)]);
