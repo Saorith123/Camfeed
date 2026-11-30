@@ -1168,6 +1168,7 @@
                         <a class="menu-tile" href="monetization.html#walletBox"><span class="mt-ic" style="background:#dcfce7;color:#16a34a">💰</span><b id="menuWalletText">កាបូបរបស់ខ្ញុំ</b><small id="menuWalletSub">សមតុល្យ និងដកប្រាក់</small></a>
                     </div>
                     <div class="dropdown-item" onclick="window.location.href='monetization.html'"><span id="menuEarnText">🎬 រកប្រាក់ និងអញ្ជើញមិត្ត</span></div>
+                    <div class="dropdown-item" onclick="window.location.href='systemmanagement.html'"><span id="menuSysText">💼 ប្រព័ន្ធគ្រប់គ្រង · មីនុយ ហាង ស្តុក</span></div>
                     <div class="dropdown-item" id="menuSettingsText" onclick="window.location.href='settings.html'"><span>⚙️ Settings & Privacy</span></div>
                     <div class="dropdown-item" onclick="window.location.href='party.html'"><span>🎉 Party Room</span></div>
                     <div class="dropdown-item" onclick="window.location.href='advertise.html'"><span>📢 ផ្សាយពាណិជ្ជកម្ម (Advertise)</span></div>
@@ -1679,7 +1680,7 @@
 
             const km = currentLang === 'km', setT = (id, k, e) => { const x = document.getElementById(id); if (x) x.textContent = km ? k : e; };
             setT('menuProfileText', 'ប្រូហ្វាលរបស់ខ្ញុំ', 'My profile');
-            setT('menuDashText', 'ផ្ទាំងអ្នកបង្កើតមាតិកា', 'Creator dashboard'); setT('menuDashSub', 'ដងមើល ប្រាក់ និងអ្នកតាមដាន', 'Views, money and followers');
+            setT('menuDashText', 'ផ្ទាំងអ្នកបង្កើតមាតិកា', 'Creator dashboard'); setT('menuSysText', '💼 ប្រព័ន្ធគ្រប់គ្រង · មីនុយ ហាង ស្តុក', '💼 Business tools · menu, shop, stock'); setT('menuDashSub', 'ដងមើល ប្រាក់ និងអ្នកតាមដាន', 'Views, money and followers');
             setT('menuWalletText', 'កាបូបរបស់ខ្ញុំ', 'My wallet'); setT('menuWalletSub', 'សមតុល្យ និងដកប្រាក់', 'Balance and withdraw');
             setT('menuEarnText', '🎬 រកប្រាក់ និងអញ្ជើញមិត្ត', '🎬 Earn & invite friends');
             const pn = document.getElementById('menuProfileName');

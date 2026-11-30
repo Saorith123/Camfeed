@@ -550,6 +550,10 @@ Answer only JSON: {"category": "...", "keywords": [{"word": "...", "weight": 1.0
         await pool.query("UPDATE posts SET kw_at = NULL, kw_tries = 0 WHERE kw_src <> 'admin'");
         await done('redo-all', ''); return res.json({ success: true });
       }
+      if (act === 'retry-failed') {   // the posts the AI could not label 3 times: try them once more (one a minute, like the others)
+        const r = await pool.query('UPDATE posts SET kw_tries = 0 WHERE kw_at IS NULL AND kw_tries >= 3 AND shared_post_id IS NULL');
+        await done('retry-failed', String(r.rowCount || 0)); return res.json({ success: true, n: r.rowCount || 0 });
+      }
       if (act === 'pause') {
         await pool.query("INSERT INTO kw_state (k, v) VALUES ('paused', $1) ON CONFLICT (k) DO UPDATE SET v = $1", [b.on ? '1' : '0']);
         await done('pause', b.on ? 'on' : 'off'); return res.json({ success: true });

@@ -1453,10 +1453,16 @@
           el('span', { class: 'btn-sm btn-gray', text: '⏳ Waiting: ' + (q.waiting || 0) }),
           el('span', { class: 'btn-sm btn-gray', text: '⚠️ Failed: ' + (q.failed || 0) }),
           el('span', { class: 'btn-sm ' + (q.gemini ? 'btn-gray' : ''), style: q.gemini ? '' : 'background:#e41e3f;color:#fff', text: q.gemini ? '🤖 AI: on' : '🤖 AI: GEMINI_API_KEY missing' }),
-          el('button', { class: 'btn-sm' + (q.paused ? '' : ' btn-gray'), text: q.paused ? '▶️ Label old posts too' : '⏸ Pause old posts (new ones still labelled)', onclick: function () { call({ action: 'pause', on: !q.paused }).then(load); } }),
+          el('button', { class: 'btn-sm' + (q.paused ? '' : ' btn-gray'), text: q.paused ? AT('▶️ ដាក់ស្លាកការបង្ហោះចាស់ផងដែរ', '▶️ Label old posts too') : AT('⏸ ផ្អាកការបង្ហោះចាស់ (ការបង្ហោះថ្មីនៅតែដាក់ស្លាក)', '⏸ Pause old posts (new ones still labelled)'), onclick: function () { call({ action: 'pause', on: !q.paused }).then(load); } }),
+          q.failed ? el('button', { class: 'btn-sm btn-gray', text: AT('🔁 សាកអ្នកបរាជ័យម្ដងទៀត (' + q.failed + ')', '🔁 Try the failed ones again (' + q.failed + ')'), onclick: function () { call({ action: 'retry-failed' }).then(load); } }) : null,
           el('button', { class: 'btn-sm btn-gray', text: '🔁 Label ALL posts again', onclick: function () { if (confirm('Label all posts again, one by one in the background? Keywords written by hand are kept.')) call({ action: 'redo-all' }).then(load); } })
         ]));
-        if (q.aiError && q.aiError.err) head.appendChild(el('div', { style: 'font-size:12.5px;color:#b42318;margin-top:6px', text: '⚠️ AI last problem: ' + q.aiError.err + (q.aiError.at ? ' · ' + ago(q.aiError.at) : '') }));
+        if (q.aiError && q.aiError.err) {
+          var aerr = String(q.aiError.err);
+          if (/^429/.test(aerr)) aerr = AT('ប្រើ AI ឥតគិតថ្លៃអស់កម្រិតហើយ (ច្រើនពេកក្នុងថ្ងៃនេះ ឬក្នុង 1 នាទី)។ វាសម្រាក 30 នាទី រួចបន្តដោយខ្លួនឯង មិនបាច់ធ្វើអ្វីទេ។', aerr);
+          head.appendChild(el('div', { style: 'font-size:12.5px;color:#b42318;margin-top:6px', text: '⚠️ AI last problem: ' + aerr + (q.aiError.at ? ' · ' + ago(q.aiError.at) : '') }));
+        }
+        head.appendChild(el('div', { style: 'font-size:12.5px;color:#65676b;margin-top:6px;line-height:1.5', text: AT('✅ បានដាក់ស្លាក = AI មើលរួច។ ⏳ រង់ចាំ = កំពុងតម្រង់ជួរ (AI មើល 1 ការបង្ហោះក្នុង 1 នាទី)។ ⚠️ បរាជ័យ = AI សាក 3 ដងហើយមិនបាន (ឧ. វីដេអូខូច ឬមើលរូបមិនឃើញ)។', '') }));
         if (d.catCounts && d.catCounts.length) {   // 🗂 how many posts of each kind
           var totC = 0; d.catCounts.forEach(function (c) { totC += c.n; });
           head.appendChild(el('div', { style: 'font-weight:800;margin-top:12px;font-size:14px', text: '🗂 Posts by kind' }));
@@ -2997,7 +3003,7 @@
     var box = el('div', { class: 'at-card' }); body.appendChild(box);
     var FEAT = [['partyRoom', '🎉 Party Room'], ['challenge', '🎯 Challenge button'], ['wallet', '💰 My wallet (in the menu)'], ['coins', '💎 Diamonds button (Party Room)'],
       ['vip', '👑 VIP & levels button'], ['frames', '🖼️ Profile frames button'], ['checkin', '📅 Daily check-in'], ['stars', '⭐ Stars'], ['ranking', '🏆 Ranking'],
-      ['partyFollowers', '❤️ Room followers list'], ['roomClock', '⏱️ Room clock'], ['saveSound', '🎵 Use the sound of a video'], ['watchHistory', '🕘 Watch history'], ['chatFiles', '📎 Send files in chat'], ['beauty', '✨ Beauty in video calls (test: it closed the app on some phones)'], ['chatBubbles', '💬 Chat bubbles (new messages float over other apps)'], ['liteNoMusic', '🧪 Weak phones: no music in Party Room'], ['liteNoVoiceFx', '🧪 Weak phones: no voice cleaning (noise/echo)'], ['liteNoVoice', '🧪 Weak phones: no voice at all (test only)'], ['liteHwOff', '🧪 Weak phones: voice without the phone\'s own echo/noise chip'], ['liteMediaAudio', '🧪 Weak phones: voice played like music (not like a phone call)'], ['liteSwCodec', '🧪 Weak phones: voice engine without the phone\'s video chips'], ['nativeCamera', '🎥 CamFeed camera (➕ › Record a video, Android)'], ['cameraLong', '🎥 CamFeed camera: 5-minute videos'], ['cameraPhoto', '📸 CamFeed camera: take photos'], ['mirrorFront', '🪞 Front camera: keep the picture as seen on the screen (not flipped)'], ['autoSound', '🎵 A sound is added by itself to a new photo'], ['glEditor', '🎬 Video editor: CamFeed\'s own picture engine (turn, beauty, colours)'], ['editorBeauty', '✨ Video editor: beauty & colours (the phone makes the video)'], ['glCamera', '🎥 Camera with beauty (CamFeed\'s own camera engine)'], ['faceMakeup', '💄 Camera makeup: lips, cheeks, slim face, big eyes (face finder, downloaded once)']];
+      ['partyFollowers', '❤️ Room followers list'], ['roomClock', '⏱️ Room clock'], ['saveSound', '🎵 Use the sound of a video'], ['watchHistory', '🕘 Watch history'], ['chatFiles', '📎 Send files in chat'], ['beauty', '✨ Beauty in video calls (test: it closed the app on some phones)'], ['chatBubbles', '💬 Chat bubbles (new messages float over other apps)'], ['liteNoMusic', '🧪 Weak phones: no music in Party Room'], ['liteNoVoiceFx', '🧪 Weak phones: no voice cleaning (noise/echo)'], ['liteNoVoice', '🧪 Weak phones: no voice at all (test only)'], ['liteHwOff', '🧪 Weak phones: voice without the phone\'s own echo/noise chip'], ['liteMediaAudio', '🧪 Weak phones: voice played like music (not like a phone call)'], ['liteSwCodec', '🧪 Weak phones: voice engine without the phone\'s video chips'], ['liteMode', '🪶 Lite mode by itself on low-memory phones (smooth scrolling)'], ['nativeCamera', '🎥 CamFeed camera (➕ › Record a video, Android)'], ['cameraLong', '🎥 CamFeed camera: 5-minute videos'], ['cameraPhoto', '📸 CamFeed camera: take photos'], ['mirrorFront', '🪞 Front camera: keep the picture as seen on the screen (not flipped)'], ['autoSound', '🎵 A sound is added by itself to a new photo'], ['glEditor', '🎬 Video editor: CamFeed\'s own picture engine (turn, beauty, colours)'], ['editorBeauty', '✨ Video editor: beauty & colours (the phone makes the video)'], ['glCamera', '🎥 Camera with beauty (CamFeed\'s own camera engine)'], ['faceMakeup', '💄 Camera makeup: lips, cheeks, slim face, big eyes (face finder, downloaded once)']];
     var cfgNow = {};
     var REASONS = [['post', '📝 Report a post or video'], ['chat', '💬 Report a chat message or person'], ['room', '🎉 Report a Party Room']];
     function call(extra) { return adm('/api/admin/app-config', extra || {}).then(function (x) { if (x && x.success) draw(x); else { box.textContent = ''; box.appendChild(empty((x && x.error) || 'Could not load.')); } return x; }); }
@@ -3029,6 +3035,7 @@
       var fSnd = field('🎵 Story sound length (seconds)', c.storySoundSeconds, '5–30');
       var fRot = field('🎥 CamFeed camera: extra turn of the picture (only if it shows sideways)', c.camRotFix || 0, '0 · 90 · 180 · 270');
       var fWatch = field('🕘 Keep watch history (days)', c.watchHistoryDays, '1–3650');
+      var fLite = field('🪶 Lite mode by itself for phones with RAM up to (MB)', c.liteRamMb == null ? 3200 : c.liteRamMb, '2048 = 2 GB · 3200 = 3 GB · 4096 = 4 GB · 0 = never');
       var fMetM = field('🤝 "Met in a room" after (minutes together)', p.metMinutes, '1–600');
       var fMetD = field('🤝 Keep "met in a room" for (days)', p.metDays, '1–365');
       var fNote = field('🔔 Tell room followers again after (minutes)', p.followNotifyMinutes, '0 = every time the room opens');
@@ -3061,7 +3068,7 @@
       bar.appendChild(el('button', { class: 'btn-sm btn-blue', text: '💾 Save', onclick: function () {
         var f = {}; Object.keys(feats).forEach(function (k) { f[k] = feats[k].checked; });
         var rr = {}; Object.keys(areas).forEach(function (k) { var l = reasonsOf(k); if (l.length) rr[k] = l; });
-        call({ action: 'save', config: { features: f, reportReasons: rr, chatTtlHours: numList(fTtl.value), giftCounts: numList(fGift.value), storySoundSeconds: Number(fSnd.value), camRotFix: Number(fRot.value), watchHistoryDays: Number(fWatch.value),
+        call({ action: 'save', config: { features: f, reportReasons: rr, chatTtlHours: numList(fTtl.value), giftCounts: numList(fGift.value), storySoundSeconds: Number(fSnd.value), camRotFix: Number(fRot.value), watchHistoryDays: Number(fWatch.value), liteRamMb: Number(fLite.value),
           party: { metMinutes: Number(fMetM.value), metDays: Number(fMetD.value), followNotifyMinutes: Number(fNote.value), challengeMinOthers: Number(fMin.value), ownerAwayHours: Number(fAway.value) },
           feed: { reshowDays: Number(fFeed.value), mix: (function () { var m = {}; Object.keys(mxF).forEach(function (k) { m[k] = Number(mxF[k].value); }); m.freshHours = Number(fFreshH.value); m.trendMin = Number(fTrendMin.value); return m; })() },
           people: { randomPct: Number(fPplRnd.value) },

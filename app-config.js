@@ -8,7 +8,7 @@ const DEFAULTS = {
     beauty: false,      // ✨ off until it is safe on every phone (it closed the app on some)
     chatBubbles: true,  // 💬 a new chat message pops up as a round picture over other apps (Android)
     // 🧪 Party Room tests, only on weak phones (≤ 3 GB, or after the app closed in a room): to find what closes the app
-    liteNoMusic: false, liteNoVoiceFx: false, liteNoVoice: false, liteHwOff: false, liteMediaAudio: false, liteSwCodec: true, nativeCamera: true, cameraLong: true, cameraPhoto: true, mirrorFront: true, autoSound: true, glEditor: true, editorBeauty: true, glCamera: true, faceMakeup: true,
+    liteNoMusic: false, liteNoVoiceFx: false, liteNoVoice: false, liteHwOff: false, liteMediaAudio: false, liteSwCodec: true, liteMode: true, nativeCamera: true, cameraLong: true, cameraPhoto: true, mirrorFront: true, autoSound: true, glEditor: true, editorBeauty: true, glCamera: true, faceMakeup: true,
   },
   reportReasons: {
     post: [
@@ -37,6 +37,7 @@ const DEFAULTS = {
   chatTtlHours: [0, 24, 168, 720, 4380, 8760],
   giftCounts: [1, 10],
   storySoundSeconds: 15,
+  liteRamMb: 3200,   // 🪶 Lite mode turns on by itself on an Android phone with this much RAM or less (MB; 0 = never by itself)
   // ⭐ the camera's ready-made styles (null = the ones inside the app). Changed HERE (a DEPLOY), no new app needed:
   //    { women: [{ e: '🌸', n: 'ផ្អែម', look: 2, k: 0.6, lips: 0.45, color: 0, blush: 0.45, slim: 0.25, eyes: 0.2 }, …], men: [ … ] }
   //    look: 0 none · 1 natural · 2 sweet · 3 fresh · 4 fair · 5 old film · lips colour: 0 rose · 1 red · 2 coral · 3 berry
@@ -82,6 +83,7 @@ function clean(raw) {
   if (Array.isArray(r.chatTtlHours)) { const l = [...new Set(r.chatTtlHours.map((v) => num(v, 0, 87600, -1)).filter((v) => v >= 0))].sort((a, b) => a - b).slice(0, 10); if (l.length) o.chatTtlHours = l; }
   if (Array.isArray(r.giftCounts)) { const l = [...new Set(r.giftCounts.map((v) => num(v, 1, 9999, 0)).filter((v) => v > 0))].sort((a, b) => a - b).slice(0, 6); if (l.length) o.giftCounts = l; }
   if (r.storySoundSeconds !== undefined) o.storySoundSeconds = num(r.storySoundSeconds, 5, 30, 15);
+  if (r.liteRamMb !== undefined) o.liteRamMb = num(r.liteRamMb, 0, 16384, 3200);
   if (r.camRotFix !== undefined) o.camRotFix = [0, 90, 180, 270].includes(Number(r.camRotFix)) ? Number(r.camRotFix) : 0;
   if (r.watchHistoryDays !== undefined) o.watchHistoryDays = num(r.watchHistoryDays, 1, 3650, 90);
   if (r.feed && typeof r.feed === 'object') {
@@ -144,7 +146,7 @@ function merge(saved) {
   if (s.people) Object.assign(c.people, s.people);
   if (s.notice) Object.assign(c.notice, s.notice);
   if (s.update) Object.assign(c.update, s.update);
-  for (const k of ['chatTtlHours', 'giftCounts', 'storySoundSeconds', 'watchHistoryDays', 'camRotFix']) if (s[k] !== undefined) c[k] = s[k];
+  for (const k of ['chatTtlHours', 'giftCounts', 'storySoundSeconds', 'watchHistoryDays', 'camRotFix', 'liteRamMb']) if (s[k] !== undefined) c[k] = s[k];
   return c;
 }
 
