@@ -78,7 +78,14 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
         // 👷 the technician's share of a customer repair (worked out when it is finished) and whether it was paid to them
         await pool.query('ALTER TABLE biz_repairs ADD COLUMN IF NOT EXISTS tech_fee NUMERIC(14,2) NOT NULL DEFAULT 0');
         await pool.query('ALTER TABLE biz_repairs ADD COLUMN IF NOT EXISTS tech_paid BOOLEAN NOT NULL DEFAULT FALSE');
-        await pool.query("ALTER TABLE biz_members ADD COLUMN IF NOT EXISTS pay JSONB NOT NULL DEFAULT '{}'");   // { pct, salary, cur } — both optional
+        await pool.query("ALTER TABLE biz_members ADD COLUMN IF NOT EXISTS pay JSONB NOT NULL DEFAULT '{}'");
+        // 💸 the discount given on a sale / a redeem / a repair (kept to be seen) · the most a helper may give (% , 0 = no limit)
+        await pool.query('ALTER TABLE biz_tx ADD COLUMN IF NOT EXISTS discount NUMERIC(14,2) NOT NULL DEFAULT 0');
+        await pool.query('ALTER TABLE biz ADD COLUMN IF NOT EXISTS disc_pct INTEGER NOT NULL DEFAULT 0');
+        // 🔐 a helper's "cancel this record": it waits for the owner (money and stock do not move until the owner says yes)
+        await pool.query(`CREATE TABLE IF NOT EXISTS biz_void_requests (id SERIAL PRIMARY KEY, biz_id INTEGER NOT NULL, tx_id INTEGER NOT NULL, reason VARCHAR(200) NOT NULL,
+          by_email VARCHAR(255) NOT NULL, status VARCHAR(10) NOT NULL DEFAULT 'pending', decided_by VARCHAR(255), decided_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+        await pool.query('CREATE INDEX IF NOT EXISTS biz_void_req_idx ON biz_void_requests (biz_id, status)');   // { pct, salary, cur } — both optional
         await pool.query('CREATE INDEX IF NOT EXISTS biz_repairs_idx ON biz_repairs (biz_id, status)');
         // 🧩 what kind of shop + which parts are on · 💳 one plan for the whole system (price set by CamFeed; 0 = free for now)
         await pool.query("ALTER TABLE biz ADD COLUMN IF NOT EXISTS kind VARCHAR(10) NOT NULL DEFAULT 'phone'");
@@ -178,6 +185,27 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     return out;
   }
   const wc = (b) => ({ wallet: WALLETS.includes(b.wallet) ? b.wallet : 'cash', cur: CURS.includes(b.cur) ? b.cur : 'khr' });
+  // 💵🏦 one payment in two wallets (part cash, part by bank): [{ wallet, amount }] — else the one wallet chosen
+  function payParts(b, total) {
+    const s = b.split;
+    if (s && typeof s === 'object') { const c = money(s.cash || 0), k = money(s.bank || 0); if (!isNaN(c) && !isNaN(k) && c > 0 && k > 0) return [{ wallet: 'cash', amount: c }, { wallet: 'bank', amount: k }]; }
+    return [{ wallet: WALLETS.includes(b.wallet) ? b.wallet : 'cash', amount: total }];
+  }
+  const partsSum = (ps) => Math.round(ps.reduce((s, x) => s + x.amount, 0) * 100) / 100;
+  // the first part carries everything (goods, qty, cost…); the other part only its money, tied to the first (cancelled together)
+  async function addSplit(w, me, t, ps, sign) {
+    const first = await addTx(w, me, Object.assign({}, t, { wallet: ps[0].wallet, amount: sign * ps[0].amount }));
+    if (ps.length > 1) {
+      for (const x of ps.slice(1)) await addTx(w, me, { kind: t.kind, wallet: x.wallet, cur: t.cur, amount: sign * x.amount, cat: t.cat, note: (t.note ? t.note + ' · ' : '') + (x.wallet === 'bank' ? '🏦' : '💵'), ref: first.id });
+      await pool.query('UPDATE biz_tx SET ref = id WHERE id = $1', [first.id]); first.ref = first.id;
+    }
+    if (t.discount > 0) await pool.query('UPDATE biz_tx SET discount = $1 WHERE id = $2', [t.discount, first.id]);
+    return first;
+  }
+  const convCur = (v, from, to, rate) => (from === to ? v : (to === 'usd' ? v / (rate || 4100) : v * (rate || 4100)));
+  // 💸 a helper may give at most the owner's % off (0 = no limit); the owner any
+  const discOk = (w, discount, full) => w.role === 'owner' || !(Number(w.biz.disc_pct) > 0) || discount <= full * Number(w.biz.disc_pct) / 100 + 0.01;
+  const discMsg = (w) => 'បញ្ចុះលើសដែនដែលម្ចាស់កំណត់ (' + w.biz.disc_pct + '%)។ សូមឲ្យម្ចាស់ហាងធ្វើ។';
   async function addTx(w, me, t) {
     return (await pool.query(`INSERT INTO biz_tx (biz_id, kind, wallet, cur, amount, product_id, qty, imeis, cost_usd, rate, cat, note, ref, actor_email)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, $13, $14) RETURNING *`,
@@ -197,7 +225,8 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
         .map((p) => (can(w, 'money') || can(w, 'buy') || can(w, 'stock') ? p : Object.assign({}, p, { cost: null })));   // a seller does not see cost prices
       const today = can(w, 'money') ? await report(b, 'day') : null;
       if (b.eff_status !== 'approved') return res.json({ success: true, biz: { id: b.id, name: b.name, status: b.eff_status, note: (b.main && b.main.status_note) || b.status_note || '', kind: b.kind }, role: w.role, perms: [], branches });
-      res.json({ success: true, biz: { id: b.id, name: b.name, status: 'approved', rate: b.rate, cats: b.cats, brands: b.brands, exp_cats: b.exp_cats, inc_cats: b.inc_cats, staff_limit: b.staff_limit,
+      res.json({ success: true, voidPending: w.role === 'owner' ? (await pool.query("SELECT COUNT(*)::int AS n FROM biz_void_requests WHERE biz_id = $1 AND status = 'pending'", [b.id])).rows[0].n : 0,
+        biz: { id: b.id, name: b.name, status: 'approved', rate: b.rate, disc_pct: b.disc_pct || 0, cats: b.cats, brands: b.brands, exp_cats: b.exp_cats, inc_cats: b.inc_cats, staff_limit: b.staff_limit,
           pawn: Object.assign({}, PAWN_DEF, b.pawn || {}, { on: feats(b).pawn }), kind: b.kind, features: feats(b), repair_types: b.repair_types && b.repair_types.length ? b.repair_types : ['ប្ដូរអេក្រង់', 'ប្ដូរថ្ម', 'ប្ដូររន្ធសាក', 'ប្ដូរសំបក', 'អ៊ុតកញ្ចក់', 'ដំឡើងកម្មវិធី', 'ផ្សេងៗ'] },
         role: w.role, perms: w.perms, branches, branch: { paused: b.paused, main: !b.parent_id, allow: allowOf(b.main || b) },
         plan: await planOf(b).then((p) => ({ active: p.active, free: p.free, ends: p.ends, trial: p.trial })), balances: can(w, 'money') ? await balances(b.id) : null, products, today });
@@ -225,6 +254,10 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     const v = [name, rate, list(b.cats), list(b.brands), list(b.exp_cats), list(b.inc_cats)];
     await pool.query('UPDATE biz SET name = $1, rate = $2, cats = $3::jsonb, brands = $4::jsonb, exp_cats = $5::jsonb, inc_cats = $6::jsonb WHERE id = $7',
       [v[0], v[1], JSON.stringify(v[2]), JSON.stringify(v[3]), JSON.stringify(v[4]), JSON.stringify(v[5]), w.biz.id]);
+    if (b.disc_pct !== undefined) {                                         // 💸 the most a helper may take off (%), 0 = no limit
+      const dp = Math.min(100, Math.max(0, parseInt(b.disc_pct, 10) || 0));
+      if (dp !== Number(w.biz.disc_pct || 0)) { await pool.query('UPDATE biz SET disc_pct = $1 WHERE id = $2', [dp, w.biz.id]); log(w.biz.id, me, 'disc_pct', (w.biz.disc_pct || 0) + '% → ' + dp + '%'); }
+    }
     if (rate !== w.biz.rate) log(w.biz.id, me, 'rate', w.biz.rate + ' → ' + rate);
     log(w.biz.id, me, 'settings', name);
     res.json({ success: true });
@@ -408,9 +441,10 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     }
     if (!(qty > 0 && qty <= 10000)) return res.status(400).json({ success: false, msg: 'ចំនួនមិនត្រឹមត្រូវ' });
     const { wallet, cur } = wc(b), paid = b.paid !== false;
-    const total = paid ? money(b.total != null && b.total !== '' ? b.total : (cur === p.cur ? cost * qty : usdOf(cost * qty, p.cur, w.biz.rate) * (cur === 'usd' ? 1 : w.biz.rate))) : 0;
+    const ps = paid ? payParts(b, money(b.total != null && b.total !== '' ? b.total : (cur === p.cur ? cost * qty : usdOf(cost * qty, p.cur, w.biz.rate) * (cur === 'usd' ? 1 : w.biz.rate)))) : [{ wallet, amount: 0 }];
+    const total = partsSum(ps);
     if (isNaN(total)) return res.status(400).json({ success: false, msg: 'ចំនួនលុយមិនត្រឹមត្រូវ' });
-    const t = await addTx(w, me, { kind: 'buy', wallet, cur, amount: -total, product_id: p.id, qty, imeis, cost_usd: usdOf(cost * qty, p.cur, w.biz.rate), note: (paid ? '' : 'មិនទាន់បង់ · ') + clip(b.note, 250) });
+    const t = await addSplit(w, me, { kind: 'buy', cur, product_id: p.id, qty, imeis, cost_usd: usdOf(cost * qty, p.cur, w.biz.rate), note: (paid ? '' : 'មិនទាន់បង់ · ') + clip(b.note, 250) }, ps, -1);
     await pool.query('UPDATE biz_products SET qty = qty + $1, cost = $2, updated_at = NOW() WHERE id = $3', [qty, cost, p.id]);
     for (const im of imeis) await pool.query('INSERT INTO biz_units (biz_id, product_id, imei, cost, buy_tx) VALUES ($1, $2, $3, $4, $5)', [w.biz.id, p.id, im, cost, t.id]);
     tellOwner(w, me, '📥 ទិញចូល ' + qty + ' × ' + p.model + (paid ? ' · ' + fmt(total, cur) : ''));
@@ -438,8 +472,14 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
       const need = (parseInt(g.qty, 10) || 0) + (gp && parseInt(g.productId, 10) === p.id ? (parseInt(b.qty, 10) || 1) : 0);
       if (!gp || gp.qty < need) return res.status(400).json({ success: false, msg: '🎁 ស្តុកមិនគ្រប់សម្រាប់ថែម' + (gp ? '៖ ' + gp.model + ' (នៅ ' + gp.qty + ')' : '') });
     }
-    const amount = money(b.amount); if (isNaN(amount) || amount <= 0) return res.status(400).json({ success: false, msg: 'សូមដាក់ចំនួនលុយដែលទទួលបាន' });
+    const ps = payParts(b, money(b.amount)), amount = partsSum(ps);
+    if (isNaN(amount) || amount <= 0) return res.status(400).json({ success: false, msg: 'សូមដាក់ចំនួនលុយដែលទទួលបាន' });
+    const scur = wc(b).cur;
     let imeis = [], qty = parseInt(b.qty, 10) || 0, costUsd = 0;
+    const nSold = p.track_imei && Array.isArray(b.imeis) && b.imeis.filter(Boolean).length ? b.imeis.filter(Boolean).length : Math.max(1, qty);
+    const full = Math.round(convCur(Number(p.price) * nSold, p.cur, scur, w.biz.rate) * 100) / 100, discount = Math.max(0, Math.round((full - amount) * 100) / 100);
+    if (Number(p.price) > 0 && !discOk(w, discount, full)) return res.status(400).json({ success: false, msg: discMsg(w) });
+    const dNote = discount > 0 && Number(p.price) > 0 ? ' · បញ្ចុះ ' + fmt(discount, scur) : '';
     if (p.track_imei) {
       imeis = [...new Set((Array.isArray(b.imeis) ? b.imeis : []).map((x) => String(x).replace(/\D/g, '')).filter(Boolean))].slice(0, 50);
     }
@@ -455,7 +495,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
         return res.status(400).json({ success: false, msg: 'IMEI ខ្លះមិនមាននៅក្នុងស្តុកទេ (អាចលក់រួចហើយ)' });
       }
       qty = u.length; costUsd = u.reduce((s, x) => s + usdOf(x.cost, p.cur, w.biz.rate), 0);
-      const t = await addTx(w, me, { kind: 'sale', ...wc(b), amount, product_id: p.id, qty, imeis, cost_usd: costUsd, note: b.note });
+      const t = await addSplit(w, me, { kind: 'sale', cur: scur, product_id: p.id, qty, imeis, cost_usd: costUsd, note: clip(b.note, 200) + dNote, discount: Number(p.price) > 0 ? discount : 0 }, ps, 1);
       await pool.query('UPDATE biz_units SET sell_tx = $1 WHERE id = ANY($2::int[])', [t.id, u.map((x) => x.id)]);
       await pool.query('UPDATE biz_products SET qty = qty - $1, updated_at = NOW() WHERE id = $2', [qty, p.id]);
       const gl = await giveGifts(w, me, t, b.gifts);
@@ -466,7 +506,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     const ok = (await pool.query('UPDATE biz_products SET qty = qty - $1, updated_at = NOW() WHERE id = $2 AND qty >= $1 RETURNING qty', [qty, p.id])).rows[0];
     if (!ok) return res.status(400).json({ success: false, msg: 'ស្តុកមិនគ្រប់ទេ (នៅសល់ ' + p.qty + ')' });
     costUsd = usdOf(Number(p.cost) * qty, p.cur, w.biz.rate);
-    const t = await addTx(w, me, { kind: 'sale', ...wc(b), amount, product_id: p.id, qty, cost_usd: costUsd, note: b.note });
+    const t = await addSplit(w, me, { kind: 'sale', cur: scur, product_id: p.id, qty, cost_usd: costUsd, note: clip(b.note, 200) + dNote, discount: Number(p.price) > 0 ? discount : 0 }, ps, 1);
     const gl = await giveGifts(w, me, t, b.gifts);
     tellOwner(w, me, '🛒 លក់ ' + qty + ' × ' + p.model + ' · ' + fmt(amount, t.cur) + (gl.length ? ' · 🎁 ' + gl.join(', ') : ''));
     res.json({ success: true, tx: t, left: ok.qty });
@@ -510,19 +550,49 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
   // ✖ cancel a record (never deleted): money and stock go back; who, when and why are kept
   route('post', '/api/biz/void', 'void', async (req, res, w, me, b) => {
     const reason = clip(b.reason, 200); if (!reason) return res.status(400).json({ success: false, msg: 'សូមដាក់មូលហេតុ' });
-    const t = (await pool.query('SELECT * FROM biz_tx WHERE id = $1 AND biz_id = $2 AND NOT void', [parseInt(b.txId, 10), w.biz.id])).rows[0];
+    let t = (await pool.query('SELECT * FROM biz_tx WHERE id = $1 AND biz_id = $2 AND NOT void', [parseInt(b.txId, 10), w.biz.id])).rows[0];
     if (!t) return res.status(400).json({ success: false, msg: 'បានលុបចោលរួចហើយ' });
-    if (['pawn_out', 'pawn_back', 'pawn_int'].includes(t.kind)) return res.status(400).json({ success: false, msg: 'កំណត់ត្រាបញ្ចាំ កែនៅក្នុងផ្ទាំង 💸 បញ្ចាំ' });
-    if (t.kind === 'rep_cost') return res.status(400).json({ success: false, msg: 'ថ្លៃជួសជុល កែនៅក្នុងផ្ទាំង 🛠 ជួសជុល' });
-    if (['move_out', 'move_in', 'money_out', 'money_in'].includes(t.kind)) return res.status(400).json({ success: false, msg: 'ការផ្ទេររវាងសាខា លុបចោលមិនបានទេ។ សូមផ្ទេរត្រឡប់វិញ។' });
+    if (t.ref && t.ref !== t.id) t = (await pool.query('SELECT * FROM biz_tx WHERE id = $1 AND biz_id = $2', [t.ref, w.biz.id])).rows[0] || t;   // the second part of a payment → the record itself
+    if (w.role !== 'owner') {                                             // 🔐 a helper only asks: the owner says yes (then it is cancelled) or no
+      const open = (await pool.query("SELECT id FROM biz_void_requests WHERE biz_id = $1 AND tx_id = $2 AND status = 'pending'", [w.biz.id, t.id])).rows[0];
+      if (open) return res.json({ success: true, pending: true });
+      await pool.query('INSERT INTO biz_void_requests (biz_id, tx_id, reason, by_email) VALUES ($1, $2, $3, $4)', [w.biz.id, t.id, reason, norm(me)]);
+      tellOwner(w, me, '🔐 ស្នើលុបកំណត់ត្រា #' + t.id + ' · ' + fmt(Math.abs(t.amount), t.cur) + ' · ' + reason + ' — សូមពិនិត្យនៅប្រព័ន្ធគ្រប់គ្រងហាង');
+      return res.json({ success: true, pending: true });
+    }
+    const out = await doVoid(w, me, t, reason);
+    if (out.error) return res.status(400).json({ success: false, msg: out.error });
+    res.json({ success: true });
+  });
+  // 🔐 the owner: the helpers' cancel requests — see them, say yes or no
+  route('get', '/api/biz/void-requests', 'owner', async (req, res, w) => {
+    const r = (await pool.query(`SELECT q.*, t.kind, t.amount, t.cur, t.qty, t.imeis, t.note AS tx_note, t.created_at AS tx_at, t.actor_email, p.model FROM biz_void_requests q JOIN biz_tx t ON t.id = q.tx_id
+      LEFT JOIN biz_products p ON p.id = t.product_id WHERE q.biz_id = $1 AND q.status = 'pending' ORDER BY q.id`, [w.biz.id])).rows;
+    res.json({ success: true, requests: r, names: await names(r.map((x) => x.by_email).concat(r.map((x) => x.actor_email))) });
+  });
+  route('post', '/api/biz/void-decide', 'owner', async (req, res, w, me, b) => {
+    const q = (await pool.query("SELECT * FROM biz_void_requests WHERE id = $1 AND biz_id = $2 AND status = 'pending'", [parseInt(b.id, 10), w.biz.id])).rows[0];
+    if (!q) return res.status(400).json({ success: false, msg: 'បានសម្រេចរួចហើយ' });
+    if (b.ok === true) {
+      const t = (await pool.query('SELECT * FROM biz_tx WHERE id = $1 AND biz_id = $2 AND NOT void', [q.tx_id, w.biz.id])).rows[0];
+      if (t) { const out = await doVoid(w, q.by_email, t, q.reason + ' · ✅ ម្ចាស់យល់ព្រម'); if (out.error) return res.status(400).json({ success: false, msg: out.error }); }
+    }
+    await pool.query('UPDATE biz_void_requests SET status = $1, decided_by = $2, decided_at = NOW() WHERE id = $3', [b.ok === true ? 'approved' : 'rejected', norm(me), q.id]);
+    log(w.biz.id, me, b.ok === true ? 'void_ok' : 'void_no', '#' + q.tx_id + ' · ' + q.reason);
+    res.json({ success: true });
+  });
+  async function doVoid(w, me, t, reason) {
+    if (['pawn_out', 'pawn_back', 'pawn_int'].includes(t.kind)) return { error: 'កំណត់ត្រាបញ្ចាំ កែនៅក្នុងផ្ទាំង 💸 បញ្ចាំ' };
+    if (t.kind === 'rep_cost') return { error: 'ថ្លៃជួសជុល កែនៅក្នុងផ្ទាំង 🛠 ជួសជុល' };
+    if (['move_out', 'move_in', 'money_out', 'money_in'].includes(t.kind)) return { error: 'ការផ្ទេររវាងសាខា លុបចោលមិនបានទេ។ សូមផ្ទេរត្រឡប់វិញ។' };
     if (t.kind === 'buy' && t.product_id) {                                    // stock bought in goes out again (only if it is still there)
       if ((t.imeis || []).length) {
         const n = (await pool.query("SELECT COUNT(*)::int AS n FROM biz_units WHERE buy_tx = $1 AND status = 'in'", [t.id])).rows[0].n;
-        if (n !== t.imeis.length) return res.status(400).json({ success: false, msg: 'គ្រឿងខ្លះពីការទិញនេះ លក់ចេញហើយ។ សូមលុបចោលការលក់នោះមុន។' });
+        if (n !== t.imeis.length) return { error: 'គ្រឿងខ្លះពីការទិញនេះ លក់ចេញហើយ។ សូមលុបចោលការលក់នោះមុន។' };
         await pool.query("DELETE FROM biz_units WHERE buy_tx = $1 AND status = 'in'", [t.id]);
       }
       const ok = (await pool.query('UPDATE biz_products SET qty = qty - $1 WHERE id = $2 AND qty >= $1 RETURNING id', [t.qty, t.product_id])).rows[0];
-      if (!ok) return res.status(400).json({ success: false, msg: 'ស្តុកមិនគ្រប់ ដើម្បីលុបចោលការទិញនេះទេ' });
+      if (!ok) return { error: 'ស្តុកមិនគ្រប់ ដើម្បីលុបចោលការទិញនេះទេ' };
     }
     if (t.kind === 'sale' && t.product_id) {                                   // what was sold comes back into stock
       await pool.query('UPDATE biz_products SET qty = qty + $1 WHERE id = $2', [t.qty, t.product_id]);
@@ -530,17 +600,18 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
       const gifts = (await pool.query("UPDATE biz_tx SET void = TRUE, void_by = $1, void_reason = $2, void_at = NOW() WHERE biz_id = $3 AND kind = 'gift' AND ref = $4 AND NOT void RETURNING product_id, qty", [norm(me), reason, w.biz.id, t.id])).rows;
       for (const g of gifts) if (g.product_id) await pool.query('UPDATE biz_products SET qty = qty + $1 WHERE id = $2', [g.qty, g.product_id]);   // 🎁 its gifts come back too
     }
-    if (t.kind === 'part_own') return res.status(400).json({ success: false, msg: 'គ្រឿងប្រើក្នុងការជួសជុល កែនៅក្នុងផ្ទាំង 🛠 ជួសជុល' });
+    if (t.kind === 'part_own') return { error: 'គ្រឿងប្រើក្នុងការជួសជុល កែនៅក្នុងផ្ទាំង 🛠 ជួសជុល' };
     if ((t.kind === 'gift' || t.kind === 'part_cust') && t.product_id) await pool.query('UPDATE biz_products SET qty = qty + $1 WHERE id = $2', [t.qty, t.product_id]);
     await pool.query('UPDATE biz_tx SET void = TRUE, void_by = $1, void_reason = $2, void_at = NOW() WHERE biz_id = $3 AND (id = $4 OR (ref IS NOT NULL AND ref = $5))', [norm(me), reason, w.biz.id, t.id, t.ref || -1]);
     tellOwner(w, me, '✖ បានលុបចោលកំណត់ត្រា #' + t.id + ' · ' + fmt(Math.abs(t.amount), t.cur) + ' · ' + reason);
-    res.json({ success: true });
-  });
+    await pool.query("UPDATE biz_void_requests SET status = 'approved', decided_by = $1, decided_at = NOW() WHERE biz_id = $2 AND tx_id = $3 AND status = 'pending'", [norm(me), w.biz.id, t.id]);
+    return {};
+  }
 
   // ---------------- 🧾 history · 📊 report ----------------
   route('get', '/api/biz/tx', '', async (req, res, w, me) => {
     const before = parseInt(req.query.before, 10), mineOnly = !can(w, 'money');           // a helper without "money" sees only their own records
-    const r = (await pool.query(`SELECT t.*, p.model, p.brand FROM biz_tx t LEFT JOIN biz_products p ON p.id = t.product_id
+    const r = (await pool.query(`SELECT t.*, p.model, p.brand, EXISTS (SELECT 1 FROM biz_void_requests q WHERE q.tx_id = t.id AND q.status = 'pending') AS void_pending FROM biz_tx t LEFT JOIN biz_products p ON p.id = t.product_id
       WHERE t.biz_id = $1 ${before > 0 ? 'AND t.id < ' + before : ''} ${mineOnly ? 'AND t.actor_email = $2' : 'AND $2::text IS NOT NULL'} ORDER BY t.id DESC LIMIT 50`, [w.biz.id, norm(me)])).rows;
     res.json({ success: true, tx: r, names: await names(r.map((x) => x.actor_email).concat(r.map((x) => x.void_by)).filter(Boolean)) });
   });
@@ -579,7 +650,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
       : "created_at >= $2::date AND created_at < ($3::date + 1)";
     const params = span === 'range' ? [b.id, from, to] : [b.id];
     const r = (await pool.query(`SELECT kind, cur, COALESCE(SUM(amount), 0) AS s, COALESCE(SUM(amount / CASE WHEN cur = 'usd' THEN 1 ELSE rate END), 0) AS s_usd,
-      COALESCE(SUM(cost_usd), 0) AS cost_usd, COALESCE(SUM(qty), 0) AS qty, COUNT(*) AS n FROM biz_tx WHERE biz_id = $1 AND NOT void AND ${where} GROUP BY kind, cur`, params)).rows;
+      COALESCE(SUM(cost_usd), 0) AS cost_usd, COALESCE(SUM(qty), 0) AS qty, COUNT(*) FILTER (WHERE NOT (kind = 'sale' AND product_id IS NULL)) AS n, COALESCE(SUM(discount), 0) AS disc FROM biz_tx WHERE biz_id = $1 AND NOT void AND ${where} GROUP BY kind, cur`, params)).rows;
     const out = { sale: { khr: 0, usd: 0, n: 0, qty: 0 }, income: { khr: 0, usd: 0 }, expense: { khr: 0, usd: 0 }, buy: { khr: 0, usd: 0 }, repair: { khr: 0, usd: 0 }, pawn_int: { khr: 0, usd: 0 },
       pawn_out: { khr: 0, usd: 0 }, pawn_back: { khr: 0, usd: 0 }, capital: { khr: 0, usd: 0 }, draw: { khr: 0, usd: 0 }, profit_usd: 0, sales_usd: 0, cost_usd: 0, inc_usd: 0, exp_usd: 0 };
     r.forEach((x) => {
@@ -587,6 +658,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
       if (k === 'gift' || k === 'part_cust') {                              // 🎁 given free · 🔩 parts from stock used for customers: their cost comes off the profit
         out.exp_usd += Number(x.cost_usd); out[k] = out[k] || { usd: 0, qty: 0 }; out[k].usd = Math.round((out[k].usd + Number(x.cost_usd)) * 100) / 100; out[k].qty += Number(x.qty); return;
       }
+      if (Number(x.disc) > 0) { out.disc = out.disc || { khr: 0, usd: 0 }; out.disc[x.cur] += Number(x.disc); }   // 💸 discounts given
       if (!out[k] || !(x.cur in out[k])) return;
       out[k][x.cur] = Math.abs(Number(x.s));
       if (k === 'repair' || k === 'pawn_int') out.inc_usd += Number(x.s_usd);         // repair work and pawn interest are earnings too
@@ -744,9 +816,9 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
   route('post', '/api/biz/pawn-interest', 'pawn', async (req, res, w, me, b) => {
     const p = (await pool.query("SELECT * FROM biz_pawns WHERE id = $1 AND biz_id = $2 AND status = 'open'", [parseInt(b.pawnId, 10), w.biz.id])).rows[0];
     if (!p) return res.status(400).json({ success: false, msg: 'រកការបញ្ចាំនេះមិនឃើញ (អាចលស់រួចហើយ)' });
-    const amount = money(b.amount); if (isNaN(amount) || amount <= 0) return res.status(400).json({ success: false, msg: 'សូមដាក់ចំនួនលុយ' });
+    const ps = payParts(b, money(b.amount)), amount = partsSum(ps); if (isNaN(amount) || amount <= 0) return res.status(400).json({ success: false, msg: 'សូមដាក់ចំនួនលុយ' });
     const add = Math.floor(amount / Number(p.rate) + 1e-9), due = addDays(dstr(p.due_day), add);
-    const t = await addTx(w, me, { kind: 'pawn_int', wallet: WALLETS.includes(b.wallet) ? b.wallet : 'cash', cur: p.cur, amount, note: 'ការប្រាក់បញ្ចាំ #' + p.id + ' ' + p.model + ' · +' + add + ' ថ្ងៃ' });
+    const t = await addSplit(w, me, { kind: 'pawn_int', cur: p.cur, note: 'ការប្រាក់បញ្ចាំ #' + p.id + ' ' + p.model + ' · +' + add + ' ថ្ងៃ' }, ps, 1);
     await pool.query('UPDATE biz_pawns SET interest_paid = interest_paid + $1, due_day = $2 WHERE id = $3', [amount, due, p.id]);
     await pool.query('INSERT INTO biz_pawn_pay (pawn_id, biz_id, kind, amount, days_added, due_after, tx_id, actor_email) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)', [p.id, w.biz.id, 'interest', amount, add, due, t.id, norm(me)]);
     tellOwner(w, me, '💵 ការប្រាក់បញ្ចាំ ' + p.model + ' · ' + fmt(amount, p.cur));
@@ -756,16 +828,32 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
   route('post', '/api/biz/pawn-redeem', 'pawn', async (req, res, w, me, b) => {
     const p0 = (await pool.query("SELECT * FROM biz_pawns WHERE id = $1 AND biz_id = $2 AND status = 'open'", [parseInt(b.pawnId, 10), w.biz.id])).rows[0];
     if (!p0) return res.status(400).json({ success: false, msg: 'រកការបញ្ចាំនេះមិនឃើញ (អាចលស់រួចហើយ)' });
+    const p = pawnNow(p0);
+    // 💸 what the customer really paid (a discount when they ask) — in one wallet, or part cash part bank
+    const want = b.received != null && b.received !== '' ? money(b.received) : p.total;
+    const ps = payParts(b, want), got = partsSum(ps);
+    if (isNaN(got) || got < 0 || got > p.total + 0.01) return res.status(400).json({ success: false, msg: 'ចំនួនលុយមិនត្រឹមត្រូវ' });
+    const disc = Math.max(0, Math.round((p.total - got) * 100) / 100);
+    if (!discOk(w, disc, p.total)) return res.status(400).json({ success: false, msg: discMsg(w) });
     const lock = (await pool.query("UPDATE biz_pawns SET status = 'redeemed', closed_by = $1, closed_at = NOW() WHERE id = $2 AND status = 'open' RETURNING id", [norm(me), p0.id])).rows[0];
     if (!lock) return res.status(400).json({ success: false, msg: 'បានលស់រួចហើយ' });
-    const p = pawnNow(p0), wallet = WALLETS.includes(b.wallet) ? b.wallet : 'cash';
-    const a = await addTx(w, me, { kind: 'pawn_back', wallet, cur: p.cur, amount: Number(p.principal), note: 'លស់ #' + p.id + ' ' + p.model });
-    let ti = null;
-    if (p.left > 0) ti = await addTx(w, me, { kind: 'pawn_int', wallet, cur: p.cur, amount: p.left, note: 'ការប្រាក់លស់ #' + p.id + ' · ' + p.counted + ' ថ្ងៃ', ref: a.id });
-    if (ti) await pool.query('UPDATE biz_tx SET ref = id WHERE id = $1', [a.id]);
-    await pool.query('INSERT INTO biz_pawn_pay (pawn_id, biz_id, kind, amount, tx_id, actor_email) VALUES ($1, $2, $3, $4, $5, $6)', [p.id, w.biz.id, 'redeem', p.total, a.id, norm(me)]);
-    tellOwner(w, me, '🔓 លស់ ' + p.model + ' · ' + fmt(p.total, p.cur));
-    res.json({ success: true, paid: p.total, interest: p.left, days: p.counted });
+    // the discount comes off the interest first, then (if more) off the principal
+    const intIn = Math.max(0, Math.round((p.left - disc) * 100) / 100), backIn = Math.round((Number(p.principal) - Math.max(0, disc - p.left)) * 100) / 100;
+    const left = ps.map((x) => Object.assign({}, x)), chunks = [];
+    const take = (kind, amt) => { let need = amt; for (const x of left) { if (need <= 0.0001) break; const a = Math.min(x.amount, need); if (a > 0) { chunks.push({ kind, wallet: x.wallet, amount: Math.round(a * 100) / 100 }); x.amount -= a; need -= a; } } };
+    take('pawn_back', backIn); take('pawn_int', intIn);
+    const dNote = disc > 0 ? ' · បញ្ចុះ ' + fmt(disc, p.cur) : '';
+    let main = null;
+    for (const c of chunks) {
+      const t = await addTx(w, me, { kind: c.kind, wallet: c.wallet, cur: p.cur, amount: c.amount, ref: main ? main.id : null,
+        note: (c.kind === 'pawn_back' ? 'លស់ #' + p.id + ' ' + p.model : 'ការប្រាក់លស់ #' + p.id + ' · ' + p.counted + ' ថ្ងៃ') + (main ? '' : dNote) + (ps.length > 1 ? ' · ' + (c.wallet === 'bank' ? '🏦' : '💵') : '') });
+      if (!main) main = t;
+    }
+    if (main && chunks.length > 1) await pool.query('UPDATE biz_tx SET ref = id WHERE id = $1', [main.id]);
+    if (main && disc > 0) await pool.query('UPDATE biz_tx SET discount = $1 WHERE id = $2', [disc, main.id]);
+    await pool.query('INSERT INTO biz_pawn_pay (pawn_id, biz_id, kind, amount, tx_id, actor_email) VALUES ($1, $2, $3, $4, $5, $6)', [p.id, w.biz.id, 'redeem', got, main ? main.id : null, norm(me)]);
+    tellOwner(w, me, '🔓 លស់ ' + p.model + ' · ' + fmt(got, p.cur) + dNote);
+    res.json({ success: true, paid: got, interest: intIn, days: p.counted, discount: disc });
   });
   // ⏰ not redeemed: into our stock (cost = the principal) — straight away, or through repairs first
   route('post', '/api/biz/pawn-forfeit', 'stock', async (req, res, w, me, b) => {
@@ -860,10 +948,12 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
   route('post', '/api/biz/repair-pick', 'repair', async (req, res, w, me, b) => {         // 📦 the customer took the phone and paid what was left
     const r0 = (await pool.query("SELECT * FROM biz_repairs WHERE id = $1 AND biz_id = $2 AND kind = 'customer' AND status = 'done'", [parseInt(b.id, 10), w.biz.id])).rows[0];
     if (!r0) return res.status(400).json({ success: false, msg: 'ទូរសព្ទនេះមិនទាន់ជួសជុលរួច ឬភ្ញៀវយកហើយ' });
-    const amount = money(b.amount || 0); if (isNaN(amount)) return res.status(400).json({ success: false, msg: 'ចំនួនលុយមិនត្រឹមត្រូវ' });
+    const ps = payParts(b, money(b.amount || 0)), amount = partsSum(ps); if (isNaN(amount)) return res.status(400).json({ success: false, msg: 'ចំនួនលុយមិនត្រឹមត្រូវ' });
+    const owe = Math.max(0, Number(r0.price) - Number(r0.paid)), disc = Math.max(0, Math.round((owe - amount) * 100) / 100);
+    if (!discOk(w, disc, Number(r0.price))) return res.status(400).json({ success: false, msg: discMsg(w) });
     const r = (await pool.query("UPDATE biz_repairs SET status = 'picked', paid = paid + $1, picked_at = NOW(), picked_by = $2 WHERE id = $3 AND status = 'done' RETURNING *", [amount, norm(me), r0.id])).rows[0];
     if (!r) return res.status(400).json({ success: false, msg: 'ភ្ញៀវយករួចហើយ' });
-    if (amount > 0) await addTx(w, me, { kind: 'repair', wallet: WALLETS.includes(b.wallet) ? b.wallet : 'cash', cur: r.cur, amount, note: 'ជួសជុល #' + r.id + ' ' + r.model + (r.problem ? ' · ' + r.problem : '') });
+    if (amount > 0) await addSplit(w, me, { kind: 'repair', cur: r.cur, note: 'ជួសជុល #' + r.id + ' ' + r.model + (r.problem ? ' · ' + r.problem : '') + (disc > 0 ? ' · បញ្ចុះ ' + fmt(disc, r.cur) : ''), discount: disc }, ps, 1);
     tellOwner(w, me, '📦 ភ្ញៀវយកទូរសព្ទជួសជុល ' + r.model + ' · ' + fmt(amount, r.cur));
     res.json({ success: true, repair: r });
   });

@@ -156,6 +156,17 @@ function chooser(box, opts, val, onPick) {          // a row of chips; returns g
   box.get = function () { return cur; };
   return box;
 }
+// 💵+🏦 one payment in two wallets (part cash, part bank transfer): the amount box becomes their sum
+function splitUI(parent, amountInput, onChange) {
+  var on = false, btn = el('button', 'chip', T('💵+🏦 បង់ចម្រុះ (លុយសុទ្ធខ្លះ ធនាគារខ្លះ)', '💵+🏦 Split (part cash, part bank)')); btn.type = 'button'; btn.style.marginTop = '8px';
+  var box = el('div', 'row2'), b1 = el('div'), b2 = el('div'), c = mon(), k = mon(); box.style.display = 'none';
+  b1.appendChild(el('label', '', WAL.cash)); b1.appendChild(c); b2.appendChild(el('label', '', WAL.bank)); b2.appendChild(k); box.appendChild(b1); box.appendChild(b2);
+  function sync() { if (on) { sv(amountInput, (nv(c) || 0) + (nv(k) || 0)); if (onChange) onChange(); } }
+  c.addEventListener('input', sync); k.addEventListener('input', sync);
+  btn.onclick = function () { on = !on; box.style.display = on ? '' : 'none'; btn.classList.toggle('on', on); amountInput.readOnly = on; if (on) { sv(c, nv(amountInput) || ''); sv(k, ''); c.focus(); } };
+  parent.appendChild(btn); parent.appendChild(box);
+  return { get: function () { return on && nv(c) > 0 && nv(k) > 0 ? { cash: c.value, bank: k.value } : null; } };
+}
 function walletCur(body, defCur, onChange) {          // 💵/🏦 + ៛/$
   body.appendChild(el('label', '', T('ចូល/ចេញពីកាបូប', 'Wallet')));
   var w = chooser(el('div'), [['cash', WAL.cash], ['bank', WAL.bank]], 'cash', onChange); body.appendChild(w);
@@ -220,6 +231,11 @@ function sellSheet() {
       var wc = walletCur(wcBox, p.cur === 'usd' ? 'usd' : 'khr', setAmount);
       form.appendChild(el('label', '', T('លុយដែលទទួលបាន', 'Money received')));
       form.appendChild(amount);
+      var dh = el('div', 'muted'); form.appendChild(dh);
+      function discHint() { var q = p.track_imei ? (chosen.length || qty) : qty, full = Number(p.price) * q, c = wc.c.get(); full = c === p.cur ? full : conv(full, p.cur, c); var d = full - (nv(amount) || 0);
+        dh.innerHTML = Number(p.price) && d > 0.004 ? '💸 ' + T('បញ្ចុះ ', 'Discount ') + '<b>' + fmt(d, c) + '</b>' + (st.role !== 'owner' && st.biz.disc_pct ? T(' (ដែន ', ' (limit ') + st.biz.disc_pct + '%)' : '') : ''; }
+      amount.addEventListener('input', discHint);
+      var sp = splitUI(form, amount, discHint);
       // 🎁 given free with this sale (a charger with a phone…): out of the stock, the cost comes off the profit
       var gifts = [], gBox = el('div'); form.appendChild(gBox);
       var gAdd = el('button', 'chip', T('🎁 ថែម (ដកពីស្តុក)', '🎁 Free gift (from stock)')); gAdd.type = 'button'; gAdd.style.marginTop = '8px'; form.appendChild(gAdd);
@@ -233,7 +249,7 @@ function sellSheet() {
       go.onclick = async function () {
         if (p.track_imei && !chosen.length && !qty) return toast(T('សូមជ្រើស IMEI ឬដាក់ចំនួន', 'Please choose the IMEI or a number'), false);
         go.disabled = true;
-        var r = await api('/api/biz/sell', { productId: p.id, qty: qty, imeis: chosen, amount: amount.value, wallet: wc.w.get(), cur: wc.c.get(), note: note.value, gifts: gifts.map(function (g) { return { productId: g.productId, qty: g.qty }; }) });
+        var r = await api('/api/biz/sell', { productId: p.id, qty: qty, imeis: chosen, amount: amount.value, wallet: wc.w.get(), cur: wc.c.get(), note: note.value, split: sp.get(), gifts: gifts.map(function (g) { return { productId: g.productId, qty: g.qty }; }) });
         go.disabled = false;
         if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false);
         close(); toast(T('✅ លក់រួច · ', '✅ Sold · ') + fmt(nv(amount), wc.c.get()), true); load();
@@ -263,6 +279,7 @@ function buySheet(pre) {
       var n = function () { var k = nIm(); if (k) { qty.value = k; qty.disabled = true; } else qty.disabled = false; return k || (parseInt(qty.value, 10) || 0); };
       var wc = walletCur(payBox, p.cur === 'usd' ? 'usd' : 'khr', function () { calc(); });
       payBox.appendChild(el('label', '', T('សរុបដែលបង់', 'Total paid'))); payBox.appendChild(total);
+      var spB = splitUI(payBox, total);
       function calc() { sv(total, conv(nv(cost) * n(), p.cur, wc.c.get())); }
       qty.oninput = cost.oninput = imeis.oninput = calc; calc();
       paid.querySelector('input').onchange = function () { payBox.style.display = this.checked ? '' : 'none'; };
@@ -270,7 +287,7 @@ function buySheet(pre) {
       var go = el('button', 'btn', T('✅ បញ្ចូលស្តុក', '✅ Add to stock')); form.appendChild(go);
       go.onclick = async function () {
         go.disabled = true;
-        var r = await api('/api/biz/buy', { productId: p.id, qty: qty.value, imeis: imeis.value.split(/\s+/), cost: cost.value, paid: paid.querySelector('input').checked, wallet: wc.w.get(), cur: wc.c.get(), total: total.value, note: note.value });
+        var r = await api('/api/biz/buy', { productId: p.id, qty: qty.value, imeis: imeis.value.split(/\s+/), cost: cost.value, paid: paid.querySelector('input').checked, wallet: wc.w.get(), cur: wc.c.get(), total: total.value, note: note.value, split: spB.get() });
         go.disabled = false;
         if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false);
         close(); toast(T('✅ បានបញ្ចូលស្តុក', '✅ Added to stock'), true); load();
@@ -571,6 +588,7 @@ function planBanner(a) {
 function home(a) {
   planBanner(a);
   if (st.role === 'staff') a.appendChild(el('div', 'card muted', '👥 ' + T('អ្នកកំពុងធ្វើការជាបុគ្គលិក។ សិទ្ធិ៖ ', 'You work here as staff. Rights: ') + (st.perms.map(function (p) { return PERM[p]; }).join(' · ') || '—')));
+  if (st.role === 'owner' && st.voidPending > 0) voidReqCard(a);
   if (st.bal) a.appendChild(balCard());
   var qa = el('div', 'qa');
   [['sell', '🛒', T('លក់', 'Sell'), sellSheet], ['buy', '📥', T('ទិញចូល', 'Buy in'), function () { buySheet(); }], ['income', '➕', T('ចំណូល', 'Income'), function () { moneySheet('income'); }],
@@ -630,7 +648,7 @@ var KIND = { sale: ['🛒', T('លក់', 'Sale')], buy: ['📥', T('ទិញ�
 var LOGK = { setup: T('ចាប់ផ្ដើម', 'Started'), settings: T('កែការកំណត់', 'Changed settings'), rate: T('ប្ដូរអត្រាប្ដូរប្រាក់', 'Changed the rate'), product_new: T('ទំនិញថ្មី', 'New goods'), product_edit: T('កែទំនិញ', 'Changed goods'),
   product_hide: T('លុបទំនិញ', 'Deleted goods'), member_add: T('បន្ថែមបុគ្គលិក', 'Added staff'), member_perms: T('ប្ដូរសិទ្ធិបុគ្គលិក', 'Changed staff rights'), member_remove: T('ដកបុគ្គលិក', 'Removed staff'), kind: T('CamFeed ប្ដូរប្រភេទហាង', 'CamFeed changed the kind of shop'), features: T('បើក/បិទមុខងារ', 'Turned parts on / off'),
   pawn_settings: T('ការកំណត់បញ្ចាំ', 'Pawn settings'), pawn_forfeit: T('បញ្ចាំផុតកំណត់ → ហាង', 'Pawn not redeemed → shop'), repair_stock: T('ជួសជុលរួច → ស្តុក', 'Repaired → stock'),
-  branch_new: T('🏬 សាខាថ្មី', '🏬 New branch'), repair_from_stock: T('🛠 យកទូរសព្ទពីស្តុកទៅជួសជុល', '🛠 Stock phone sent to repair'), member_pay: T('👷 កំណត់ប្រាក់ជាង', '👷 Technician pay set'), tech_pay: T('💵 បង់ឲ្យជាង', '💵 Paid a technician'), move_stock: T('🚚 ផ្ទេរទំនិញទៅសាខា', '🚚 Goods to a branch'), status: T('CamFeed ប្ដូរស្ថានភាព', 'CamFeed changed the status') };
+  branch_new: T('🏬 សាខាថ្មី', '🏬 New branch'), repair_from_stock: T('🛠 យកទូរសព្ទពីស្តុកទៅជួសជុល', '🛠 Stock phone sent to repair'), member_pay: T('👷 កំណត់ប្រាក់ជាង', '👷 Technician pay set'), void_ok: T('✅ យល់ព្រមលុបកំណត់ត្រា', '✅ Agreed to cancel a record'), void_no: T('✖ បដិសេធការលុប', '✖ Refused a cancel'), disc_pct: T('💸 ដែនបញ្ចុះតម្លៃ', '💸 Discount limit'), tech_pay: T('💵 បង់ឲ្យជាង', '💵 Paid a technician'), move_stock: T('🚚 ផ្ទេរទំនិញទៅសាខា', '🚚 Goods to a branch'), status: T('CamFeed ប្ដូរស្ថានភាព', 'CamFeed changed the status') };
 function hist(a) {
   var c = el('div', 'card'); a.appendChild(c);
   var mode = 'tx';
@@ -658,8 +676,9 @@ function hist(a) {
         '<div class="muted">' + WAL[t.wallet] + ' · ' + esc((r.names || {})[t.actor_email] || '—') + ' · ' + day(t.created_at) + ' · #' + t.id + '</div>' +
         (t.note ? '<div class="muted">📝 ' + esc(t.note) + '</div>' : '') +
         (t.void ? '<div class="muted minus">✖ ' + T('បានលុបចោលដោយ ', 'Cancelled by ') + esc((r.names || {})[t.void_by] || '—') + ' — ' + esc(t.void_reason || '') + '</div>' : '') +
+        (t.void_pending && !t.void ? '<div class="muted" style="color:#b45309">⏳ ' + T('រង់ចាំម្ចាស់អនុម័តការលុប', 'Cancel waiting for the owner') + '</div>' : '') +
         '</div><div class="a ' + (amt >= 0 ? 'plus' : 'minus') + '">' + (amt > 0 ? '+' : '') + fmt(amt, t.cur) + '</div>');
-      if (!t.void && can('void')) { row.style.cursor = 'pointer'; row.onclick = function () { voidTx(t); }; }
+      if (!t.void && !t.void_pending && can('void')) { row.style.cursor = 'pointer'; row.onclick = function () { voidTx(t); }; }
       box.appendChild(row); last = t.id;
     });
     mb.style.display = r.tx.length >= 50 ? 'block' : 'none';
@@ -701,10 +720,31 @@ async function staffActivity(box) {
   }
   show();
 }
+// 🔐 the owner: helpers asked to cancel these records — yes (money and stock go back) or no
+async function voidReqCard(a) {
+  var c = el('div', 'card'); c.style.borderLeft = '4px solid #b45309'; a.insertBefore(c, a.children[1] || null);
+  c.innerHTML = '<div class="h">🔐 ' + T('សំណើលុបពីបុគ្គលិក', 'Cancel requests from staff') + ' (' + st.voidPending + ')</div><div class="empty">…</div>';
+  var r = await api('/api/biz/void-requests'); if (!r.success) return;
+  c.querySelector('.empty').remove();
+  (r.requests || []).forEach(function (q) {
+    var k = KIND[q.kind] || ['•', q.kind], N = r.names || {};
+    var row = el('div'); row.style.cssText = 'padding:8px 0;border-bottom:1px solid #f0f2f5';
+    row.innerHTML = '<div class="nm"><b>' + k[0] + ' ' + esc(k[1]) + '</b> · ' + (q.qty ? q.qty + ' × ' + esc(q.model || '') + ' · ' : '') + '<b>' + fmt(q.amount, q.cur) + '</b> · #' + q.tx_id + '</div>' +
+      '<div class="muted">' + T('កត់ដោយ ', 'Recorded by ') + esc(N[q.actor_email] || '—') + ' · ' + day(q.tx_at) + (q.tx_note ? ' · ' + esc(q.tx_note) : '') + '</div>' +
+      '<div class="muted" style="color:#9b1229">✖ ' + T('ស្នើលុបដោយ ', 'Cancel asked by ') + esc(N[q.by_email] || '—') + ' · ' + day(q.created_at) + ' — ' + esc(q.reason) + '</div>';
+    var bs = el('div'); bs.style.cssText = 'display:flex;gap:6px;margin-top:6px';
+    var y = el('button', 'chip', T('✅ យល់ព្រមលុប', '✅ Cancel it')), n = el('button', 'chip', T('✖ បដិសេធ', '✖ Refuse'));
+    y.onclick = function () { api('/api/biz/void-decide', { id: q.id, ok: true }).then(function (x) { if (!x.success) return toast(x.msg || T('មិនបាន', 'Failed'), false); toast(T('✅ បានលុបចោល', '✅ Cancelled'), true); load(); }); };
+    n.onclick = function () { api('/api/biz/void-decide', { id: q.id, ok: false }).then(function (x) { if (!x.success) return toast(x.msg || T('មិនបាន', 'Failed'), false); toast(T('✖ បានបដិសេធ · កំណត់ត្រានៅដដែល', '✖ Refused · the record stays'), true); load(); }); };
+    bs.appendChild(y); bs.appendChild(n); row.appendChild(bs); c.appendChild(row);
+  });
+}
 function voidTx(t) {
   var reason = prompt(T('លុបចោលកំណត់ត្រា #', 'Cancel record #') + t.id + T(' ? លុយ និងស្តុកនឹងត្រឡប់វិញ។ មូលហេតុ៖', '? Money and stock go back. Reason:'), '');
   if (reason === null) return; if (!reason.trim()) return toast(T('សូមដាក់មូលហេតុ', 'Please give a reason'), false);
-  api('/api/biz/void', { txId: t.id, reason: reason }).then(function (r) { if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); toast(T('✅ បានលុបចោល', '✅ Cancelled'), true); load(); });
+  api('/api/biz/void', { txId: t.id, reason: reason }).then(function (r) { if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false);
+    if (r.pending) { toast(T('⏳ បានផ្ញើសំណើលុបទៅម្ចាស់ហាង · លុបពេលម្ចាស់យល់ព្រម', '⏳ Sent to the owner · cancelled when the owner agrees'), true); draw(); return; }
+    toast(T('✅ បានលុបចោល', '✅ Cancelled'), true); load(); });
 }
 function rep(a) {
   var c = el('div', 'card'); a.appendChild(c);
@@ -730,6 +770,7 @@ function rep(a) {
       row(T('💵 ការប្រាក់បញ្ចាំ', '💵 Pawn interest'), fmt(d.pawn_int.khr, 'khr') + ' + ' + fmt(d.pawn_int.usd, 'usd'), 'plus') +
       row(T('➕ ចំណូលផ្សេងៗ', '➕ Other income'), fmt(d.income.khr, 'khr') + ' + ' + fmt(d.income.usd, 'usd'), 'plus') +
       row(T('➖ ចំណាយ', '➖ Expenses'), fmt(d.expense.khr, 'khr') + ' + ' + fmt(d.expense.usd, 'usd'), 'minus') +
+      (d.disc && (d.disc.khr || d.disc.usd) ? row(T('💸 បញ្ចុះតម្លៃឲ្យភ្ញៀវ', '💸 Discounts given'), fmt(d.disc.khr, 'khr') + ' + ' + fmt(d.disc.usd, 'usd')) : '') +
       (d.gift ? row(T('🎁 ថែម (ថ្លៃដើម · ' + d.gift.qty + ')', '🎁 Free gifts (cost · ' + d.gift.qty + ')'), fmt(d.gift.usd, 'usd'), 'minus') : '') +
       (d.part_cust ? row(T('🔩 គ្រឿងពីស្តុកសម្រាប់ជួសជុលភ្ញៀវ', '🔩 Stock parts for customer repairs'), fmt(d.part_cust.usd, 'usd'), 'minus') : '') +
       row('<b>' + T('✅ ចំណេញសុទ្ធ', '✅ Net profit') + '</b>', fmt(d.profit_usd, 'usd') + ' ≈ ' + fmt(d.profit_usd * R, 'khr'), d.profit_usd >= 0 ? 'plus' : 'minus') +
@@ -798,15 +839,16 @@ function settings(a) {
   planCard(a); branchesCard(a); featuresCard(a);
   var b = st.biz, c = el('div', 'card');
   c.innerHTML = '<div class="h">⚙️ ' + T('ហាង', 'Shop') + '</div><label>' + T('ឈ្មោះហាង', 'Shop name') + '</label><input type="text" id="gName" maxlength="80"><label>' + T('អត្រាប្ដូរប្រាក់ (1$ = ? ៛)', 'Exchange rate (1$ = ? ៛)') + '</label><input type="number" id="gRate">' +
+    '<label>' + T('💸 បុគ្គលិកបញ្ចុះតម្លៃបានយ៉ាងច្រើន (%) · 0 = គ្មានដែន', '💸 Most a helper may take off (%) · 0 = no limit') + '</label><input type="number" id="gDisc" min="0" max="100">' +
     '<label>' + T('ប្រភេទទំនិញ (មួយបន្ទាត់ មួយ)', 'Goods groups (one per line)') + '</label><textarea id="gCats" rows="4"></textarea>' +
     '<label>' + T('ម៉ាក (មួយបន្ទាត់ មួយ)', 'Brands (one per line)') + '</label><textarea id="gBrands" rows="4"></textarea>' +
     '<label>' + T('ប្រភេទចំណាយ', 'Expense types') + '</label><textarea id="gExp" rows="4"></textarea>' +
     '<label>' + T('ប្រភេទចំណូលផ្សេងៗ', 'Other income types') + '</label><textarea id="gInc" rows="3"></textarea><button class="btn" id="gSave">' + T('💾 រក្សាទុក', '💾 Save') + '</button>';
   a.appendChild(c);
-  $('gName').value = b.name; $('gRate').value = b.rate; $('gCats').value = (b.cats || []).join('\n'); $('gBrands').value = (b.brands || []).join('\n'); $('gExp').value = (b.exp_cats || []).join('\n'); $('gInc').value = (b.inc_cats || []).join('\n');
+  $('gName').value = b.name; $('gRate').value = b.rate; $('gDisc').value = b.disc_pct || 0; $('gCats').value = (b.cats || []).join('\n'); $('gBrands').value = (b.brands || []).join('\n'); $('gExp').value = (b.exp_cats || []).join('\n'); $('gInc').value = (b.inc_cats || []).join('\n');
   var lines = function (id) { return $(id).value.split('\n').map(function (x) { return x.trim(); }).filter(Boolean); };
   $('gSave').onclick = async function () {
-    var r = await api('/api/biz/settings', { name: $('gName').value, rate: $('gRate').value, cats: lines('gCats'), brands: lines('gBrands'), exp_cats: lines('gExp'), inc_cats: lines('gInc') });
+    var r = await api('/api/biz/settings', { name: $('gName').value, rate: $('gRate').value, disc_pct: $('gDisc').value, cats: lines('gCats'), brands: lines('gBrands'), exp_cats: lines('gExp'), inc_cats: lines('gInc') });
     if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); toast(T('✅ បានរក្សាទុក', '✅ Saved'), true); load();
   };
   // ✏️ set what is really in a wallet (counted by hand)
@@ -1003,11 +1045,18 @@ async function pawnDetail(id) {
     body.appendChild(el('label', '', T('💵 បង់ការប្រាក់ (', '💵 Pay interest (') + (p.cur === 'usd' ? '$' : '៛') + ')'));
     var ia = mon(); body.appendChild(ia); var ii = el('div', 'muted'); body.appendChild(ii);
     ia.addEventListener('input', function () { var n = Math.floor(nv(ia) / Number(p.rate) + 1e-9); if (!n) { ii.textContent = ''; return; } var d = new Date(p.due_day + 'T00:00:00'); d.setDate(d.getDate() + n); ii.innerHTML = '+' + n + T(' ថ្ងៃ · ផុតកំណត់ថ្មី ', ' days · new due ') + '<b>' + ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + '/' + d.getFullYear() + '</b>'; });
+    var spI = splitUI(body, ia, function () { ia.dispatchEvent(new Event('input')); });
     var pb = el('button', 'btn g', T('💵 បង់ការប្រាក់', '💵 Pay interest')); body.appendChild(pb);
-    pb.onclick = async function () { pb.disabled = true; var x = await api('/api/biz/pawn-interest', { pawnId: p.id, amount: ia.value, wallet: wl.get() }); pb.disabled = false; if (!x.success) return toast(x.msg || T('មិនបាន', 'Failed'), false); close(); toast(T('✅ បានបង់ · +', '✅ Paid · +') + x.days_added + T(' ថ្ងៃ', ' days'), true); load(); };
+    pb.onclick = async function () { pb.disabled = true; var x = await api('/api/biz/pawn-interest', { pawnId: p.id, amount: ia.value, wallet: wl.get(), split: spI.get() }); pb.disabled = false; if (!x.success) return toast(x.msg || T('មិនបាន', 'Failed'), false); close(); toast(T('✅ បានបង់ · +', '✅ Paid · +') + x.days_added + T(' ថ្ងៃ', ' days'), true); load(); };
     // 🔓 redeem
-    var rb = el('button', 'btn', T('🔓 លស់ · ទទួល ', '🔓 Redeem · take ') + fmt(p.total, p.cur)); body.appendChild(rb);
-    rb.onclick = async function () { if (!confirm(T('ទទួលលុយ ', 'Take ') + fmt(p.total, p.cur) + T(' ហើយប្រគល់ទូរសព្ទឲ្យអតិថិជន?', ' and give the phone back?'))) return; rb.disabled = true; var x = await api('/api/biz/pawn-redeem', { pawnId: p.id, wallet: wl.get() }); rb.disabled = false; if (!x.success) return toast(x.msg || T('មិនបាន', 'Failed'), false); close(); toast(T('✅ លស់រួច · ', '✅ Redeemed · ') + fmt(x.paid, p.cur), true); load(); };
+    // 🔓 redeem: what the customer really pays (a discount when they ask) · one wallet or split
+    body.appendChild(el('label', '', T('🔓 លស់ · ទទួលពិតប្រាកដ (', '🔓 Redeem · really received (') + (p.cur === 'usd' ? '$' : '៛') + ')'));
+    var ra = mon(); sv(ra, p.total); body.appendChild(ra); var rh = el('div', 'muted'); body.appendChild(rh);
+    function rHint() { var d = p.total - (nv(ra) || 0); rh.innerHTML = T('ត្រូវបង់ ', 'Due ') + fmt(p.total, p.cur) + (d > 0.004 ? ' · 💸 ' + T('បញ្ចុះ ', 'discount ') + '<b>' + fmt(d, p.cur) + '</b>' + (st.role !== 'owner' && st.biz.disc_pct ? T(' (ដែន ', ' (limit ') + st.biz.disc_pct + '%)' : '') : ''); rb.textContent = T('🔓 លស់ · ទទួល ', '🔓 Redeem · take ') + fmt(nv(ra) || 0, p.cur); }
+    ra.addEventListener('input', rHint);
+    var spR = splitUI(body, ra, rHint);
+    var rb = el('button', 'btn', T('🔓 លស់ · ទទួល ', '🔓 Redeem · take ') + fmt(p.total, p.cur)); body.appendChild(rb); rHint();
+    rb.onclick = async function () { if (!confirm(T('ទទួលលុយ ', 'Take ') + fmt(nv(ra) || 0, p.cur) + T(' ហើយប្រគល់ទូរសព្ទឲ្យអតិថិជន?', ' and give the phone back?'))) return; rb.disabled = true; var x = await api('/api/biz/pawn-redeem', { pawnId: p.id, wallet: wl.get(), received: ra.value, split: spR.get() }); rb.disabled = false; if (!x.success) return toast(x.msg || T('មិនបាន', 'Failed'), false); close(); toast(T('✅ លស់រួច · ', '✅ Redeemed · ') + fmt(x.paid, p.cur), true); load(); };
     // ⏰ not redeemed → our stock (straight, or repairs first)
     if (can('stock') && (p.overdue || st.role === 'owner')) {
       var fb = el('button', 'btn g', T('📦 ដាក់ចូលស្តុកលក់ (ថ្លៃដើម = ', '📦 Put on sale (cost = ') + fmt(p.principal, p.cur) + ')'); body.appendChild(fb);
@@ -1107,8 +1156,9 @@ function repairDetail(x, meta) {
       body.appendChild(el('label', '', T('ភ្ញៀវមកយក · ទទួលលុយ', 'Customer collects · money received')));
       var am = mon(); sv(am, Math.max(0, x.price - x.paid)); body.appendChild(am);
       var w = chooser(el('div'), [['cash', WAL.cash], ['bank', WAL.bank]], 'cash'); w.style.marginTop = '6px'; body.appendChild(w);
+      var spP = splitUI(body, am);
       var b3 = el('button', 'btn', T('📦 ភ្ញៀវយកហើយ', '📦 Collected')); body.appendChild(b3);
-      b3.onclick = async function () { var r = await api('/api/biz/repair-pick', { id: x.id, amount: am.value, wallet: w.get() }); if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); close(); toast(T('✅ ភ្ញៀវយកហើយ', '✅ Collected'), true); load(); };
+      b3.onclick = async function () { var r = await api('/api/biz/repair-pick', { id: x.id, amount: am.value, wallet: w.get(), split: spP.get() }); if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); close(); toast(T('✅ ភ្ញៀវយកហើយ', '✅ Collected'), true); load(); };
     }
     if (x.kind === 'internal' && x.status === 'done' && can('stock')) { var b4 = el('button', 'btn', T('📦 ដាក់ចូលស្តុកលក់', '📦 Put on sale')); body.appendChild(b4);
       b4.onclick = async function () { var r = await api('/api/biz/repair-stock', { id: x.id }); if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); close(); toast(T('✅ បានដាក់ចូលស្តុក · កុំភ្លេចដាក់តម្លៃលក់', '✅ In stock · remember to set a price'), true); load(); }; }
@@ -1217,7 +1267,7 @@ async function load() {
   if (!d.success) { toast(d.msg || T('បណ្ដាញមានបញ្ហា', 'Network problem'), false); return; }
   if (d.biz && st.bizId && d.biz.id !== st.bizId) { st.bizId = null; try { localStorage.removeItem('cf_biz_branch'); } catch (e) {} }   // that branch is gone: the first one
   st.biz = d.biz; st.role = d.role; st.perms = d.perms || []; st.bal = d.balances; st.products = d.products || []; st.today = d.today; st.plan = d.plan;
-  st.branches = d.branches || []; st.branch = d.branch || null;
+  st.branches = d.branches || []; st.branch = d.branch || null; st.voidPending = d.voidPending || 0;
   if (st.tab === 'rep' && !can('money')) st.tab = 'home';
   draw();
 }
