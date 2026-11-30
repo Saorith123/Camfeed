@@ -715,6 +715,7 @@
                 }
                 vid.play().catch(() => {
                     vid.muted = true;
+                    if (!globalMuted) markAutoMuted(vid);
                     vid.play().catch(() => {});
                 });
             } else {
@@ -765,6 +766,31 @@
         ['touchstart', 'pointerdown', 'click'].forEach(evt => {
             document.addEventListener(evt, unlockReelsAudio, { passive: true });
         });
+
+        // 🔊 iPhone lets a NEW video play with sound only after a tap: when it refused, the video plays without sound,
+        //    a small "tap for sound" shows, and the next tap anywhere turns the sound on (every time, not only the first time)
+        function markAutoMuted(v) {
+            v.dataset.autoMuted = '1';
+            let h = document.getElementById('tapSoundHint');
+            if (!h) {
+                h = document.createElement('button'); h.id = 'tapSoundHint'; h.type = 'button';
+                h.textContent = (localStorage.getItem('camfeed_lang') === 'en') ? '🔇 Tap for sound' : '🔇 ចុចដើម្បីបើកសំឡេង';
+                h.style.cssText = 'position:fixed;left:50%;top:calc(64px + env(safe-area-inset-top,0px));transform:translateX(-50%);z-index:3000;border:none;border-radius:20px;padding:8px 16px;background:rgba(0,0,0,.7);color:#fff;font-weight:700;font-size:14px;font-family:inherit';
+                document.body.appendChild(h);
+            }
+            h.style.display = 'block';
+        }
+        function soundBackOnTap() {
+            const h = document.getElementById('tapSoundHint'); if (h) h.style.display = 'none';
+            if (globalMuted || prerollOpen) return;
+            const v = activeCenterReelVideo;
+            if (v && v.dataset.autoMuted === '1') {
+                v.dataset.autoMuted = '';
+                v.muted = false; v.removeAttribute('muted');
+                if (v.paused && v.dataset.userPaused !== 'true') v.play().catch(() => {});
+            }
+        }
+        document.addEventListener('click', soundBackOnTap, { passive: true, capture: true });   // a tap (a swipe is not a click: iPhone would stop the video)
 
         function extractVideoUrlFromPost(post) {
             if (post.media_type === 'video' && post.media_url) return post.media_url;
@@ -1161,6 +1187,7 @@
                 if (bestVideo.paused && !prerollOpen && bestVideo.dataset.userPaused !== 'true') {
                     bestVideo.play().catch(() => {
                         bestVideo.muted = true;
+                        if (!globalMuted) markAutoMuted(bestVideo);   // 🔇 the phone said no to sound here: one tap brings it back
                         bestVideo.play().catch(() => {});
                     });
                 }
