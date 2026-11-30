@@ -338,6 +338,14 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     await pool.query('UPDATE biz_tx SET ref = id WHERE id = $1', [a.id]);
     res.json({ success: true });
   });
+  // 🏦 the owner's capital: money put INTO the shop (to buy stock, lend on pawn, …) or taken back out. Not income, not profit.
+  route('post', '/api/biz/capital', 'owner', async (req, res, w, me, b) => {
+    const out = b.dir === 'out', { wallet, cur } = wc(b), amount = money(b.amount);
+    if (isNaN(amount) || amount <= 0) return res.status(400).json({ success: false, msg: 'សូមដាក់ចំនួនលុយ' });
+    if (out) { const now = (await balances(w.biz.id))[wallet][cur]; if (amount > now) return res.status(400).json({ success: false, msg: 'លុយក្នុងកាបូបនេះមិនគ្រប់ទេ (មាន ' + fmt(now, cur) + ')' }); }
+    const t = await addTx(w, me, { kind: out ? 'draw' : 'capital', wallet, cur, amount: out ? -amount : amount, note: b.note });
+    res.json({ success: true, tx: t });
+  });
   route('post', '/api/biz/adjust', 'owner', async (req, res, w, me, b) => {     // the owner sets what is really in a wallet (counted by hand); the difference is recorded with the reason
     const { wallet, cur } = wc(b), to = Number(String(b.to).replace(/[,\s$៛]/g, '')), reason = clip(b.reason, 200);
     if (!Number.isFinite(to) || Math.abs(to) > 1e12) return res.status(400).json({ success: false, msg: 'ចំនួនមិនត្រឹមត្រូវ' });
@@ -395,7 +403,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     const r = (await pool.query(`SELECT kind, cur, COALESCE(SUM(amount), 0) AS s, COALESCE(SUM(amount / CASE WHEN cur = 'usd' THEN 1 ELSE rate END), 0) AS s_usd,
       COALESCE(SUM(cost_usd), 0) AS cost_usd, COALESCE(SUM(qty), 0) AS qty, COUNT(*) AS n FROM biz_tx WHERE biz_id = $1 AND NOT void AND ${where} GROUP BY kind, cur`, params)).rows;
     const out = { sale: { khr: 0, usd: 0, n: 0, qty: 0 }, income: { khr: 0, usd: 0 }, expense: { khr: 0, usd: 0 }, buy: { khr: 0, usd: 0 }, repair: { khr: 0, usd: 0 }, pawn_int: { khr: 0, usd: 0 },
-      pawn_out: { khr: 0, usd: 0 }, pawn_back: { khr: 0, usd: 0 }, profit_usd: 0, sales_usd: 0, cost_usd: 0, inc_usd: 0, exp_usd: 0 };
+      pawn_out: { khr: 0, usd: 0 }, pawn_back: { khr: 0, usd: 0 }, capital: { khr: 0, usd: 0 }, draw: { khr: 0, usd: 0 }, profit_usd: 0, sales_usd: 0, cost_usd: 0, inc_usd: 0, exp_usd: 0 };
     r.forEach((x) => {
       const k = x.kind; if (!out[k] || !(x.cur in out[k])) return;
       out[k][x.cur] = Math.abs(Number(x.s));
@@ -404,6 +412,9 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
       if (k === 'income') out.inc_usd += Number(x.s_usd);
       if (k === 'expense') out.exp_usd += Math.abs(Number(x.s_usd));
     });
+    // 🏦 all the capital put in so far (minus what was taken back), from the very first day
+    const cap = (await pool.query("SELECT cur, COALESCE(SUM(amount), 0) AS s FROM biz_tx WHERE biz_id = $1 AND NOT void AND kind IN ('capital', 'draw') GROUP BY cur", [b.id])).rows;
+    out.capital_all = { khr: 0, usd: 0 }; cap.forEach((x) => { if (x.cur in out.capital_all) out.capital_all[x.cur] = Number(x.s); });
     out.gross_usd = Math.round((out.sales_usd - out.cost_usd) * 100) / 100;                  // profit from goods sold
     out.profit_usd = Math.round((out.gross_usd + out.inc_usd - out.exp_usd) * 100) / 100;     // after other income and expenses
     if (span !== 'day') {

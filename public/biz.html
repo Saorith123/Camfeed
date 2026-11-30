@@ -284,6 +284,25 @@ function moneySheet(kind) {
     };
   });
 }
+// ---------- 🏦 capital: the owner puts money into the shop (to buy stock, lend on pawn…) or takes it back. Not income, not profit ----------
+function capitalSheet() {
+  sheet(T('🏦 ដើមទុន', '🏦 Capital'), function (body, close) {
+    body.appendChild(el('div', 'muted', T('ដាក់លុយផ្ទាល់ខ្លួនចូលហាង ជាដើមទុនសម្រាប់ទិញស្តុក ឲ្យបញ្ចាំ ឬចំណាយផ្សេងៗ។ ដើមទុនមិនរាប់ជាចំណូល ឬចំណេញទេ។', 'Put your own money into the shop to buy stock, lend on pawn or pay costs. Capital is not counted as income or profit.')));
+    body.appendChild(el('label', '', T('ធ្វើអ្វី', 'What')));
+    var dir = chooser(el('div'), [['in', T('➕ ដាក់ដើមទុនចូល', '➕ Put capital in')], ['out', T('➖ ដកដើមទុនចេញ', '➖ Take capital out')]], 'in'); body.appendChild(dir);
+    var wc = walletCur(body, 'usd');
+    body.appendChild(el('label', '', T('ចំនួនលុយ', 'Amount'))); var a = mon(); body.appendChild(a);
+    body.appendChild(el('label', '', T('កំណត់ចំណាំ (ស្រេចចិត្ត)', 'Note (optional)'))); var note = el('input'); note.type = 'text'; note.maxLength = 200; note.placeholder = T('ឧ. ដើមទុនសម្រាប់ទទួលបញ្ចាំ', 'e.g. money for pawn loans'); body.appendChild(note);
+    var go = el('button', 'btn', T('✅ កត់ត្រា', '✅ Record')); body.appendChild(go);
+    go.onclick = async function () {
+      go.disabled = true;
+      var r = await api('/api/biz/capital', { dir: dir.get(), amount: a.value, wallet: wc.w.get(), cur: wc.c.get(), note: note.value });
+      go.disabled = false;
+      if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false);
+      close(); toast(T('✅ បានកត់ដើមទុន', '✅ Capital recorded'), true); load();
+    };
+  });
+}
 function transferSheet() {
   sheet(T('🔁 ផ្ទេរលុយរវាងកាបូប', '🔁 Move money between wallets'), function (body, close) {
     body.appendChild(el('label', '', T('ពី', 'From')));
@@ -439,9 +458,10 @@ function home(a) {
   [['sell', '🛒', T('លក់', 'Sell'), sellSheet], ['buy', '📥', T('ទិញចូល', 'Buy in'), function () { buySheet(); }], ['income', '➕', T('ចំណូល', 'Income'), function () { moneySheet('income'); }],
    ['expense', '➖', T('ចំណាយ', 'Expense'), function () { moneySheet('expense'); }], ['transfer', '🔁', T('ផ្ទេរលុយ', 'Move money'), transferSheet],
    ['pawn', '💸', T('បញ្ចាំ', 'Pawn'), function () { st.tab = 'pawn'; draw(); window.scrollTo({ top: 0 }); }],
-   ['repair', '🛠', T('ជួសជុល', 'Repairs'), function () { st.tab = 'repair'; draw(); window.scrollTo({ top: 0 }); }], ['', '🔍', T('រក IMEI', 'Find IMEI'), findSheet]]
+   ['repair', '🛠', T('ជួសជុល', 'Repairs'), function () { st.tab = 'repair'; draw(); window.scrollTo({ top: 0 }); }], ['', '🔍', T('រក IMEI', 'Find IMEI'), findSheet],
+   ['owner', '🏦', T('ដើមទុន', 'Capital'), capitalSheet]]
     .forEach(function (x) { var F = st.biz.features || {}; if (x[0] === 'pawn' && !F.pawn) return; if (x[0] === 'repair' && !F.repair) return; if (x[2] === T('រក IMEI', 'Find IMEI') && !F.imei) return;
-      if (x[0] === 'repair' ? !(can('repair') || can('tech')) : x[0] && !can(x[0])) return; var b = el('button', '', '<span>' + x[1] + '</span>' + esc(x[2])); b.onclick = x[3]; qa.appendChild(b); });
+      if (x[0] === 'owner' ? st.role !== 'owner' : x[0] === 'repair' ? !(can('repair') || can('tech')) : x[0] && !can(x[0])) return; var b = el('button', '', '<span>' + x[1] + '</span>' + esc(x[2])); b.onclick = x[3]; qa.appendChild(b); });
   a.appendChild(qa);
   if (st.today) {
     var d = st.today, c = el('div', 'card');
@@ -485,7 +505,8 @@ function productMenu(p) {
   });
 }
 var KIND = { sale: ['🛒', T('លក់', 'Sale')], buy: ['📥', T('ទិញចូល', 'Bought in')], income: ['➕', T('ចំណូល', 'Income')], expense: ['➖', T('ចំណាយ', 'Expense')], transfer: ['🔁', T('ផ្ទេរ', 'Move')], adjust: ['✏️', T('កែលុយ', 'Money set')],
-  pawn_out: ['💸', T('ទទួលបញ្ចាំ', 'Pawn taken')], pawn_back: ['🔓', T('លស់ (ប្រាក់ដើម)', 'Redeemed (principal)')], pawn_int: ['💵', T('ការប្រាក់បញ្ចាំ', 'Pawn interest')], repair: ['🛠', T('ជួសជុល', 'Repair')] };
+  pawn_out: ['💸', T('ទទួលបញ្ចាំ', 'Pawn taken')], pawn_back: ['🔓', T('លស់ (ប្រាក់ដើម)', 'Redeemed (principal)')], pawn_int: ['💵', T('ការប្រាក់បញ្ចាំ', 'Pawn interest')], repair: ['🛠', T('ជួសជុល', 'Repair')],
+  capital: ['🏦', T('ដាក់ដើមទុន', 'Capital in')], draw: ['💼', T('ដកដើមទុន', 'Capital out')] };
 var LOGK = { setup: T('ចាប់ផ្ដើម', 'Started'), settings: T('កែការកំណត់', 'Changed settings'), rate: T('ប្ដូរអត្រាប្ដូរប្រាក់', 'Changed the rate'), product_new: T('ទំនិញថ្មី', 'New goods'), product_edit: T('កែទំនិញ', 'Changed goods'),
   product_hide: T('លុបទំនិញ', 'Deleted goods'), member_add: T('បន្ថែមបុគ្គលិក', 'Added staff'), member_perms: T('ប្ដូរសិទ្ធិបុគ្គលិក', 'Changed staff rights'), member_remove: T('ដកបុគ្គលិក', 'Removed staff'), kind: T('CamFeed ប្ដូរប្រភេទហាង', 'CamFeed changed the kind of shop'), features: T('បើក/បិទមុខងារ', 'Turned parts on / off'),
   pawn_settings: T('ការកំណត់បញ្ចាំ', 'Pawn settings'), pawn_forfeit: T('បញ្ចាំផុតកំណត់ → ហាង', 'Pawn not redeemed → shop'), repair_stock: T('ជួសជុលរួច → ស្តុក', 'Repaired → stock') };
@@ -550,6 +571,8 @@ function rep(a) {
       row(T('➖ ចំណាយ', '➖ Expenses'), fmt(d.expense.khr, 'khr') + ' + ' + fmt(d.expense.usd, 'usd'), 'minus') +
       row('<b>' + T('✅ ចំណេញសុទ្ធ', '✅ Net profit') + '</b>', fmt(d.profit_usd, 'usd') + ' ≈ ' + fmt(d.profit_usd * R, 'khr'), d.profit_usd >= 0 ? 'plus' : 'minus') +
       row(T('📥 ទិញចូលស្តុក', '📥 Bought into stock'), fmt(d.buy.khr, 'khr') + ' + ' + fmt(d.buy.usd, 'usd')) +
+      ((d.capital.khr || d.capital.usd || d.draw.khr || d.draw.usd) ? row(T('🏦 ដាក់ដើមទុន · ដកដើមទុន', '🏦 Capital in · out'), fmt(d.capital.khr, 'khr') + ' + ' + fmt(d.capital.usd, 'usd') + ' · ' + fmt(d.draw.khr, 'khr') + ' + ' + fmt(d.draw.usd, 'usd')) : '') +
+      (d.capital_all && (d.capital_all.khr || d.capital_all.usd) ? row('<b>' + T('🏦 ដើមទុនសរុបក្នុងហាង', '🏦 Total capital in the shop') + '</b>', fmt(d.capital_all.khr, 'khr') + ' + ' + fmt(d.capital_all.usd, 'usd')) : '') +
       row(T('💸 ឲ្យបញ្ចាំចេញ · លស់ចូលវិញ', '💸 Pawn money out · back'), fmt(d.pawn_out.khr, 'khr') + ' · ' + fmt(d.pawn_back.khr, 'khr') + (d.pawn_out.usd || d.pawn_back.usd ? ' · ' + fmt(d.pawn_out.usd, 'usd') + ' · ' + fmt(d.pawn_back.usd, 'usd') : ''));
     if (d.top && d.top.length) box.innerHTML += '<div class="h" style="margin-top:12px">🏆 ' + T('លក់ដាច់ជាងគេ', 'Best sellers') + '</div>' + d.top.map(function (x) { return '<div class="muted">' + esc(x.model) + ' — ' + x.qty + '</div>'; }).join('');
     if (d.exp_by && d.exp_by.length) box.innerHTML += '<div class="h" style="margin-top:12px">➖ ' + T('ចំណាយតាមប្រភេទ', 'Expenses by type') + '</div>' + d.exp_by.map(function (x) { return '<div class="muted">' + esc(x.cat || '—') + ' — ' + fmt(x.s, x.cur) + '</div>'; }).join('');
