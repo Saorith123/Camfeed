@@ -120,6 +120,18 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
 
   // 🏬 branch prices (separate from the menu's): [{ from, to, month, year }] — "from 2 to 5 shops: $X a month"
   async function branchTiers() { const r = (await pool.query("SELECT v FROM biz_cfg WHERE k = 'branch_tiers'")).rows[0]; return r && Array.isArray(r.v) ? r.v : []; }
+  // 👥 how many helpers a shop / branch may have now: the most of — its own number (🎁 by CamFeed), the free shop's number,
+  //    and the staff of the branch package the owner has paid (every shop and branch of that owner gets it)
+  async function staffLimit(b) {
+    const main = b.main || b, c = await planCfg();
+    let n = Math.max(Number(b.staff_limit) || 1, Number(c.staff) || 1);
+    if (main.branches_ends && new Date(main.branches_ends) > new Date()) {
+      const tiers = await branchTiers(), k = Number(main.branches) || 1;
+      const t = tiers.find((x) => k >= Number(x.from) && k <= Number(x.to)) || tiers.filter((x) => Number(x.to) <= k).pop();
+      if (t && Number(t.staff) > 0) n = Math.max(n, Number(t.staff));
+    }
+    return n;
+  }
   const allowOf = (m) => (m.branches_ends && new Date(m.branches_ends) > new Date() ? Math.max(1, m.branches || 1) : 1);   // the main shop counts as 1
   const ownedSql = 'SELECT * FROM biz WHERE owner_email = $1 ORDER BY (parent_id IS NOT NULL), id';
   // the main shop of a branch, its real status, and "paused" (a branch beyond what the plan allows: it can be seen, not written)
@@ -226,7 +238,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
       const today = can(w, 'money') ? await report(b, 'day') : null;
       if (b.eff_status !== 'approved') return res.json({ success: true, biz: { id: b.id, name: b.name, status: b.eff_status, note: (b.main && b.main.status_note) || b.status_note || '', kind: b.kind }, role: w.role, perms: [], branches });
       res.json({ success: true, voidPending: w.role === 'owner' ? (await pool.query("SELECT COUNT(*)::int AS n FROM biz_void_requests WHERE biz_id = $1 AND status = 'pending'", [b.id])).rows[0].n : 0,
-        biz: { id: b.id, name: b.name, status: 'approved', rate: b.rate, disc_pct: b.disc_pct || 0, cats: b.cats, brands: b.brands, exp_cats: b.exp_cats, inc_cats: b.inc_cats, staff_limit: b.staff_limit,
+        biz: { id: b.id, name: b.name, status: 'approved', rate: b.rate, disc_pct: b.disc_pct || 0, cats: b.cats, brands: b.brands, exp_cats: b.exp_cats, inc_cats: b.inc_cats, staff_limit: await staffLimit(b),
           pawn: Object.assign({}, PAWN_DEF, b.pawn || {}, { on: feats(b).pawn }), kind: b.kind, features: feats(b), repair_types: b.repair_types && b.repair_types.length ? b.repair_types : ['ប្ដូរអេក្រង់', 'ប្ដូរថ្ម', 'ប្ដូររន្ធសាក', 'ប្ដូរសំបក', 'អ៊ុតកញ្ចក់', 'ដំឡើងកម្មវិធី', 'ផ្សេងៗ'] },
         role: w.role, perms: w.perms, branches, branch: { paused: b.paused, main: !b.parent_id, allow: allowOf(b.main || b) },
         plan: await planOf(b).then((p) => ({ active: p.active, free: p.free, ends: p.ends, trial: p.trial })), balances: can(w, 'money') ? await balances(b.id) : null, products, today });
@@ -706,7 +718,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     const r = (await pool.query('SELECT id, email, name, perms, pay, added_at FROM biz_members WHERE biz_id = $1 ORDER BY id', [w.biz.id])).rows;
     const pub = (await mainPool.query('SELECT LOWER(email) AS e, public_id FROM users WHERE LOWER(email) = ANY($1::text[])', [r.map((x) => x.email)]).catch(() => ({ rows: [] }))).rows;
     r.forEach((x) => { const p = pub.find((y) => y.e === x.email); x.public_id = p ? p.public_id : ''; delete x.email; });
-    res.json({ success: true, members: r, limit: w.biz.staff_limit, perms: PERMS });
+    res.json({ success: true, members: r, limit: await staffLimit(w.biz), perms: PERMS });
   });
   route('post', '/api/biz/member-add', 'owner', async (req, res, w, me, b) => {
     const whoIs = String(b.who || '').trim();
@@ -715,7 +727,8 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     if (!u) return res.status(404).json({ success: false, msg: 'រកគណនីនេះមិនឃើញ។ សូមដាក់លេខ ID CamFeed 15 ខ្ទង់។' });
     if (norm(u.email) === norm(me)) return res.status(400).json({ success: false, msg: 'នេះជាគណនីរបស់អ្នកផ្ទាល់' });
     const n = (await pool.query('SELECT COUNT(*)::int AS n FROM biz_members WHERE biz_id = $1', [w.biz.id])).rows[0].n;
-    if (n >= w.biz.staff_limit) return res.status(402).json({ success: false, error: 'plan', msg: 'អ្នកបន្ថែមបុគ្គលិកបាន ' + w.biz.staff_limit + ' នាក់។ បើចង់បានច្រើនជាងនេះ សូមទាក់ទង CamFeed។' });
+    const lim = await staffLimit(w.biz);
+    if (n >= lim) return res.status(402).json({ success: false, error: 'plan', msg: 'សាខានេះបន្ថែមបុគ្គលិកបាន ' + lim + ' នាក់។ បើចង់បានច្រើនជាងនេះ សូមជ្រើសកញ្ចប់សាខាធំជាងនេះ ឬទាក់ទង CamFeed។' });
     const perms = (Array.isArray(b.perms) ? b.perms : ['sell']).filter((p) => PERMS.includes(p));
     const nm = ((u.first_name || '') + ' ' + (u.last_name || '')).trim();
     await pool.query('INSERT INTO biz_members (biz_id, email, name, perms) VALUES ($1, $2, $3, $4::jsonb) ON CONFLICT (biz_id, email) DO UPDATE SET perms = EXCLUDED.perms', [w.biz.id, norm(u.email), nm, JSON.stringify(perms)]);
@@ -792,6 +805,8 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     let rate = money(b.rate); if (cfg.lockRate && w.role !== 'owner') rate = auto != null ? auto : Number(cfg.rate);
     if ((b.rate == null || b.rate === '') && auto != null) rate = auto;
     if (isNaN(rate) || rate <= 0) return res.status(400).json({ success: false, msg: 'សូមដាក់ការប្រាក់មួយថ្ងៃ' });
+    // a riel number put on a $ pawn (2,000 instead of $0.50…): more than 10% of the loan a day is surely a mistake
+    if (rate > principal * 0.1) return res.status(400).json({ success: false, msg: 'ការប្រាក់មួយថ្ងៃ ' + fmt(rate, cur) + ' ខ្ពស់ពេកសម្រាប់ប្រាក់ដើម ' + fmt(principal, cur) + '។ សូមពិនិត្យរូបិយប័ណ្ណ ($ ឬ ៛)។' });
     const days = Math.min(365, Math.max(1, parseInt(b.days, 10) || cfg.days));
     const imei = String(b.imei || '').replace(/\D/g, '').slice(0, 20);
     if (imei) { const dup = (await pool.query("SELECT id FROM biz_pawns WHERE biz_id = $1 AND imei = $2 AND status = 'open'", [w.biz.id, imei])).rows[0]; if (dup) return res.status(400).json({ success: false, msg: 'IMEI នេះកំពុងបញ្ចាំរួចហើយ (#' + dup.id + ')' }); }
@@ -886,6 +901,16 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     }
     return p;
   }
+  // ✏️ the owner corrects the interest a day of an open pawn (a wrong number / currency); the interest is counted again from the start
+  route('post', '/api/biz/pawn-rate', 'owner', async (req, res, w, me, b) => {
+    const p = (await pool.query("SELECT * FROM biz_pawns WHERE id = $1 AND biz_id = $2 AND status = 'open'", [parseInt(b.pawnId, 10), w.biz.id])).rows[0];
+    if (!p) return res.status(400).json({ success: false, msg: 'រកការបញ្ចាំនេះមិនឃើញ' });
+    const rate = money(b.rate); if (isNaN(rate) || rate <= 0) return res.status(400).json({ success: false, msg: 'សូមដាក់ការប្រាក់មួយថ្ងៃ' });
+    if (rate > Number(p.principal) * 0.1) return res.status(400).json({ success: false, msg: 'ការប្រាក់ខ្ពស់ពេកសម្រាប់ប្រាក់ដើម ' + fmt(p.principal, p.cur) });
+    await pool.query('UPDATE biz_pawns SET rate = $1 WHERE id = $2', [rate, p.id]);
+    log(w.biz.id, me, 'pawn_rate', '#' + p.id + ' ' + p.model + ' · ' + fmt(p.rate, p.cur) + ' → ' + fmt(rate, p.cur) + '/ថ្ងៃ');
+    res.json({ success: true });
+  });
   route('post', '/api/biz/pawn-cancel', 'owner', async (req, res, w, me, b) => {          // a mistake: only while nothing was paid on it
     const p = (await pool.query("SELECT * FROM biz_pawns WHERE id = $1 AND biz_id = $2 AND status = 'open' AND interest_paid = 0", [parseInt(b.pawnId, 10), w.biz.id])).rows[0];
     const reason = clip(b.reason, 200);
