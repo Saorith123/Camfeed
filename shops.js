@@ -168,7 +168,7 @@ module.exports = function installShops({ app, pool, security, adminGate, audit, 
           const plan = await planOf(me);
           if (list.length >= plan.branches) return res.status(402).json({ success: false, error: 'plan', msg: 'គម្រោងឥតគិតថ្លៃ មានបានតែ 1 សាខា។ សូមជ្រើសគម្រោងសាខា ដើម្បីបន្ថែមសាខា។' });
         }
-        const st0 = list.some((x) => x.status === 'approved') ? 'approved' : 'pending';   // a new branch of an open shop opens at once
+        const st0 = 'pending';                                                       // ✅ every shop and every branch is checked by CamFeed first
         s = (await pool.query(`INSERT INTO shops (owner_email, name, slug, about, logo, cover, phone, tg, address, map_url, hours, currency, status)
           VALUES ($12, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $13) RETURNING *`, [...vals, norm(me), st0])).rows[0];
       } else {

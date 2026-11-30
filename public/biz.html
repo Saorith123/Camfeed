@@ -395,7 +395,7 @@ function draw() {
   var a = $('app'); a.textContent = '';
   $('tTitle').textContent = st.biz ? '📱 ' + st.biz.name : T('📱 គ្រប់គ្រងហាង', '📱 Shop management');
   if (!st.biz) { $('nav').style.display = 'none'; return setup(a); }
-  if (st.biz.status && st.biz.status !== 'approved') { $('nav').style.display = 'none'; return waiting(a); }
+  if (st.biz.status && st.biz.status !== 'approved') { $('nav').style.display = 'none'; if ((st.branches || []).length > 1) branchBar(a); return waiting(a); }
   drawNav();
   branchBar(a);
   ({ home: home, stock: stock, hist: hist, rep: rep, set: settings, pawn: pawnPage, repair: repairPage })[st.tab](a);
@@ -438,11 +438,12 @@ async function branchesCard(a) {
     form.appendChild(el('label', '', T('📋 បញ្ជីទំនិញ', '📋 Goods list')));
     var from = chooser(el('div'), [['', T('បង្កើតថ្មី (ទទេ)', 'Start empty')]].concat(d.branches.map(function (x) { return [String(x.id), T('ចម្លងពី ', 'Copy from ') + x.name]; })), String(st.biz.id)); form.appendChild(from);
     form.appendChild(el('div', 'muted', T('ចម្លងតែឈ្មោះ តម្លៃ និងប្រភេទ · ចំនួនក្នុងស្តុកចាប់ពី 0 · ប្រភេទហាង និងមុខងារ ដូចហាងមេ', 'Only names, prices and groups are copied · stock starts at 0 · same kind and parts as the main shop')));
-    var go = el('button', 'btn', T('✅ បង្កើតសាខា', '✅ Create the branch')); form.appendChild(go);
+    form.appendChild(el('div', 'muted', '⏳ ' + T('សាខាថ្មីត្រូវ CamFeed ពិនិត្យ និងអនុម័តមុនប្រើ (ជាធម្មតាក្នុង 1 ថ្ងៃ)។', 'A new branch is checked and approved by CamFeed before use (usually within 1 day).')));
+    var go = el('button', 'btn', T('📨 ស្នើសុំសាខា', '📨 Ask for the branch')); form.appendChild(go);
     go.onclick = async function () {
       go.disabled = true; var r = await api('/api/biz/branch-new', { name: nm.value, copyFrom: from.get() || undefined }); go.disabled = false;
       if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false);
-      toast(T('✅ បានបង្កើតសាខា', '✅ Branch created') + (r.copied ? ' · 📋 ' + r.copied : ''), true); setBranch(r.branch.id);
+      toast(T('✅ បានស្នើសុំសាខា · CamFeed នឹងពិនិត្យ ហើយជូនដំណឹងអ្នក', '✅ Branch asked for · CamFeed will check it and let you know') + (r.copied ? ' · 📋 ' + r.copied : ''), true); setBranch(r.branch.id);
     };
   };
   // 💳 the branch plan
@@ -776,13 +777,30 @@ function settings(a) {
     '<label>' + T('ការប្រាក់មួយថ្ងៃ (លំនាំដើម)', 'Interest a day (default)') + '</label><div class="row2"><div id="pRateBox"></div><div id="pCur"></div></div>' +
     '<div class="row2"><div><label>' + T('រយៈពេល (ថ្ងៃ)', 'Length (days)') + '</label><input type="number" id="pDays"></div><div><label>' + T('គិតយ៉ាងតិច (ថ្ងៃ)', 'Charge at least (days)') + '</label><input type="number" id="pMin"></div></div>' +
     '<div class="muted" style="margin-top:4px">' + T('ឧ. យ៉ាងតិច 3៖ មកលស់មុនថ្ងៃទី 4 គិតការប្រាក់ 3 ថ្ងៃ។', 'e.g. at least 3: redeemed before day 4 → 3 days of interest.') + '</div>' +
+    '<label>' + T('📏 ការប្រាក់តាមប្រាក់ដើម (គិតជារៀល · កែបានតាមចិត្ត)', '📏 Interest by the loan size (in riel · change at will)') + '</label><div id="pRules"></div>' +
+    '<div class="muted">' + T('ពី ≤ ប្រាក់ដើម < ដល់ · ដល់ទុកទទេ = ឡើងទៅ · ចំនួនថេរ = ៛ មួយថ្ងៃ · % = ភាគរយនៃប្រាក់ដើម មួយថ្ងៃ · បញ្ចាំជា $ គិតជារៀលតាមអត្រាប្ដូរប្រាក់ · មិនត្រូវជួរណា = ប្រើការប្រាក់លំនាំដើមខាងលើ', 'from ≤ loan < to · empty "to" = and above · fixed = ៛ a day · % = of the loan a day · a $ loan is counted in riel at your rate · no row fits = the default above') + '</div>' +
     '<label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="pLock"> ' + T('បុគ្គលិកមិនអាចប្ដូរការប្រាក់', 'Staff can not change the interest') + '</label>' +
     '<label>' + T('ប្រភេទជួសជុល (មួយបន្ទាត់ មួយ)', 'Repair types (one per line)') + '</label><textarea id="pTypes" rows="5"></textarea><button class="btn" id="pSave">' + T('💾 រក្សាទុក', '💾 Save') + '</button>';
   var pr = mon(); sv(pr, pc.rate || 2000); $('pRateBox').appendChild(pr);
   var pcur = chooser($('pCur'), [['khr', '៛'], ['usd', '$']], pc.cur || 'khr');
   $('pDays').value = pc.days || 10; $('pMin').value = pc.min != null ? pc.min : 3; $('pLock').checked = !!pc.lockRate; $('pTypes').value = (b.repair_types || []).join('\n');
+  // 📏 the rules: rows of from / to / fixed or % / value
+  var rules = (pc.rules || []).map(function (x) { return { from: x.from, to: x.to, kind: x.kind, v: x.v }; });
+  function drawRules() {
+    var box = $('pRules'); box.textContent = '';
+    rules.forEach(function (r, i) {
+      var row = el('div'); row.style.cssText = 'display:grid;grid-template-columns:1fr 1fr 86px 1fr 34px;gap:5px;align-items:center;margin:4px 0';
+      var f = mon(), t = mon(), v = mon(); sv(f, r.from || 0); if (r.to) sv(t, r.to); t.placeholder = T('ឡើងទៅ', 'and up'); sv(v, r.v);
+      var k = el('select'); k.innerHTML = '<option value="fix">' + T('៛ ថេរ', '៛ fixed') + '</option><option value="pct">%</option>'; k.value = r.kind === 'pct' ? 'pct' : 'fix';
+      f.oninput = function () { r.from = nv(f); }; t.oninput = function () { r.to = nv(t) || 0; }; v.oninput = function () { r.v = nv(v); }; k.onchange = function () { r.kind = k.value; };
+      var x = el('button', 'chip', '✕'); x.type = 'button'; x.onclick = function () { rules.splice(i, 1); drawRules(); };
+      row.appendChild(f); row.appendChild(t); row.appendChild(k); row.appendChild(v); row.appendChild(x); box.appendChild(row);
+    });
+    var add = el('button', 'chip', T('➕ បន្ថែមជួរ', '➕ Add a row')); add.type = 'button'; add.onclick = function () { var l = rules[rules.length - 1]; rules.push({ from: l ? (l.to || l.from) : 0, to: 0, kind: 'fix', v: 2000 }); drawRules(); }; box.appendChild(add);
+  }
+  drawRules();
   $('pSave').onclick = async function () {
-    var r = await api('/api/biz/pawn-settings', { rate: pr.value, cur: pcur.get(), days: $('pDays').value, min: $('pMin').value, lockRate: $('pLock').checked, repair_types: lines('pTypes') });
+    var r = await api('/api/biz/pawn-settings', { rate: pr.value, cur: pcur.get(), days: $('pDays').value, min: $('pMin').value, lockRate: $('pLock').checked, repair_types: lines('pTypes'), rules: rules });
     if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); toast(T('✅ បានរក្សាទុក', '✅ Saved'), true); load();
   };
   // 👥 staff and their rights
@@ -849,11 +867,21 @@ function pawnNew() {
     function inp(lbl, ph, im) { body.appendChild(el('label', '', lbl)); var i = el('input'); i.type = 'text'; if (ph) i.placeholder = ph; if (im) i.inputMode = im; body.appendChild(i); return i; }
     var model = inp(T('ម៉ូដែលទូរសព្ទ *', 'Phone model *'), T('ឧ. iPhone 11 64GB', 'e.g. iPhone 11 64GB')), color = inp(T('ពណ៌', 'Colour')), imei = inp('IMEI', '', 'numeric');
     var cn = inp(T('ឈ្មោះអតិថិជន', 'Customer name')), cp = inp(T('លេខទូរសព្ទអតិថិជន', 'Customer phone'), '', 'tel');
-    body.appendChild(el('label', '', T('រូបិយប័ណ្ណ', 'Currency'))); var cur = chooser(el('div'), [['khr', '៛ ' + T('រៀល', 'Riel')], ['usd', '$ ' + T('ដុល្លារ', 'Dollar')]], cfg.cur || 'khr', calc); body.appendChild(cur);
+    body.appendChild(el('label', '', T('រូបិយប័ណ្ណ', 'Currency'))); var cur = chooser(el('div'), [['khr', '៛ ' + T('រៀល', 'Riel')], ['usd', '$ ' + T('ដុល្លារ', 'Dollar')]], cfg.cur || 'khr', function () { autoRate(); calc(); }); body.appendChild(cur);
     body.appendChild(el('label', '', T('ប្រាក់ដើម (ឲ្យអតិថិជន) *', 'Principal (given to the customer) *'))); var pr = mon(); body.appendChild(pr);
     var r2 = el('div', 'row2'); body.appendChild(r2); var b1 = el('div'), b2 = el('div'); r2.appendChild(b1); r2.appendChild(b2);
     b1.appendChild(el('label', '', T('ការប្រាក់មួយថ្ងៃ', 'Interest a day'))); var rate = mon(); sv(rate, cfg.rate || 2000); b1.appendChild(rate);
     if (cfg.lockRate && st.role !== 'owner') rate.disabled = true;
+    // 📏 the interest fills itself from the shop's rules when the principal / currency changes (it can still be changed by hand)
+    var touched = false; rate.addEventListener('input', function () { touched = true; });
+    function ruleRate() {
+      var p = nv(pr), c = cur.get(), R = st.biz.rate || 4100, k = c === 'usd' ? p * R : p, rs = cfg.rules || [];
+      var x = rs.filter(function (r) { return k >= Number(r.from || 0) && (!(Number(r.to) > 0) || k < Number(r.to)); })[0]; if (!x || !p) return null;
+      var khr = Math.round((x.kind === 'pct' ? k * Number(x.v) / 100 : Number(x.v)) / 100) * 100;
+      return c === 'usd' ? Math.round(khr / R * 100) / 100 : khr;
+    }
+    function autoRate() { if (touched && !(cfg.lockRate && st.role !== 'owner')) return; var v = ruleRate(); if (v != null) { sv(rate, v); calc(); } }
+    pr.addEventListener('input', autoRate);
     b2.appendChild(el('label', '', T('រយៈពេល (ថ្ងៃ)', 'Days'))); var days = el('input'); days.type = 'number'; days.value = cfg.days || 10; b2.appendChild(days);
     // 📅 the day it began: today, or an older day (a phone pawned before the shop started using this)
     body.appendChild(el('label', '', T('📅 ថ្ងៃចាប់ផ្ដើមបញ្ចាំ', '📅 Pawn start day'))); var sd = el('input'); sd.type = 'date';

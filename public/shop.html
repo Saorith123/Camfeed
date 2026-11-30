@@ -525,7 +525,7 @@ function infoForm() {
     '<label>' + T('🗺 លីង Google Maps (ស្រេចចិត្ត)', '🗺 Google Maps link (optional)') + '</label><input type="text" id="fMap" maxlength="400" autocapitalize="off" placeholder="https://maps.app.goo.gl/…">' +
     (nb ? '<label>' + T('📋 យកមីនុយពីសាខា', '📋 Take the menu from') + '</label><select id="fFrom"><option value="">' + T('— មិនយក (បង្កើតថ្មីដាច់ដោយឡែក) —', '— None (make a separate menu) —') + '</option>' +
       st.shops.map(function (x, i) { return '<option value="' + x.id + '">' + (i + 1) + '. ' + esc(x.name) + ' (' + x.n_items + ')</option>'; }).join('') + '</select><div id="fPick"></div>' : '') +
-    '<button class="btn" id="fSave">' + (nb ? T('✅ បង្កើតសាខា', '✅ Create the branch') : st.shop ? T('💾 រក្សាទុក', '💾 Save') : T('✅ បង្កើតហាង', '✅ Create the shop')) + '</button>' +
+    '<button class="btn" id="fSave">' + (nb ? T('📨 ស្នើសុំសាខា', '📨 Ask for the branch') : st.shop ? T('💾 រក្សាទុក', '💾 Save') : T('✅ បង្កើតហាង', '✅ Create the shop')) + '</button>' +
     (st.shop ? '<button class="btn g" id="fCancel">' + T('បោះបង់', 'Cancel') + '</button>' : '');
   var pics = { logo: s.logo || '', cover: s.cover || '' };
   setTimeout(function () {
@@ -602,7 +602,7 @@ function infoForm() {
         var from = $('fFrom').value, ids = [].map.call(document.querySelectorAll('#fPick input:checked'), function (x) { return +x.value; });
         if (from && ids.length) await api('/api/shop/copy', { from: +from, to: d.shop.id, itemIds: ids, shopId: d.shop.id });
         st.newBranch = false; await load(d.shop.id);
-        return toast(T('✅ បានបង្កើតសាខាថ្មី!', '✅ New branch created!'), true);
+        return toast(T('✅ បានស្នើសុំសាខាថ្មី · CamFeed នឹងពិនិត្យ ហើយជូនដំណឹងអ្នក', '✅ New branch asked for · CamFeed will check it and let you know'), true);
       }
       var first = !st.shop; st.shop = d.shop; st.editInfo = false;
       if (first) await load(d.shop.id); else draw();

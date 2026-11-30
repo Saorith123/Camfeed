@@ -190,7 +190,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
       const today = can(w, 'money') ? await report(b, 'day') : null;
       if (b.eff_status !== 'approved') return res.json({ success: true, biz: { id: b.id, name: b.name, status: b.eff_status, note: (b.main && b.main.status_note) || b.status_note || '', kind: b.kind }, role: w.role, perms: [], branches });
       res.json({ success: true, biz: { id: b.id, name: b.name, status: 'approved', rate: b.rate, cats: b.cats, brands: b.brands, exp_cats: b.exp_cats, inc_cats: b.inc_cats, staff_limit: b.staff_limit,
-          pawn: Object.assign({ on: false, rate: 2000, cur: 'khr', days: 10, min: 3, lockRate: false }, b.pawn || {}, { on: feats(b).pawn }), kind: b.kind, features: feats(b), repair_types: b.repair_types && b.repair_types.length ? b.repair_types : ['ប្ដូរអេក្រង់', 'ប្ដូរថ្ម', 'ប្ដូររន្ធសាក', 'ប្ដូរសំបក', 'អ៊ុតកញ្ចក់', 'ដំឡើងកម្មវិធី', 'ផ្សេងៗ'] },
+          pawn: Object.assign({}, PAWN_DEF, b.pawn || {}, { on: feats(b).pawn }), kind: b.kind, features: feats(b), repair_types: b.repair_types && b.repair_types.length ? b.repair_types : ['ប្ដូរអេក្រង់', 'ប្ដូរថ្ម', 'ប្ដូររន្ធសាក', 'ប្ដូរសំបក', 'អ៊ុតកញ្ចក់', 'ដំឡើងកម្មវិធី', 'ផ្សេងៗ'] },
         role: w.role, perms: w.perms, branches, branch: { paused: b.paused, main: !b.parent_id, allow: allowOf(b.main || b) },
         plan: await planOf(b).then((p) => ({ active: p.active, free: p.free, ends: p.ends, trial: p.trial })), balances: can(w, 'money') ? await balances(b.id) : null, products, today });
     } catch (e) { console.error('[biz] me:', e.message); res.status(500).json({ success: false }); }
@@ -264,7 +264,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     if (owns.length >= 60) return res.status(400).json({ success: false, msg: 'សាខាច្រើនពេក' });
     // the new branch takes the main shop's kind, parts, lists and rate (its stock and money start empty)
     const nb = (await pool.query(`INSERT INTO biz (owner_email, name, rate, cats, brands, exp_cats, inc_cats, pawn, repair_types, staff_limit, kind, features, status, parent_id)
-      SELECT owner_email, $2, rate, cats, brands, exp_cats, inc_cats, pawn, repair_types, staff_limit, kind, features, CASE WHEN status = 'approved' THEN 'approved' ELSE 'pending' END, id FROM biz WHERE id = $1 RETURNING *`, [main.id, name])).rows[0];
+      SELECT owner_email, $2, rate, cats, brands, exp_cats, inc_cats, pawn, repair_types, staff_limit, kind, features, 'pending', id FROM biz WHERE id = $1 RETURNING *`, [main.id, name])).rows[0];   // ✅ CamFeed checks every branch too
     const from = owns.find((x) => x.id === parseInt(b.copyFrom, 10));
     let copied = 0;
     if (from) {                                                       // 📋 the list of goods (names, prices, groups) — the number in stock starts at 0
@@ -273,7 +273,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     }
     log(main.id, me, 'branch_new', name + (from ? ' · 📋 ' + copied + ' ពី ' + from.name : ''));
     log(nb.id, me, 'setup', name);
-    res.json({ success: true, branch: { id: nb.id, name: nb.name }, copied });
+    res.json({ success: true, branch: { id: nb.id, name: nb.name, status: nb.status }, copied });
   });
   route('post', '/api/biz/branch-request', 'owner', async (req, res, w, me, b) => {    // 💳 a branch plan, paid by ABA (CamFeed checks the receipt)
     const tiers = await branchTiers(), t = tiers[parseInt(b.tier, 10)], period = b.period === 'year' ? 'year' : 'month';
@@ -608,7 +608,19 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
   });
 
   // ================= 💸 PAWN =================
-  const PAWN_DEF = { on: false, rate: 2000, cur: 'khr', days: 10, min: 3, lockRate: false };
+  // 💸 interest a day by the size of the loan (in riel; a $ loan is counted in riel at the shop's rate). The owner changes them at will.
+  //    from ≤ principal < to (to 0 = no top) · kind 'fix' = riel a day · 'pct' = % of the principal a day
+  const PAWN_RULES = [{ from: 0, to: 40000, kind: 'fix', v: 1500 }, { from: 40000, to: 200000, kind: 'fix', v: 2000 }, { from: 200000, to: 0, kind: 'pct', v: 2 }];
+  const PAWN_DEF = { on: false, rate: 2000, cur: 'khr', days: 10, min: 3, lockRate: false, rules: PAWN_RULES };
+  function ruleRate(cfg, principal, cur, bizRate) {          // the interest a day the rules give (null = no rule fits: the shop's single rate)
+    const rules = Array.isArray(cfg.rules) ? cfg.rules : [];
+    const r0 = cur === 'usd' ? principal * (bizRate || 4100) : principal;
+    const r = rules.find((x) => r0 >= Number(x.from || 0) && (!(Number(x.to) > 0) || r0 < Number(x.to)));
+    if (!r) return null;
+    let khr = r.kind === 'pct' ? r0 * Number(r.v) / 100 : Number(r.v);
+    khr = Math.round(khr / 100) * 100;                         // to 100 riel
+    return cur === 'usd' ? Math.round(khr / (bizRate || 4100) * 100) / 100 : khr;
+  }
   const pawnCfg = (b) => Object.assign({}, PAWN_DEF, b.pawn || {}, { on: feats(b).pawn });
   const kToday = () => new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);              // today in Cambodia (YYYY-MM-DD)
   const addDays = (d, n) => { const x = new Date(String(d).slice(0, 10) + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() + n); return x.toISOString().slice(0, 10); };
@@ -648,7 +660,9 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     if (!model) return res.status(400).json({ success: false, msg: 'សូមដាក់ម៉ូដែលទូរសព្ទ' });
     const principal = money(b.principal); if (isNaN(principal) || principal <= 0) return res.status(400).json({ success: false, msg: 'សូមដាក់ប្រាក់ដើម' });
     const cur = b.cur === 'usd' ? 'usd' : b.cur === 'khr' ? 'khr' : cfg.cur;
-    let rate = money(b.rate); if (cfg.lockRate && w.role !== 'owner') rate = Number(cfg.rate);
+    const auto = ruleRate(cfg, principal, cur, w.biz.rate);
+    let rate = money(b.rate); if (cfg.lockRate && w.role !== 'owner') rate = auto != null ? auto : Number(cfg.rate);
+    if ((b.rate == null || b.rate === '') && auto != null) rate = auto;
     if (isNaN(rate) || rate <= 0) return res.status(400).json({ success: false, msg: 'សូមដាក់ការប្រាក់មួយថ្ងៃ' });
     const days = Math.min(365, Math.max(1, parseInt(b.days, 10) || cfg.days));
     const imei = String(b.imei || '').replace(/\D/g, '').slice(0, 20);
@@ -795,7 +809,9 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
   });
   route('post', '/api/biz/pawn-settings', 'owner', async (req, res, w, me, b) => {
     const cfg = { on: b.on === true, rate: money(b.rate) || PAWN_DEF.rate, cur: b.cur === 'usd' ? 'usd' : 'khr', days: Math.min(365, Math.max(1, parseInt(b.days, 10) || 10)),
-      min: Math.min(60, Math.max(0, parseInt(b.min, 10) || 0)), lockRate: b.lockRate === true };
+      min: Math.min(60, Math.max(0, parseInt(b.min, 10) || 0)), lockRate: b.lockRate === true,
+      rules: (Array.isArray(b.rules) ? b.rules : []).slice(0, 12).map((x) => ({ from: Math.max(0, money(x.from) || 0), to: Math.max(0, money(x.to) || 0), kind: x.kind === 'pct' ? 'pct' : 'fix', v: Math.max(0, Number(String(x.v).replace(/[,\s៛%]/g, '')) || 0) }))
+        .filter((x) => x.v > 0 && (!x.to || x.to > x.from)).sort((x, y) => x.from - y.from) };
     const types = list(b.repair_types, 40, 60);
     cfg.on = feats(w.biz).pawn;                                                       // on / off is in 🧩 parts
     await pool.query('UPDATE biz SET pawn = $1::jsonb, repair_types = $2::jsonb WHERE id = $3', [JSON.stringify(cfg), JSON.stringify(types), w.biz.id]);
@@ -865,7 +881,6 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
         const note = clip(b.note, 300);
         const z = (await pool.query('UPDATE biz SET status = $1, status_note = $2 WHERE id = $3 RETURNING id, owner_email, name', [to, note, parseInt(b.id, 10)])).rows[0];
         if (!z) return res.status(404).json({ success: false });
-        if (to === 'approved') await pool.query("UPDATE biz SET status = 'approved' WHERE parent_id = $1 AND status = 'pending'", [z.id]);   // its branches open with it
         log(z.id, a.adminEmail, 'status', to + (note ? ' · ' + note : ''));
         if (audit) audit(a.adminEmail, 'biz_' + to, z.owner_email, z.name + (note ? ' · ' + note : ''));
         sendNotice(a.adminEmail, z.owner_email, to === 'approved' ? '📱 ប្រព័ន្ធគ្រប់គ្រងហាង «' + z.name + '» ប្រើបានហើយ! បើកនៅ Menu › ប្រព័ន្ធគ្រប់គ្រង។'
