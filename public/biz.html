@@ -855,15 +855,25 @@ function pawnNew() {
     b1.appendChild(el('label', '', T('ការប្រាក់មួយថ្ងៃ', 'Interest a day'))); var rate = mon(); sv(rate, cfg.rate || 2000); b1.appendChild(rate);
     if (cfg.lockRate && st.role !== 'owner') rate.disabled = true;
     b2.appendChild(el('label', '', T('រយៈពេល (ថ្ងៃ)', 'Days'))); var days = el('input'); days.type = 'number'; days.value = cfg.days || 10; b2.appendChild(days);
+    // 📅 the day it began: today, or an older day (a phone pawned before the shop started using this)
+    body.appendChild(el('label', '', T('📅 ថ្ងៃចាប់ផ្ដើមបញ្ចាំ', '📅 Pawn start day'))); var sd = el('input'); sd.type = 'date';
+    var td = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10); sd.value = td; sd.max = td; body.appendChild(sd);
+    var oldBox = el('div'); body.appendChild(oldBox);
+    var take = el('label', 'ck', '<input type="checkbox"> ' + T('ដកប្រាក់ដើមពីកាបូបឥឡូវ (ធម្មតាមិនចាំបាច់ ព្រោះលុយបានឲ្យចេញតាំងពីមុន)', 'Take the principal from the wallet now (usually not: the money left long ago)'));
+    var pb = mon(); var pbL = el('label', '', T('ការប្រាក់ដែលអតិថិជនបានបង់រួច (ស្រេចចិត្ត)', 'Interest the customer already paid (optional)'));
+    oldBox.appendChild(take); oldBox.appendChild(pbL); oldBox.appendChild(pb);
     var info = el('div', 'muted'); info.style.marginTop = '6px'; body.appendChild(info);
-    function calc() { var d = new Date(); d.setDate(d.getDate() + (parseInt(days.value, 10) || 0)); info.innerHTML = T('ផុតកំណត់ ', 'Due ') + '<b>' + ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + '/' + d.getFullYear() + '</b> · ' + T('ការប្រាក់ពេញរយៈពេល ', 'interest for the period ') + '<b>' + fmt(nv(rate) * (parseInt(days.value, 10) || 0), cur.get()) + '</b>' + (cfg.min ? ' · ' + T('គិតយ៉ាងតិច ', 'at least ') + cfg.min + T(' ថ្ងៃ', ' days') : ''); }
-    rate.addEventListener('input', calc); days.oninput = calc; calc();
-    body.appendChild(el('label', '', T('ប្រាក់ចេញពីកាបូប', 'Money from'))); var w = chooser(el('div'), [['cash', WAL.cash], ['bank', WAL.bank]], 'cash'); body.appendChild(w);
+    function calc() { var old = sd.value && sd.value < td; oldBox.style.display = old ? '' : 'none'; wBox.style.display = old && !take.querySelector('input').checked ? 'none' : '';
+      var d = new Date((sd.value || td) + 'T00:00:00'), r = nv(rate) || 0; d.setDate(d.getDate() + (parseInt(days.value, 10) || 0) + (old && r ? Math.floor(nv(pb) / r) : 0)); info.innerHTML = T('ផុតកំណត់ ', 'Due ') + '<b>' + ('0' + d.getDate()).slice(-2) + '/' + ('0' + (d.getMonth() + 1)).slice(-2) + '/' + d.getFullYear() + '</b> · ' + T('ការប្រាក់ពេញរយៈពេល ', 'interest for the period ') + '<b>' + fmt(nv(rate) * (parseInt(days.value, 10) || 0), cur.get()) + '</b>' + (cfg.min ? ' · ' + T('គិតយ៉ាងតិច ', 'at least ') + cfg.min + T(' ថ្ងៃ', ' days') : ''); }
+    var wBox = el('div'); body.appendChild(wBox);
+    wBox.appendChild(el('label', '', T('ប្រាក់ចេញពីកាបូប', 'Money from'))); var w = chooser(el('div'), [['cash', WAL.cash], ['bank', WAL.bank]], 'cash'); wBox.appendChild(w);
+    rate.addEventListener('input', calc); days.oninput = calc; sd.onchange = calc; take.querySelector('input').onchange = calc; pb.addEventListener('input', calc); calc();
     var note = inp(T('កំណត់ចំណាំ (ស្ថានភាពទូរសព្ទ…)', 'Note (state of the phone…)'));
     var go = el('button', 'btn', T('✅ ទទួលបញ្ចាំ', '✅ Take the pawn')); body.appendChild(go);
     go.onclick = async function () {
       go.disabled = true;
-      var r = await api('/api/biz/pawn-new', { model: model.value, color: color.value, imei: imei.value, cust_name: cn.value, cust_phone: cp.value, cur: cur.get(), principal: pr.value, rate: rate.value, days: days.value, wallet: w.get(), note: note.value });
+      var r = await api('/api/biz/pawn-new', { model: model.value, color: color.value, imei: imei.value, cust_name: cn.value, cust_phone: cp.value, cur: cur.get(), principal: pr.value, rate: rate.value, days: days.value, wallet: w.get(), note: note.value,
+        start: sd.value || undefined, takeMoney: take.querySelector('input').checked, paid_before: pb.value });
       go.disabled = false;
       if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false);
       close(); toast(T('✅ បានទទួលបញ្ចាំ · ផុតកំណត់ ', '✅ Pawn taken · due ') + dmy(r.pawn.due_day), true); load();

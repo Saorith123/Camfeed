@@ -653,11 +653,20 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     const days = Math.min(365, Math.max(1, parseInt(b.days, 10) || cfg.days));
     const imei = String(b.imei || '').replace(/\D/g, '').slice(0, 20);
     if (imei) { const dup = (await pool.query("SELECT id FROM biz_pawns WHERE biz_id = $1 AND imei = $2 AND status = 'open'", [w.biz.id, imei])).rows[0]; if (dup) return res.status(400).json({ success: false, msg: 'IMEI នេះកំពុងបញ្ចាំរួចហើយ (#' + dup.id + ')' }); }
-    const start = kToday(), wallet = WALLETS.includes(b.wallet) ? b.wallet : 'cash';
-    const t = await addTx(w, me, { kind: 'pawn_out', wallet, cur, amount: -principal, note: 'បញ្ចាំ ' + model + (imei ? ' · ' + imei : '') + (b.cust_name ? ' · ' + b.cust_name : '') });
+    // 📅 the day the pawn began: today, or an older day (a pawn taken before the shop used CamFeed)
+    const today = kToday(), want = /^\d{4}-\d{2}-\d{2}$/.test(String(b.start || '')) ? String(b.start) : today;
+    if (want > today) return res.status(400).json({ success: false, msg: 'ថ្ងៃចាប់ផ្ដើមមិនអាចលើសថ្ងៃនេះទេ' });
+    if (daysBetween(want, today) > 1100) return res.status(400).json({ success: false, msg: 'ថ្ងៃចាប់ផ្ដើមចាស់ពេក' });
+    const start = want, old = start < today, wallet = WALLETS.includes(b.wallet) ? b.wallet : 'cash';
+    // an old pawn: its money left the drawer long ago, so nothing is taken from the wallet now (unless asked)
+    const take = !old || b.takeMoney === true;
+    const paidBefore = old ? Math.max(0, money(b.paid_before || 0) || 0) : 0;      // interest the customer already paid before (no money moves now)
+    const t = take ? await addTx(w, me, { kind: 'pawn_out', wallet, cur, amount: -principal, note: 'បញ្ចាំ ' + model + (imei ? ' · ' + imei : '') + (b.cust_name ? ' · ' + b.cust_name : '') + (old ? ' · ចាប់ពី ' + start : '') }) : { id: null };
     const p = (await pool.query(`INSERT INTO biz_pawns (biz_id, cust_name, cust_phone, model, color, imei, note, principal, cur, rate, min_days, start_day, due_day, out_tx, created_by)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING *`,
-      [w.biz.id, clip(b.cust_name, 80), clip(b.cust_phone, 30), model, clip(b.color, 40), imei, clip(b.note, 300), principal, cur, rate, Math.max(0, parseInt(cfg.min, 10) || 0), start, addDays(start, days), t.id, norm(me)])).rows[0];
+      [w.biz.id, clip(b.cust_name, 80), clip(b.cust_phone, 30), model, clip(b.color, 40), imei, clip((old && !take ? '📅 បញ្ចាំពីមុន · ' : '') + clip(b.note, 280), 300), principal, cur, rate, Math.max(0, parseInt(cfg.min, 10) || 0), start, addDays(start, days + Math.floor(paidBefore / rate)), t.id, norm(me)])).rows[0];
+    if (paidBefore > 0) await pool.query('UPDATE biz_pawns SET interest_paid = $1 WHERE id = $2', [paidBefore, p.id]);
+    if (paidBefore > 0) p.interest_paid = paidBefore;
     tellOwner(w, me, '💸 ទទួលបញ្ចាំ ' + model + ' · ' + fmt(principal, cur));
     res.json({ success: true, pawn: pawnNow(p) });
   });
