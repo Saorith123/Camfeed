@@ -472,7 +472,17 @@ async function branchesCard(a) {
   };
   // 💳 the branch plan
   var tiers = d.tiers || [];
+  // ✅ a paid branch plan: no payment form any more — only "renew / bigger plan" when the owner asks for it
+  var payWrap = c;
+  if (tiers.length && d.ends) {
+    var ok = el('div', 'banner w', '✅ ' + T('បានបង់គម្រោងសាខារួចហើយ · ', 'Branch plan paid · ') + d.allow + T(' សាខា ដល់ថ្ងៃ ', ' branches until ') + day(d.ends).slice(0, 5) + '/' + new Date(d.ends).getFullYear());
+    ok.style.background = '#e6f4ea'; ok.style.color = '#176f35'; c.appendChild(ok);
+    var more = el('button', 'chip', T('🔁 បន្តគម្រោង ឬប្ដូរគម្រោងធំជាងនេះ', '🔁 Renew or a bigger plan')); more.type = 'button'; more.style.marginTop = '8px'; c.appendChild(more);
+    payWrap = el('div'); payWrap.style.display = 'none'; c.appendChild(payWrap);
+    more.onclick = function () { payWrap.style.display = payWrap.style.display === 'none' ? '' : 'none'; };
+  }
   if (tiers.length) {
+    var c0 = c; c = payWrap;
     c.appendChild(el('div', 'h', '💳 ' + T('គម្រោងសាខា', 'Branch plan')));
     var opts = []; tiers.forEach(function (t, i) { if (t.month > 0) opts.push([i + ':month', t.from + '–' + t.to + T(' សាខា · 1 ខែ · $', ' branches · 1 month · $') + t.month]); if (t.year > 0) opts.push([i + ':year', t.from + '–' + t.to + T(' សាខា · 1 ឆ្នាំ · $', ' branches · 1 year · $') + t.year]); });
     if (opts.length) {
@@ -487,6 +497,7 @@ async function branchesCard(a) {
       send.onclick = async function () { var v = pick.get().split(':'); send.disabled = true; var r = await api('/api/biz/branch-request', { tier: +v[0], period: v[1], receipt: receipt, ref: ref.value }); send.disabled = false;
         if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); toast(T('✅ បានផ្ញើ! CamFeed នឹងពិនិត្យការបង់ប្រាក់។', '✅ Sent! CamFeed will check the payment.'), true); draw(); };
     }
+    c = c0;
   } else if (d.allow <= 1) c.appendChild(el('div', 'muted', T('ចង់បានសាខាបន្ថែម? សូមទាក់ទង CamFeed តាម Telegram @Camfeed។', 'Want more branches? Contact CamFeed on Telegram @Camfeed.')));
   (d.requests || []).forEach(function (x) { c.appendChild(el('div', 'muted', day(x.created_at) + ' · ' + x.branches + T(' សាខា · ', ' branches · ') + (x.period === 'year' ? T('1 ឆ្នាំ', '1 year') : T('1 ខែ', '1 month')) + ' · $' + Number(x.usd) + ' · ' + (x.status === 'pending' ? T('⏳ កំពុងពិនិត្យ', '⏳ Being checked') : x.status === 'approved' ? T('✅ បានបើក', '✅ Started') : T('❌ មិនអនុម័ត', '❌ Not approved') + (x.note ? ' — ' + esc(x.note) : '')))); });
   if (st.goBranches) { st.goBranches = false; setTimeout(function () { c.scrollIntoView({ behavior: 'smooth' }); }, 50); }
