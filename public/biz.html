@@ -611,6 +611,7 @@ function productMenu(p) {
     if (can('sell') && p.qty > 0) { var s = el('button', 'btn', T('🛒 លក់', '🛒 Sell')); s.onclick = function () { close(); sellSheet(); }; body.appendChild(s); }
     if (can('buy')) { var b = el('button', 'btn g', T('📥 ទិញចូលបន្ថែម', '📥 Buy more in')); b.onclick = function () { close(); buySheet(p); }; body.appendChild(b); }
     if (can('stock')) { var e = el('button', 'btn g', T('✏️ កែឈ្មោះ / តម្លៃ', '✏️ Change name / price')); e.onclick = function () { close(); productSheet(p); }; body.appendChild(e); }
+    if (can('stock') && p.qty > 0 && (st.biz.features || {}).repair) { var rp = el('button', 'btn g', T('🛠 យកទៅជួសជុល', '🛠 Send to repair')); rp.onclick = function () { close(); toRepairSheet(p); }; body.appendChild(rp); }
     if (p.track_imei) { var box = el('div', 'imeis', '…'); body.appendChild(el('label', '', T('IMEI ក្នុងស្តុក', 'IMEI in stock'))); body.appendChild(box);
       api('/api/biz/units?productId=' + p.id).then(function (u) { box.textContent = ((u.imeis || []).join('\n') || T('គ្មាន', 'None')) + (u.noImei > 0 ? '\n' + T('📦 គ្មាន IMEI៖ ', '📦 Without IMEI: ') + u.noImei : ''); box.style.whiteSpace = 'pre-line'; }); }
   });
@@ -618,20 +619,21 @@ function productMenu(p) {
 var KIND = { sale: ['🛒', T('លក់', 'Sale')], buy: ['📥', T('ទិញចូល', 'Bought in')], income: ['➕', T('ចំណូល', 'Income')], expense: ['➖', T('ចំណាយ', 'Expense')], transfer: ['🔁', T('ផ្ទេរ', 'Move')], adjust: ['✏️', T('កែលុយ', 'Money set')],
   pawn_out: ['💸', T('ទទួលបញ្ចាំ', 'Pawn taken')], pawn_back: ['🔓', T('លស់ (ប្រាក់ដើម)', 'Redeemed (principal)')], pawn_int: ['💵', T('ការប្រាក់បញ្ចាំ', 'Pawn interest')], repair: ['🛠', T('ជួសជុល', 'Repair')],
   capital: ['🏦', T('ដាក់ដើមទុន', 'Capital in')], draw: ['💼', T('ដកដើមទុន', 'Capital out')],
-  move_out: ['🚚', T('ផ្ទេរទំនិញចេញ', 'Goods moved out')], move_in: ['🚚', T('ទទួលទំនិញពីសាខា', 'Goods from a branch')], money_out: ['🚚', T('ផ្ទេរលុយចេញ', 'Money moved out')], money_in: ['🚚', T('ទទួលលុយពីសាខា', 'Money from a branch')] };
+  rep_cost: ['🛠', T('ថ្លៃជួសជុលទូរសព្ទហាង', 'Repair of a shop phone')], move_out: ['🚚', T('ផ្ទេរទំនិញចេញ', 'Goods moved out')], move_in: ['🚚', T('ទទួលទំនិញពីសាខា', 'Goods from a branch')], money_out: ['🚚', T('ផ្ទេរលុយចេញ', 'Money moved out')], money_in: ['🚚', T('ទទួលលុយពីសាខា', 'Money from a branch')] };
 var LOGK = { setup: T('ចាប់ផ្ដើម', 'Started'), settings: T('កែការកំណត់', 'Changed settings'), rate: T('ប្ដូរអត្រាប្ដូរប្រាក់', 'Changed the rate'), product_new: T('ទំនិញថ្មី', 'New goods'), product_edit: T('កែទំនិញ', 'Changed goods'),
   product_hide: T('លុបទំនិញ', 'Deleted goods'), member_add: T('បន្ថែមបុគ្គលិក', 'Added staff'), member_perms: T('ប្ដូរសិទ្ធិបុគ្គលិក', 'Changed staff rights'), member_remove: T('ដកបុគ្គលិក', 'Removed staff'), kind: T('CamFeed ប្ដូរប្រភេទហាង', 'CamFeed changed the kind of shop'), features: T('បើក/បិទមុខងារ', 'Turned parts on / off'),
   pawn_settings: T('ការកំណត់បញ្ចាំ', 'Pawn settings'), pawn_forfeit: T('បញ្ចាំផុតកំណត់ → ហាង', 'Pawn not redeemed → shop'), repair_stock: T('ជួសជុលរួច → ស្តុក', 'Repaired → stock'),
-  branch_new: T('🏬 សាខាថ្មី', '🏬 New branch'), move_stock: T('🚚 ផ្ទេរទំនិញទៅសាខា', '🚚 Goods to a branch'), status: T('CamFeed ប្ដូរស្ថានភាព', 'CamFeed changed the status') };
+  branch_new: T('🏬 សាខាថ្មី', '🏬 New branch'), repair_from_stock: T('🛠 យកទូរសព្ទពីស្តុកទៅជួសជុល', '🛠 Stock phone sent to repair'), move_stock: T('🚚 ផ្ទេរទំនិញទៅសាខា', '🚚 Goods to a branch'), status: T('CamFeed ប្ដូរស្ថានភាព', 'CamFeed changed the status') };
 function hist(a) {
   var c = el('div', 'card'); a.appendChild(c);
   var mode = 'tx';
-  if (st.role === 'owner') { var sw = el('div'); chooser(sw, [['tx', T('💰 លុយ និងស្តុក', '💰 Money and stock')], ['log', T('✏️ ការកែផ្សេងៗ', '✏️ Other changes')]], 'tx', function (v) { mode = v; last = 0; box.textContent = ''; more(); }); c.appendChild(sw); }
+  if (st.role === 'owner') { var sw = el('div'); chooser(sw, [['tx', T('💰 លុយ និងស្តុក', '💰 Money and stock')], ['staff', T('👥 តាមបុគ្គលិក', '👥 By staff')], ['log', T('✏️ ការកែផ្សេងៗ', '✏️ Other changes')]], 'tx', function (v) { mode = v; last = 0; box.textContent = ''; more(); }); c.appendChild(sw); }
   else c.appendChild(el('div', 'muted', can('money') ? '' : T('បង្ហាញតែអ្វីដែលអ្នកបានធ្វើ', 'Only what you did is shown')));
   var box = el('div'); c.appendChild(box);
   var mb = el('button', 'btn g', T('មើលបន្ថែម', 'See more')); mb.style.display = 'none'; c.appendChild(mb);
   var last = 0;
   async function more() {
+    if (mode === 'staff') { mb.style.display = 'none'; return staffActivity(box); }
     if (mode === 'log') {
       var l = await api('/api/biz/logs'); box.textContent = ''; mb.style.display = 'none';
       (l.logs || []).forEach(function (x) { box.appendChild(el('div', 'tr', '<div class="ic">✏️</div><div class="tx"><div class="nm"><b>' + esc((l.names || {})[x.actor_email] || '—') + '</b> · ' + esc(LOGK[x.action] || x.action) + '</div><div class="muted">' + esc(x.detail || '') + '</div><div class="muted">' + day(x.at) + '</div></div>')); });
@@ -656,6 +658,41 @@ function hist(a) {
     mb.style.display = r.tx.length >= 50 ? 'block' : 'none';
   }
   mb.onclick = more; more();
+}
+// 👥 one person, one day: every record with its exact time (to see who did what, when — and stop cheating)
+async function staffActivity(box) {
+  box.textContent = '';
+  var m = await api('/api/biz/members');
+  var people = [['0', T('👤 ខ្ញុំ (ម្ចាស់)', '👤 Me (owner)')]].concat(((m && m.members) || []).map(function (x) { return [String(x.id), '👥 ' + (x.name || '—')]; }));
+  var who = st.actWho || (people[1] ? people[1][0] : '0'), dayV = st.actDay || new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+  var pick = chooser(el('div'), people, who, function (v) { st.actWho = v; show(); }); box.appendChild(pick);
+  var d = el('input'); d.type = 'date'; d.value = dayV; d.max = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10); d.style.marginTop = '8px'; box.appendChild(d);
+  d.onchange = function () { st.actDay = d.value; show(); };
+  var out = el('div'); box.appendChild(out);
+  var hm = function (x) { var t = new Date(x); return ('0' + t.getHours()).slice(-2) + ':' + ('0' + t.getMinutes()).slice(-2) + ':' + ('0' + t.getSeconds()).slice(-2); };
+  async function show() {
+    out.innerHTML = '<div class="empty">…</div>';
+    var r = await api('/api/biz/staff-activity?memberId=' + pick.get() + '&day=' + d.value);
+    if (!r.success) { out.innerHTML = '<div class="empty">' + T('មិនបាន', 'Failed') + '</div>'; return; }
+    var s = r.sum, items = [];
+    out.innerHTML = '<div class="stat" style="margin-top:10px">' +
+      '<div>' + T('កំណត់ត្រា', 'Records') + '<b>' + s.records + '</b></div>' +
+      '<div>' + T('លក់', 'Sales') + '<b>' + s.sales + '</b>' + fmt(s.sales_khr, 'khr') + '<br>' + fmt(s.sales_usd, 'usd') + '</div>' +
+      '<div>' + T('✖ លុបចោល', '✖ Cancelled') + '<b class="' + (s.voids ? 'minus' : '') + '">' + s.voids + '</b>' + (s.late ? '🌙 ' + s.late + T(' យប់', ' at night') : '') + '</div></div>';
+    (r.tx || []).forEach(function (t) {
+      var k = KIND[t.kind] || ['•', t.kind];
+      var what = t.qty ? t.qty + ' × ' + (t.model || '') + ((t.imeis || []).length ? ' · IMEI ' + t.imeis.join(', ') : '') : (t.cat || '');
+      var h = new Date(new Date(t.created_at).getTime()).getHours(), late = h >= 22 || h < 5;
+      items.push([t.created_at, '<div class="tr' + (t.void ? ' void' : '') + '"><div class="ic">' + k[0] + '</div><div class="tx"><div class="nm"><b>' + hm(t.created_at) + '</b>' + (late ? ' 🌙' : '') + ' · ' + esc(k[1]) + ' · ' + esc(what) + '</div>' +
+        (t.note ? '<div class="muted">📝 ' + esc(t.note) + '</div>' : '') + (t.void ? '<div class="muted minus">✖ ' + T('លុបចោល ', 'Cancelled ') + (t.void_at ? hm(t.void_at) + ' ' : '') + T('ដោយ ', 'by ') + esc((r.names || {})[t.void_by] || '—') + ' — ' + esc(t.void_reason || '') + '</div>' : '') +
+        '</div><div class="a ' + (Number(t.amount) >= 0 ? 'plus' : 'minus') + '">' + (Number(t.amount) ? fmt(t.amount, t.cur) : '') + '</div></div>']);
+    });
+    (r.logs || []).forEach(function (x) { items.push([x.at, '<div class="tr"><div class="ic">✏️</div><div class="tx"><div class="nm"><b>' + hm(x.at) + '</b> · ' + esc(LOGK[x.action] || x.action) + '</div><div class="muted">' + esc(x.detail || '') + '</div></div></div>']); });
+    (r.repairs || []).forEach(function (x) { items.push([x.done_at || x.created_at, '<div class="tr"><div class="ic">🛠</div><div class="tx"><div class="nm"><b>' + hm(x.done_at || x.created_at) + '</b> · ' + T('ជួសជុល #', 'Repair #') + x.id + ' · ' + esc(x.model) + '</div><div class="muted">' + esc((RST[x.status] || ['', x.status])[1]) + '</div></div></div>']); });
+    items.sort(function (a, b) { return new Date(a[0]) - new Date(b[0]); });
+    out.insertAdjacentHTML('beforeend', items.length ? items.map(function (i) { return i[1]; }).join('') : '<div class="empty">' + T('មិនបានធ្វើអ្វីនៅថ្ងៃនេះ', 'Nothing done on this day') + '</div>');
+  }
+  show();
 }
 function voidTx(t) {
   var reason = prompt(T('លុបចោលកំណត់ត្រា #', 'Cancel record #') + t.id + T(' ? លុយ និងស្តុកនឹងត្រឡប់វិញ។ មូលហេតុ៖', '? Money and stock go back. Reason:'), '');
@@ -1014,15 +1051,23 @@ function repairDetail(x, meta) {
     var line = function (k, v) { return '<div class="pr" style="cursor:default;padding:7px 0"><div class="tx muted">' + k + '</div><div class="a" style="font-weight:800">' + v + '</div></div>'; };
     body.innerHTML += line(T('ស្ថានភាព', 'Status'), s[0] + ' ' + esc(s[1])) + line(T('ជួសជុល', 'Repair'), esc(x.problem || '—')) +
       (x.kind === 'customer' ? line(T('អតិថិជន', 'Customer'), esc((x.cust_name || '—') + (x.cust_phone ? ' · ' + x.cust_phone : ''))) + line(T('តម្លៃ', 'Price'), fmt(x.price, x.cur)) + line(T('បានបង់/កក់', 'Paid / deposit'), fmt(x.paid, x.cur)) + line(T('នៅសល់', 'Left to pay'), fmt(Math.max(0, x.price - x.paid), x.cur))
-        : line(T('ថ្លៃដើម (បញ្ចាំ + គ្រឿង)', 'Cost (pawn + parts)'), fmt(x.cost, x.cur))) +
+        : '') +
       (x.imei ? line('IMEI', esc(x.imei)) : '') + line(T('ទទួល', 'Taken in'), day(x.created_at) + ' · ' + esc(N[x.created_by] || '')) +
       (x.tech_email ? line('🔧 ' + T('ជាង', 'Technician'), esc(N[x.tech_email] || '')) : '') + (x.done_at ? line('✅ ' + T('រួច', 'Done'), day(x.done_at) + ' · ' + esc(N[x.done_by] || '')) : '') +
       (x.picked_at ? line('📦 ' + T('យក', 'Collected'), day(x.picked_at) + ' · ' + esc(N[x.picked_by] || '')) : '') + (x.note ? '<div class="muted">📝 ' + esc(x.note) + '</div>' : '');
+    // 🛠 what was repaired, each with its cost → the phone's real cost (shop phone) or the repair's profit (customer phone)
+    var works = x.works || [], wsum = works.reduce(function (s, k) { return s + Number(k.amount || 0); }, 0);
+    if (works.length) body.innerHTML += '<div class="h" style="margin-top:10px">🛠 ' + T('បានជួសជុល', 'Repaired') + '</div>' + works.map(function (k) { return line(esc(k.what) + '<div class="muted" style="font-size:11.5px">' + day(k.at) + (N[k.by] ? ' · ' + esc(N[k.by]) : '') + (k.wallet ? ' · ' + WAL[k.wallet] : '') + '</div>', fmt(k.amount, x.cur)); }).join('') + line('<b>' + T('ថ្លៃជួសជុលសរុប', 'Repairs in all') + '</b>', fmt(wsum, x.cur));
+    if (x.kind === 'internal') {
+      var base = x.base_cost != null ? Number(x.base_cost) : Number(x.cost) - wsum;
+      body.innerHTML += line(T('📦 ថ្លៃដើមមុនជួសជុល', '📦 Cost before repair'), fmt(base, x.cur)) + line('<b>' + T('✅ ថ្លៃដើមពិតនៃទូរសព្ទ', '✅ Real cost of the phone') + '</b>', '<span style="color:#0f766e">' + fmt(x.cost, x.cur) + '</span>');
+    } else if (works.length && Number(x.price)) body.innerHTML += line('<b>' + T('💹 ចំណេញពីការជួសជុល', '💹 Profit on this repair') + '</b>', fmt(Number(x.price) - Number(x.cost), x.cur));
     async function to(st2, extra) { var r = await api('/api/biz/repair-status', Object.assign({ id: x.id, to: st2 }, extra || {})); if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); close(); toast('✅', true); draw(); }
+    if ((can('tech') || can('repair')) && ['waiting', 'repairing', 'done'].indexOf(x.status) >= 0) { var bw = el('button', 'btn g', T('➕ កត់ការជួសជុល (អ្វី · ថ្លៃ)', '➕ Record repairs (what · cost)')); bw.onclick = function () { close(); workSheet(x, meta); }; body.appendChild(bw); }
     if ((can('tech') || can('repair')) && x.status === 'waiting') { var b1 = el('button', 'btn g', T('🔧 ចាប់ផ្ដើមជួសជុល', '🔧 Start repairing')); b1.onclick = function () { to('repairing'); }; body.appendChild(b1); }
     if ((can('tech') || can('repair')) && (x.status === 'waiting' || x.status === 'repairing')) {
       var b2 = el('button', 'btn', T('✅ ជួសជុលរួច', '✅ Repaired'));
-      b2.onclick = function () { var parts = x.kind === 'internal' ? prompt(T('ថ្លៃគ្រឿងបន្លាស់ (បូកចូលថ្លៃដើម) · ទុកទទេបើគ្មាន', 'Parts cost (added to the cost) · empty if none'), '') : ''; if (parts === null) return; to('done', { parts: parts }); };
+      b2.onclick = function () { to('done'); };
       body.appendChild(b2);
     }
     if (x.kind === 'customer' && x.status === 'done' && can('repair')) {
@@ -1036,6 +1081,58 @@ function repairDetail(x, meta) {
       b4.onclick = async function () { var r = await api('/api/biz/repair-stock', { id: x.id }); if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); close(); toast(T('✅ បានដាក់ចូលស្តុក · កុំភ្លេចដាក់តម្លៃលក់', '✅ In stock · remember to set a price'), true); load(); }; }
     if (can('repair') && ['waiting', 'repairing', 'done'].indexOf(x.status) >= 0 && x.kind === 'customer') { var b5 = el('button', 'btn r', T('✖ បោះបង់', '✖ Cancel')); body.appendChild(b5);
       b5.onclick = function () { var n = prompt(T('មូលហេតុ៖', 'Reason:'), ''); if (n === null) return; to('cancel', { note: n }); }; }
+  });
+}
+// ➕ the repairs done on one phone: several at once (screen + body + battery…), each with its own cost
+function workSheet(x, meta) {
+  sheet('🛠 ' + x.model + ' · #' + x.id, function (body, close) {
+    body.appendChild(el('div', 'muted', x.kind === 'internal' ? T('ថ្លៃទាំងនេះបូកចូលថ្លៃដើមទូរសព្ទ ដើម្បីដឹងថ្លៃដើមពិត និងចំណេញពេលលក់។', 'These costs are added to the phone\'s cost, so you know its real cost and the profit when sold.') : T('ថ្លៃគ្រឿងទាំងនេះ ដកចេញពីចំណេញនៃការជួសជុល។', 'These part costs come off the profit of the repair.')));
+    body.appendChild(el('label', '', T('ជួសជុលអ្វីខ្លះ (ជ្រើសបានច្រើន)', 'What was repaired (choose several)')));
+    var rows = [], list = el('div');
+    var tb = el('div', 'chips'); (meta.types || []).forEach(function (t) { var b = el('button', 'chip', esc(t)); b.type = 'button'; b.onclick = function () { add(t); }; tb.appendChild(b); }); body.appendChild(tb);
+    var other = el('button', 'chip', T('➕ ផ្សេងទៀត', '➕ Other')); other.type = 'button'; other.onclick = function () { add(''); }; tb.appendChild(other);
+    body.appendChild(list);
+    var tot = el('div', 'h'); tot.style.marginTop = '8px'; body.appendChild(tot);
+    function sum() { var s = 0; rows.forEach(function (r) { s += nv(r.a) || 0; }); tot.textContent = T('សរុប ', 'Total ') + fmt(s, x.cur); }
+    function add(t) {
+      var r = { w: el('input'), a: mon() }; r.w.type = 'text'; r.w.maxLength = 120; r.w.value = t; r.w.placeholder = T('ជួសជុលអ្វី', 'What'); r.a.placeholder = T('ថ្លៃ', 'Cost') + ' ' + (x.cur === 'usd' ? '$' : '៛');
+      var row = el('div'); row.style.cssText = 'display:grid;grid-template-columns:1.3fr 1fr 34px;gap:6px;margin:5px 0';
+      var del = el('button', 'chip', '✕'); del.type = 'button'; del.onclick = function () { rows.splice(rows.indexOf(r), 1); row.remove(); sum(); };
+      r.a.addEventListener('input', sum); row.appendChild(r.w); row.appendChild(r.a); row.appendChild(del); list.appendChild(row); rows.push(r); (t ? r.a : r.w).focus(); sum();
+    }
+    body.appendChild(el('label', '', T('បង់ពីកាបូប', 'Paid from')));
+    var w = chooser(el('div'), [['', T('មិនដកពីកាបូប (ជាងខ្លួនឯង / គ្រឿងមានស្រាប់)', 'Not from a wallet (own technician / parts we had)')], ['cash', WAL.cash], ['bank', WAL.bank]], ''); body.appendChild(w);
+    var go = el('button', 'btn', T('💾 កត់ទុក', '💾 Record')); body.appendChild(go);
+    go.onclick = async function () {
+      var items = rows.map(function (r) { return { what: r.w.value.trim(), amount: r.a.value }; }).filter(function (i) { return i.what; });
+      if (!items.length) return toast(T('សូមជ្រើសថាជួសជុលអ្វី', 'Please choose what was repaired'), false);
+      go.disabled = true; var r = await api('/api/biz/repair-work', { id: x.id, items: items, wallet: w.get() }); go.disabled = false;
+      if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false);
+      close(); toast(T('✅ បានកត់ · ', '✅ Recorded · ') + (x.kind === 'internal' ? T('ថ្លៃដើមពិត ', 'real cost ') : T('ថ្លៃគ្រឿងសរុប ', 'parts in all ')) + fmt(r.repair.cost, x.cur), true);
+      api('/api/biz/repairs?f=all').then(function (m) { var y = (m.repairs || []).filter(function (z) { return z.id === x.id; })[0]; if (y) repairDetail(y, m); });
+    };
+  });
+}
+// 🛠 a phone of the stock goes to repair (it leaves the stock until it is put on sale again, with the new cost)
+function toRepairSheet(p) {
+  api('/api/biz/repairs?f=work').then(function (meta) {
+    sheet('🛠 ' + T('យកទៅជួសជុល', 'Send to repair') + ' · ' + p.model, function (body, close) {
+      var chosen = '';
+      if (p.track_imei) {
+        body.appendChild(el('label', '', T('ជ្រើស IMEI', 'Choose the IMEI'))); var ib = el('div', 'imeis', '…'); body.appendChild(ib);
+        api('/api/biz/units?productId=' + p.id).then(function (u) { ib.textContent = ''; (u.imeis || []).forEach(function (im) { var l = el('label', '', '<input type="radio" name="rim" value="' + esc(im) + '"> ' + esc(im)); l.querySelector('input').onchange = function () { chosen = im; }; ib.appendChild(l); });
+          if (u.noImei > 0) ib.appendChild(el('div', 'muted', T('ឬមិនជ្រើស = គ្រឿងគ្មាន IMEI', 'or none = a piece without IMEI'))); });
+      }
+      body.appendChild(el('label', '', T('ខូចអ្វី', 'What is wrong')));
+      var pick = [], tb = el('div', 'chips'); (meta.types || []).forEach(function (t) { var b = el('button', 'chip', esc(t)); b.type = 'button'; b.onclick = function () { var i = pick.indexOf(t); if (i >= 0) pick.splice(i, 1); else pick.push(t); b.classList.toggle('on'); }; tb.appendChild(b); }); body.appendChild(tb);
+      var more = el('input'); more.type = 'text'; more.placeholder = T('ពិពណ៌នាបន្ថែម', 'More details'); body.appendChild(more);
+      var go = el('button', 'btn', T('🛠 យកទៅជួសជុល', '🛠 Send to repair')); body.appendChild(go);
+      go.onclick = async function () {
+        go.disabled = true; var r = await api('/api/biz/repair-from-stock', { productId: p.id, imei: chosen, problem: pick.concat(more.value.trim() ? [more.value.trim()] : []).join(', ') }); go.disabled = false;
+        if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false);
+        close(); toast(T('✅ បានយកទៅជួសជុល · #', '✅ Sent to repair · #') + r.repair.id, true); st.tab = 'repair'; load();
+      };
+    });
   });
 }
 
