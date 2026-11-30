@@ -653,7 +653,7 @@
           btn.disabled = true; adm('/api/admin/creator-path', body2).then(function (x) { btn.disabled = false; if (x.success) { draw(x); } else msg(out, false, '❌ ' + (x.error || 'Failed')); });
         } });
         wrap.appendChild(btn);
-      } else wrap.appendChild(el('div', { style: 'margin-top:10px;font-size:13px;color:#b45309', text: 'Only a Super Admin can change these.' }));
+      } else wrap.appendChild(el('div', { style: 'margin-top:10px;font-size:13px;color:#b45309', text: AT('មានតែ Super Admin ទេដែលអាចកែបាន។', 'Only a Super Admin can change these.') }));
       wrap.appendChild(out);
     }
     adm('/api/admin/creator-path', { source: src }).then(draw);
@@ -2285,36 +2285,69 @@
   }
   // the rules: Creator Program (who may ask to earn) and, separately, the invitation reward. Super Admin can change them at any time.
   var RULE_LABEL = {
-    CREATOR_MIN_FOLLOWERS: 'Followers at least', CREATOR_MIN_VIEWS: 'Total views at least', CREATOR_MIN_POSTS: 'Posts at least', CREATOR_MIN_ACCOUNT_DAYS: 'Account age at least (days)', MIN_WITHDRAW_USD: '🎬 Content money: smallest withdrawal ($)', GIFT_MIN_WITHDRAW_USD: '🎁 Gift money: smallest withdrawal ($)', CONTENT_HOLD_DAYS: '🎬 Content money waits … days before it can be withdrawn (0 = no wait)', WITHDRAW_DAY_MAX_USD: 'Most a person can withdraw in one day ($, 0 = no limit)', WITHDRAW_MONTH_MAX_USD: 'Most a person can withdraw in 30 days ($, 0 = no limit)', WITHDRAW_HOLD_HOURS: 'A first withdrawal / new account number waits … hours before it can be paid (0 = no wait)',
-    WEEK_POST_GOAL: AT('📊 ផ្ទាំងអ្នកបង្កើតមាតិកា៖ គោលដៅបង្ហោះក្នុង ៧ ថ្ងៃ (1–100)', '📊 Creator dashboard: posts to make in 7 days (1–100)'),
-    COPYRIGHT_MAX_STRIKES: '©️ Copyright: upheld claims / removed copies in one year before the person\'s earnings stop (1–10)',
-    NAME_CHANGE_DAYS: 'A person can change their name once every … days (0 = any time)', GROUP_CALL_MAX: 'People in one group call at most (2–16)', CHAT_MAX_MONTHS: 'Chat messages are deleted after … months at most, for everyone (1–24)',
-    REFERRAL_REWARD_USD: 'Reward per invited friend ($)', REFERRAL_ACTIVE_DAYS: 'Friend must use CamFeed on … different days', REFERRAL_POSTS: 'Friend must post … public photos / videos', REFERRAL_WINDOW_DAYS: 'Within … days after signing up', REFERRAL_MAX_PER_MONTH: 'Paid automatically per inviter per month (more = waits for you)'
+    CREATOR_MIN_FOLLOWERS: AT('👥 អ្នកតាមដានយ៉ាងតិច (នាក់)', 'Followers at least'),
+    CREATOR_MIN_VIEWS: AT('👁 ចំនួនមើលសរុបយ៉ាងតិច', 'Total views at least'),
+    CREATOR_MIN_POSTS: AT('📝 ការបង្ហោះយ៉ាងតិច', 'Posts at least'),
+    CREATOR_MIN_ACCOUNT_DAYS: AT('📅 គណនីបង្កើតបានយ៉ាងតិច (ថ្ងៃ)', 'Account age at least (days)'),
+    MIN_WITHDRAW_USD: AT('🎬 ប្រាក់ពីមាតិកា៖ ដកតិចបំផុត ($)', '🎬 Content money: smallest withdrawal ($)'),
+    GIFT_MIN_WITHDRAW_USD: AT('🎁 ប្រាក់ពីអំណោយ៖ ដកតិចបំផុត ($)', '🎁 Gift money: smallest withdrawal ($)'),
+    CONTENT_HOLD_DAYS: AT('🎬 ប្រាក់ពីមាតិការង់ចាំប៉ុន្មានថ្ងៃ ទើបដកបាន (0 = មិនរង់ចាំ)', '🎬 Content money waits … days before it can be withdrawn (0 = no wait)'),
+    WITHDRAW_DAY_MAX_USD: AT('💵 ម្នាក់ដកបានច្រើនបំផុតក្នុង 1 ថ្ងៃ ($, 0 = គ្មានកំណត់)', 'Most a person can withdraw in one day ($, 0 = no limit)'),
+    WITHDRAW_MONTH_MAX_USD: AT('💵 ម្នាក់ដកបានច្រើនបំផុតក្នុង 30 ថ្ងៃ ($, 0 = គ្មានកំណត់)', 'Most a person can withdraw in 30 days ($, 0 = no limit)'),
+    WITHDRAW_HOLD_HOURS: AT('⏳ ដកលើកដំបូង ឬប្ដូរលេខគណនីថ្មី រង់ចាំប៉ុន្មានម៉ោង ទើបផ្ញើប្រាក់ (0 = មិនរង់ចាំ)', 'A first withdrawal / new account number waits … hours before it can be paid (0 = no wait)'),
+    WEEK_POST_GOAL: AT('📊 ផ្ទាំងអ្នកបង្កើតមាតិកា៖ គោលដៅបង្ហោះក្នុង 7 ថ្ងៃ (1–100)', '📊 Creator dashboard: posts to make in 7 days (1–100)'),
+    COPYRIGHT_MAX_STRIKES: AT('©️ កម្មសិទ្ធិបញ្ញា៖ ត្រូវបណ្ដឹងប៉ុន្មានដងក្នុង 1 ឆ្នាំ ទើបឈប់ទទួលប្រាក់ (1–10)', '©️ Copyright: upheld claims / removed copies in one year before the person\'s earnings stop (1–10)'),
+    NAME_CHANGE_DAYS: AT('✏️ ប្ដូរឈ្មោះបានម្ដង រៀងរាល់ប៉ុន្មានថ្ងៃ (0 = ពេលណាក៏បាន)', 'A person can change their name once every … days (0 = any time)'),
+    GROUP_CALL_MAX: AT('📞 ខលជាក្រុម៖ មនុស្សច្រើនបំផុត (2–16)', 'People in one group call at most (2–16)'),
+    CHAT_MAX_MONTHS: AT('💬 សារលុបចោលក្រោយប៉ុន្មានខែ (1–24)', 'Chat messages are deleted after … months at most, for everyone (1–24)'),
+    REFERRAL_REWARD_USD: AT('🎁 រង្វាន់ក្នុងមិត្តម្នាក់ដែលបានអញ្ជើញ ($)', 'Reward per invited friend ($)'),
+    REFERRAL_ACTIVE_DAYS: AT('📅 មិត្តត្រូវប្រើ CamFeed ប៉ុន្មានថ្ងៃផ្សេងគ្នា', 'Friend must use CamFeed on … different days'),
+    REFERRAL_POSTS: AT('📝 មិត្តត្រូវបង្ហោះរូប ឬវីដេអូសាធារណៈប៉ុន្មាន', 'Friend must post … public photos / videos'),
+    REFERRAL_WINDOW_DAYS: AT('⏳ ក្នុងរយៈពេលប៉ុន្មានថ្ងៃ ក្រោយមិត្តចុះឈ្មោះ', 'Within … days after signing up'),
+    REFERRAL_MAX_PER_MONTH: AT('🤖 បើកប្រាក់ស្វ័យប្រវត្តិ ក្នុងអ្នកអញ្ជើញម្នាក់ក្នុង 1 ខែ (លើសនេះ រង់ចាំអ្នកអនុម័ត)', 'Paid automatically per inviter per month (more = waits for you)')
+  };
+  // a short line under each box: what the number really does
+  var RULE_HELP = {
+    CREATOR_MIN_FOLLOWERS: AT('ត្រូវមានអ្នកតាមដានយ៉ាងតិចប៉ុណ្ណេះ ទើបចុច "ស្នើសុំរកប្រាក់" បាន។', ''),
+    CREATOR_MIN_VIEWS: AT('ចំនួនមើលសរុបលើការបង្ហោះទាំងអស់របស់គាត់ ត្រូវដល់ប៉ុណ្ណេះ។', ''),
+    CREATOR_MIN_POSTS: AT('ត្រូវបង្ហោះយ៉ាងតិចប៉ុណ្ណេះ ទើបស្នើសុំបាន។', ''),
+    CREATOR_MIN_ACCOUNT_DAYS: AT('គណនីថ្មីពេក ស្នើសុំមិនបាន (ការពារគណនីក្លែងក្លាយ)។', ''),
+    MIN_WITHDRAW_USD: AT('ប្រាក់ពីការមើលមាតិកា ត្រូវមានដល់ប៉ុណ្ណេះ ទើបចុចដកបាន។', ''),
+    GIFT_MIN_WITHDRAW_USD: AT('ប្រាក់ពីអំណោយ (ពេជ្រ / Live / Party) ត្រូវមានដល់ប៉ុណ្ណេះ ទើបដកបាន។', ''),
+    CONTENT_HOLD_DAYS: AT('ប្រាក់ដែលទើបរកបាន ត្រូវទុកប៉ុន្មានថ្ងៃសិន ដើម្បីពិនិត្យការមើលក្លែងក្លាយ មុនអាចដក។', ''),
+    WITHDRAW_DAY_MAX_USD: AT('ការពារការដកច្រើនពេកក្នុងមួយថ្ងៃ បើគណនីត្រូវគេលួច។', ''),
+    WITHDRAW_MONTH_MAX_USD: AT('សរុបដែលម្នាក់ដកបានក្នុង 30 ថ្ងៃចុងក្រោយ។', ''),
+    WITHDRAW_HOLD_HOURS: AT('ពេលដកលើកដំបូង ឬប្ដូរលេខ ABA / ធនាគារថ្មី ប្រាក់រង់ចាំប៉ុន្មានម៉ោងសិន ដើម្បីការពារចោរប្ដូរលេខគណនី។', ''),
+    WEEK_POST_GOAL: AT('លេខគោលដៅដែលបង្ហាញក្នុង 📊 ផ្ទាំងអ្នកបង្កើតមាតិកា (មិនប៉ះពាល់ប្រាក់ទេ)។', ''),
+    COPYRIGHT_MAX_STRIKES: AT('បើត្រូវបណ្ដឹងលួចមាតិកាគេដល់ចំនួននេះក្នុង 1 ឆ្នាំ ប្រាក់របស់គាត់ឈប់ជាស្វ័យប្រវត្តិ។', ''),
+    REFERRAL_MAX_PER_MONTH: AT('លើសចំនួននេះ រង្វាន់មិនចូលភ្លាមទេ រង់ចាំអ្នកពិនិត្យ និងអនុម័តសិន។', '')
   };
   function monRules(body, group) {
     var box = el('div', { style: 'max-width:560px;background:#fff;border:1px solid #e4e6eb;border-radius:12px;padding:14px 16px;margin-bottom:16px' }, [empty('Loading…')]);
     body.appendChild(box);
     function draw(d) {
       box.textContent = '';
-      box.appendChild(el('div', { style: 'font-size:16px;font-weight:800;margin-bottom:4px', text: group === 'app' ? '⚙️ App settings' : group === 'referral' ? '🎁 Invitation reward — rules' : '⚙️ Monetization — conditions to ask for earning' }));
+      box.appendChild(el('div', { style: 'font-size:16px;font-weight:800;margin-bottom:4px', text: group === 'app' ? AT('⚙️ ការកំណត់ App', '⚙️ App settings') : group === 'referral' ? AT('🎁 រង្វាន់អញ្ជើញមិត្ត — លក្ខខណ្ឌ', '🎁 Invitation reward — rules') : AT('⚙️ រកប្រាក់ — លក្ខខណ្ឌមុនស្នើសុំ និងការដកប្រាក់', '⚙️ Monetization — conditions to ask for earning') }));
       box.appendChild(el('div', { style: 'color:#65676b;font-size:13px;margin-bottom:10px', text: group === 'app'
-        ? 'Used by the app and the website right after Save (no code or Render change needed).'
+        ? AT('App និងវេបសាយប្រើភ្លាមក្រោយចុច រក្សាទុក (មិនបាច់កែកូដ ឬ Render ទេ)។', 'Used by the app and the website right after Save (no code or Render change needed).')
         : group === 'referral'
-        ? 'Only for inviting friends. It is separate from the monetization conditions: anybody can invite and earn this reward.'
-        : 'What a person needs before the "Apply" button works. Inviting friends is NOT part of this (it has its own rules in 🎁 Invitations). You can still approve anyone by hand.' }));
+        ? AT('សម្រាប់តែការអញ្ជើញមិត្តប៉ុណ្ណោះ។ ដាច់ពីលក្ខខណ្ឌរកប្រាក់៖ អ្នកណាក៏អញ្ជើញ និងទទួលរង្វាន់នេះបាន។', 'Only for inviting friends. It is separate from the monetization conditions: anybody can invite and earn this reward.')
+        : AT('អ្វីដែលម្នាក់ត្រូវមាន ទើបប៊ូតុង "ស្នើសុំ" ចុចបាន ព្រមទាំងច្បាប់ដកប្រាក់។ ការអញ្ជើញមិត្តមិនពាក់ព័ន្ធនឹងនេះទេ (មានច្បាប់ផ្ទាល់ក្នុង 🎁 ការអញ្ជើញ)។ អ្នកនៅតែអាចអនុម័តនរណាម្នាក់ដោយដៃបាន។', 'What a person needs before the "Apply" button works. Inviting friends is NOT part of this (it has its own rules in 🎁 Invitations). You can still approve anyone by hand.') }));
       if (!d.success) { box.appendChild(empty(d.error || 'Could not load.')); return; }
       var inputs = {}, out = el('div', { style: 'display:none' });
       d.rules.forEach(function (r) {
         var i = el('input', { class: 'at-in', type: 'number', step: 'any', min: String(r.min), max: String(r.max), value: String(r.value) }); inputs[r.key] = i; if (!d.isSuperAdmin) i.disabled = true;
-        box.appendChild(el('div', { class: 'at-lbl', text: (RULE_LABEL[r.key] || r.key) + (r.saved ? '' : '  (default / Render)') })); box.appendChild(i);
+        box.appendChild(el('div', { class: 'at-lbl', text: (RULE_LABEL[r.key] || r.key) + (r.saved ? '' : AT('  (តម្លៃដើម)', '  (default / Render)')) }));
+        if (RULE_HELP[r.key]) box.appendChild(el('div', { style: 'font-size:12px;color:#65676b;margin:-1px 0 4px', text: RULE_HELP[r.key] }));
+        box.appendChild(i);
       });
       if (d.isSuperAdmin) {
-        var btn = el('button', { class: 'btn-sm btn-blue', style: 'padding:10px 16px;margin-top:12px', text: 'Save', onclick: function () {
+        var btn = el('button', { class: 'btn-sm btn-blue', style: 'padding:10px 16px;margin-top:12px', text: AT('💾 រក្សាទុក', 'Save'), onclick: function () {
           var set = {}; Object.keys(inputs).forEach(function (k) { set[k] = inputs[k].value; });
-          btn.disabled = true; adm('/api/admin/monetization-rules', { group: group, set: set }).then(function (x) { btn.disabled = false; if (x.success) { draw(x); msg(box.querySelector('.rules-out') || out, true, '✅ Saved — used from now on'); } else msg(out, false, '❌ ' + (x.error || 'Failed')); });
+          btn.disabled = true; adm('/api/admin/monetization-rules', { group: group, set: set }).then(function (x) { btn.disabled = false; if (x.success) { draw(x); msg(box.querySelector('.rules-out') || out, true, AT('✅ បានរក្សាទុក — ប្រើចាប់ពីពេលនេះ', '✅ Saved — used from now on')); } else msg(out, false, '❌ ' + (x.error || AT('មិនបានសម្រេច', 'Failed'))); });
         } });
         box.appendChild(btn);
-      } else box.appendChild(el('div', { style: 'margin-top:10px;font-size:13px;color:#b45309', text: 'Only a Super Admin can change these.' }));
+      } else box.appendChild(el('div', { style: 'margin-top:10px;font-size:13px;color:#b45309', text: AT('មានតែ Super Admin ទេដែលអាចកែបាន។', 'Only a Super Admin can change these.') }));
       out.className = 'rules-out'; box.appendChild(out);
     }
     adm('/api/admin/monetization-rules', { group: group }).then(draw);
