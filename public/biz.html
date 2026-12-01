@@ -126,7 +126,7 @@ function grp(v) {
 }
 function mon() { var i = document.createElement('input'); i.type = 'text'; i.className = 'm'; i.inputMode = 'decimal'; i.autocomplete = 'off'; return i; }
 function nv(i) { return Number(String(i.value).replace(/[^\d.\-]/g, '')) || 0; }
-function sv(i, n) { i.value = n === '' || n == null ? '' : grp(n); }
+function sv(i, n) { i.value = n === '' || n == null ? '' : grp(n); if (typeof moneyHint === 'function') setTimeout(function () { moneyHint(i); }, 0); }
 document.addEventListener('input', function (e) {
   var i = e.target; if (!i.classList || !i.classList.contains('m')) return;
   var pos = i.selectionStart || 0, before = i.value.slice(0, pos).replace(/[^\d.\-]/g, '').length;
@@ -306,6 +306,22 @@ function sellSheet() {
         var x = el('button', 'chip', '✕'); x.type = 'button'; x.onclick = function () { gifts.splice(i, 1); drawGifts(); }; row.appendChild(q2); row.appendChild(x); gBox.appendChild(row); }); }
       gAdd.onclick = function () { var pk = el('div'); gBox.appendChild(pk); productPicker(pk, function (g) { pk.remove(); if (!gifts.some(function (y) { return y.productId === g.id; })) gifts.push({ productId: g.id, model: g.model, qty: 1 }); drawGifts(); }, function (x) { return x.qty > 0 && !x.track_imei; }); };
       form.appendChild(el('label', '', T('📝 កំណត់ចំណាំ (មិនដាក់ក៏បាន)', 'Note (optional)'))); var note = el('input'); note.type = 'text'; note.maxLength = 200; form.appendChild(note);
+      // 💰 commission: the owner says who really sold · a helper sees what they will get (not for a % of profit: that would show the cost)
+      var seller = null, cHint = el('div', 'muted'); cHint.style.cssText = 'color:#0f766e;font-weight:700;margin-top:6px';
+      if (commOn()) {
+        var rule = p.comm || ((st.biz.comm.cats || {})[p.cat]) || null;
+        if (st.role === 'owner') {
+          var ms = await api('/api/biz/members');
+          if (ms.success && (ms.members || []).length) {
+            form.appendChild(el('label', '', T('👤 អ្នកលក់ (ទទួលកម្រៃ)', '👤 Sold by (gets the commission)')));
+            seller = chooser(el('div'), [['', T('ខ្ញុំ (ម្ចាស់ · គ្មានកម្រៃ)', 'Me (owner · no commission)')]].concat(ms.members.map(function (x) { return [String(x.id), x.name || '—']; })), ''); form.appendChild(seller);
+          }
+        } else if (rule && rule.kind && rule.kind !== 'pct_profit' && rule.v) {
+          var cHintF = function () { var q = p.track_imei ? (chosen.length || qty) : qty, c = wc.c.get(); var v = rule.kind === 'fix' ? fmt(rule.v * Math.max(1, q), rule.cur || 'khr') : fmt((nv(amount) || 0) * rule.v / 100, c); cHint.textContent = '🎁 ' + T('អ្នកនឹងបានកម្រៃ ', 'You will get ') + v; };
+          amount.addEventListener('input', cHintF); form.addEventListener('click', function () { setTimeout(cHintF, 0); }); setTimeout(cHintF, 0);
+        }
+        form.appendChild(cHint);
+      }
       var go = el('button', 'btn', T('✅ លក់', '✅ Sell')); form.appendChild(go);
       setAmount();
       go.onclick = async function () {
@@ -314,7 +330,7 @@ function sellSheet() {
         var nq = p.track_imei ? (chosen.length || qty) : qty, costAll = Number(p.cost || 0) * nq, c0 = wc.c.get(), costIn = c0 === p.cur ? costAll : conv(costAll, p.cur, c0);
         if (p.cost != null && costIn > 0 && nv(amount) < costIn * 0.5 && !confirm(T('⚠️ លក់ ', '⚠️ Selling for ') + fmt(nv(amount), c0) + T(' តែថ្លៃដើម ', ' but the cost is ') + fmt(costIn, c0) + T(' (ខាត ', ' (a loss of ') + fmt(costIn - nv(amount), c0) + T(')។ ពិនិត្យ ៛/$ ឬតម្លៃដើមទំនិញ។ បន្តលក់?', '). Check ៛/$ or the goods\' cost. Sell anyway?'))) return;
         go.disabled = true;
-        var r = await api('/api/biz/sell', { productId: p.id, qty: qty, imeis: chosen, amount: amount.value, wallet: wc.w.get(), cur: wc.c.get(), note: note.value, split: sp.get(), gifts: gifts.map(function (g) { return { productId: g.productId, qty: g.qty }; }) });
+        var r = await api('/api/biz/sell', { productId: p.id, qty: qty, imeis: chosen, amount: amount.value, wallet: wc.w.get(), cur: wc.c.get(), note: note.value, split: sp.get(), seller: seller ? seller.get() : '', gifts: gifts.map(function (g) { return { productId: g.productId, qty: g.qty }; }) });
         go.disabled = false;
         if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false);
         close(); toast(T('✅ លក់រួច · ', '✅ Sold · ') + fmt(nv(amount), wc.c.get()), true); load();
@@ -458,6 +474,11 @@ function productSheet(p, thenBuy) {
     if (!p && can('buy')) {   // 📦 how many are in the shop already (no money is taken: the stock you have now)
       body.appendChild(el('label', '', T('📦 ចំនួនដែលមាននៅក្នុងហាងរួចហើយ (មិនដាក់ក៏បាន · មិនដកលុយពីកាបូបទេ)', '📦 How many you have now (optional · no money taken)'))); first = el('input'); first.type = 'number'; first.min = 0; first.placeholder = '0'; body.appendChild(first);
     }
+    var commUI = null;
+    if (commOn() && st.role === 'owner') {   // 💰 this goods' own commission (empty = the group's)
+      body.appendChild(el('label', '', T('💰 កម្រៃបុគ្គលិក ពេលលក់ទំនិញនេះ (គ្មាន = ប្រើកម្រៃតាមប្រភេទ)', '💰 Staff commission when this is sold (none = the group\'s)')));
+      commUI = commRuleUI(body, ed.comm);
+    }
     var imei = null;
     if (!p && (st.biz.features || {}).imei) { imei = el('label', '', '<input type="checkbox"> ' + T('📱 ទំនិញនេះជាទូរសព្ទ៖ អាចកត់លេខ IMEI ម្ដងមួយគ្រឿង (មិនដាក់ក៏បាន)', '📱 Can record an IMEI for each one (phones · IMEI optional)')); imei.style.cssText = 'display:flex;gap:8px;align-items:center;margin-top:12px'; body.appendChild(imei);
       if (/ទូរសព្ទ|phone/i.test(ed.cat || '')) imei.querySelector('input').checked = true;
@@ -468,7 +489,7 @@ function productSheet(p, thenBuy) {
       if (cur.get() === 'usd' && (nv(cost) >= 2000 || nv(price) >= 2000) && !confirm(T('តម្លៃជា ដុល្លារ៖ ដើម ', 'Prices in DOLLARS: cost ') + fmt(nv(cost), 'usd') + T(' · លក់ ', ' · price ') + fmt(nv(price), 'usd') + T('។ ពិតមែនទេ? បើជារៀល សូមជ្រើស ៛ រៀល។', '. Right? If it is riel, choose ៛ Riel.'))) return;
       if (cur.get() === 'khr' && nv(price) > 0 && nv(price) < 100 && !confirm(T('តម្លៃជា រៀល៖ ', 'Prices in RIEL: ') + fmt(nv(price), 'khr') + T('។ ពិតមែនទេ? បើជាដុល្លារ សូមជ្រើស $ ដុល្លារ។', '. Right? If it is dollars, choose $ Dollar.'))) return;
       go.disabled = true;
-      var r = await api('/api/biz/product', { productId: p ? p.id : '', cat: cat.get(), brand: br.get(), model: m.value, barcode: bc.value, cur: cur.get(), cost: cost.value, price: price.value, low: low.value, track_imei: imei ? imei.querySelector('input').checked : undefined });
+      var r = await api('/api/biz/product', { productId: p ? p.id : '', cat: cat.get(), brand: br.get(), model: m.value, barcode: bc.value, cur: cur.get(), cost: cost.value, price: price.value, low: low.value, track_imei: imei ? imei.querySelector('input').checked : undefined, comm: commUI ? commUI.get() : undefined });
       if (!r.success) { go.disabled = false; return toast(r.msg || T('មិនបាន', 'Failed'), false); }
       var nFirst = first ? parseInt(first.value, 10) || 0 : 0;
       if (nFirst > 0) {   // the stock already in the shop: put in without taking money
@@ -670,6 +691,7 @@ function home(a) {
   planBanner(a);
   if (st.role === 'staff') a.appendChild(el('div', 'card muted', '👥 ' + T('អ្នកកំពុងធ្វើការជាបុគ្គលិក។ សិទ្ធិ៖ ', 'You work here as staff. Rights: ') + (st.perms.map(function (p) { return PERM[p]; }).join(' · ') || '—')));
   if (st.role === 'owner' && st.voidPending > 0) voidReqCard(a);
+  if (st.role === 'staff' && commOn()) { var mc = el('button', 'btn g', T('💰 កម្រៃរបស់ខ្ញុំ', '💰 My commission')); mc.onclick = commSheet; mc.style.marginBottom = '10px'; a.appendChild(mc); }
   if (st.bal) a.appendChild(balCard());
   var qa = el('div', 'qa');
   [['sell', '🛒', T('លក់', 'Sell'), sellSheet], ['buy', '📥', T('ទិញចូល', 'Buy in'), function () { buySheet(); }], ['income', '➕', T('ចំណូល', 'Income'), function () { moneySheet('income'); }],
@@ -729,7 +751,7 @@ var KIND = { sale: ['🛒', T('លក់', 'Sale')], buy: ['📥', T('ទិញ�
 var LOGK = { setup: T('ចាប់ផ្ដើម', 'Started'), settings: T('កែការកំណត់', 'Changed settings'), rate: T('ប្ដូរអត្រាប្ដូរប្រាក់', 'Changed the rate'), product_new: T('ទំនិញថ្មី', 'New goods'), product_edit: T('កែទំនិញ', 'Changed goods'),
   product_hide: T('លុបទំនិញ', 'Deleted goods'), member_add: T('បន្ថែមបុគ្គលិក', 'Added staff'), member_perms: T('ប្ដូរសិទ្ធិបុគ្គលិក', 'Changed staff rights'), member_remove: T('ដកបុគ្គលិក', 'Removed staff'), kind: T('CamFeed ប្ដូរប្រភេទហាង', 'CamFeed changed the kind of shop'), features: T('បើក/បិទមុខងារ', 'Turned parts on / off'),
   pawn_settings: T('ការកំណត់បញ្ចាំ', 'Pawn settings'), pawn_forfeit: T('បញ្ចាំផុតកំណត់ → ហាង', 'Pawn not redeemed → shop'), repair_stock: T('ជួសជុលរួច → ស្តុក', 'Repaired → stock'),
-  branch_new: T('🏬 សាខាថ្មី', '🏬 New branch'), repair_from_stock: T('🛠 យកទូរសព្ទពីស្តុកទៅជួសជុល', '🛠 Stock phone sent to repair'), member_pay: T('👷 កំណត់ប្រាក់ជាង', '👷 Technician pay set'), pawn_rate: T('✏️ កែការប្រាក់បញ្ចាំ', '✏️ Pawn interest corrected'), void_ok: T('✅ យល់ព្រមលុបកំណត់ត្រា', '✅ Agreed to cancel a record'), void_no: T('✖ បដិសេធការលុប', '✖ Refused a cancel'), disc_pct: T('💸 ដែនបញ្ចុះតម្លៃ', '💸 Discount limit'), tech_pay: T('💵 បង់ឲ្យជាង', '💵 Paid a technician'), move_stock: T('🚚 ផ្ទេរទំនិញទៅសាខា', '🚚 Goods to a branch'), status: T('CamFeed ប្ដូរស្ថានភាព', 'CamFeed changed the status') };
+  branch_new: T('🏬 សាខាថ្មី', '🏬 New branch'), repair_from_stock: T('🛠 យកទូរសព្ទពីស្តុកទៅជួសជុល', '🛠 Stock phone sent to repair'), member_pay: T('👷 កំណត់ប្រាក់ជាង', '👷 Technician pay set'), pawn_rate: T('✏️ កែការប្រាក់បញ្ចាំ', '✏️ Pawn interest corrected'), void_ok: T('✅ យល់ព្រមលុបកំណត់ត្រា', '✅ Agreed to cancel a record'), void_no: T('✖ បដិសេធការលុប', '✖ Refused a cancel'), disc_pct: T('💸 ដែនបញ្ចុះតម្លៃ', '💸 Discount limit'), tech_pay: T('💵 បង់ឲ្យជាង', '💵 Paid a technician'), comm: T('💰 កែការកំណត់កម្រៃលក់', '💰 Commission settings changed'), comm_pay: T('💰 បើកកម្រៃឲ្យបុគ្គលិក', '💰 Commission paid'), move_stock: T('🚚 ផ្ទេរទំនិញទៅសាខា', '🚚 Goods to a branch'), status: T('CamFeed ប្ដូរស្ថានភាព', 'CamFeed changed the status') };
 function hist(a) {
   var c = el('div', 'card'); a.appendChild(c);
   var mode = 'tx';
@@ -835,6 +857,7 @@ function voidTx(t) {
     toast(T('✅ បានលុបចោល', '✅ Cancelled'), true); load(); });
 }
 function rep(a) {
+  if (commOn()) { var cb0 = el('button', 'btn g', T('💰 កម្រៃលក់បុគ្គលិក (តាមម្នាក់ៗ)', '💰 Staff commission (each person)')); cb0.onclick = commSheet; cb0.style.marginBottom = '10px'; a.appendChild(cb0); }
   var c = el('div', 'card'); a.appendChild(c);
   var span = st.repSpan || 'day', sw = el('div'); c.appendChild(sw);
   if (st.role === 'owner' && (st.branches || []).length > 1) {   // 📊 this branch / every branch together
@@ -860,6 +883,7 @@ function rep(a) {
       row(T('➖ ចំណាយ', '➖ Expenses'), fmt(d.expense.khr, 'khr') + ' + ' + fmt(d.expense.usd, 'usd'), 'minus') +
       (d.disc && (d.disc.khr || d.disc.usd) ? row(T('💸 បញ្ចុះតម្លៃឲ្យភ្ញៀវ', '💸 Discounts given'), fmt(d.disc.khr, 'khr') + ' + ' + fmt(d.disc.usd, 'usd')) : '') +
       (d.gift ? row(T('🎁 ថែម (ថ្លៃដើម · ' + d.gift.qty + ')', '🎁 Free gifts (cost · ' + d.gift.qty + ')'), fmt(d.gift.usd, 'usd'), 'minus') : '') +
+      (d.comm && (d.comm.khr || d.comm.usd) ? row(T('💰 កម្រៃលក់បុគ្គលិក', '💰 Staff commission'), fmt(d.comm.khr, 'khr') + ' + ' + fmt(d.comm.usd, 'usd'), 'minus') : '') +
       (d.part_cust ? row(T('🔩 គ្រឿងពីស្តុកសម្រាប់ជួសជុលភ្ញៀវ', '🔩 Stock parts for customer repairs'), fmt(d.part_cust.usd, 'usd'), 'minus') : '') +
       row('<b>' + T('✅ ចំណេញសុទ្ធ', '✅ Net profit') + '</b>', fmt(d.profit_usd, 'usd') + ' ≈ ' + fmt(d.profit_usd * R, 'khr'), d.profit_usd >= 0 ? 'plus' : 'minus') +
       row(T('📥 ទិញចូលស្តុក', '📥 Bought into stock'), fmt(d.buy.khr, 'khr') + ' + ' + fmt(d.buy.usd, 'usd')) +
@@ -924,7 +948,7 @@ async function planCard(a) {
   (d.requests || []).forEach(function (x) { c.appendChild(el('div', 'muted', day(x.created_at) + ' · ' + (x.period === 'year' ? T('1 ឆ្នាំ', '1 year') : T('1 ខែ', '1 month')) + ' · $' + Number(x.usd) + ' · ' + (x.status === 'pending' ? T('⏳ កំពុងពិនិត្យ', '⏳ Being checked') : x.status === 'approved' ? T('✅ បានបើក', '✅ Started') : T('❌ មិនអនុម័ត', '❌ Not approved') + (x.note ? ' — ' + esc(x.note) : '')))); });
 }
 function settings(a) {
-  planCard(a); branchesCard(a); featuresCard(a);
+  planCard(a); branchesCard(a); featuresCard(a); commCard(a);
   var b = st.biz, c = el('div', 'card');
   c.innerHTML = '<div class="h">⚙️ ' + T('ហាង', 'Shop') + '</div><label>' + T('ឈ្មោះហាង', 'Shop name') + '</label><input type="text" id="gName" maxlength="80"><label>' + T('អត្រាប្ដូរប្រាក់ (1$ = ? ៛)', 'Exchange rate (1$ = ? ៛)') + '</label><input type="number" id="gRate">' +
     '<label>' + T('💸 បុគ្គលិកបញ្ចុះតម្លៃបានយ៉ាងច្រើន (%) · 0 = គ្មានដែន', '💸 Most a helper may take off (%) · 0 = no limit') + '</label><input type="number" id="gDisc" min="0" max="100">' +
@@ -1260,6 +1284,97 @@ function repairDetail(x, meta) {
       b4.onclick = async function () { var r = await api('/api/biz/repair-stock', { id: x.id }); if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); close(); toast(T('✅ បានដាក់ចូលស្តុក · កុំភ្លេចដាក់តម្លៃលក់', '✅ In stock · remember to set a price'), true); load(); }; }
     if (can('repair') && ['waiting', 'repairing', 'done'].indexOf(x.status) >= 0 && x.kind === 'customer') { var b5 = el('button', 'btn r', T('✖ បោះបង់', '✖ Cancel')); body.appendChild(b5);
       b5.onclick = function () { var n = prompt(T('មូលហេតុ៖', 'Reason:'), ''); if (n === null) return; to('cancel', { note: n }); }; }
+  });
+}
+// ---------------- 💰 sales commission for the staff ----------------
+var COMM_KIND = function () { return [['', T('គ្មាន', 'None')], ['fix', T('ចំនួនថេរ ក្នុងមួយគ្រឿង', 'A fixed amount each')], ['pct_price', T('% នៃតម្លៃលក់', '% of the price')], ['pct_profit', T('% នៃប្រាក់ចំណេញ', '% of the profit')]]; };
+function commOn() { return !!(st.biz && st.biz.comm && st.biz.comm.on); }
+function commText(r) {
+  if (!r || !r.kind) return '';
+  if (r.kind === 'fix') return fmt(r.v, r.cur || 'khr') + T(' ក្នុងមួយគ្រឿង', ' each');
+  return r.v + (r.kind === 'pct_price' ? T('% នៃតម្លៃលក់', '% of the price') : T('% នៃប្រាក់ចំណេញ', '% of the profit'));
+}
+// a small editor: kind · value · (for a fixed amount) ៛ / $ — returns get()
+function commRuleUI(parent, rule, kinds) {
+  rule = rule || {};
+  var w = el('div'); parent.appendChild(w);
+  var kind = chooser(el('div'), kinds || COMM_KIND(), rule.kind || '', function () { show(); }); w.appendChild(kind);
+  var row = el('div', 'row2'); row.style.marginTop = '6px'; w.appendChild(row);
+  var vBox = el('div'), cBox = el('div'); row.appendChild(vBox); row.appendChild(cBox);
+  var v = mon(); v.dataset.noHint = '1'; vBox.appendChild(v); if (rule.v) sv(v, rule.v);
+  var cur = chooser(el('div'), [['khr', '៛'], ['usd', '$']], rule.cur || 'khr'); cBox.appendChild(cur);
+  function show() { var k = kind.get(); row.style.display = k ? '' : 'none'; cBox.style.display = k === 'fix' ? '' : 'none'; v.placeholder = k === 'fix' ? T('ឧ. 2,000', 'e.g. 2,000') : T('ឧ. 5 (%)', 'e.g. 5 (%)'); }
+  show();
+  w.get = function () { var k = kind.get(); return k && nv(v) > 0 ? { kind: k, v: nv(v), cur: cur.get() } : null; };
+  return w;
+}
+// ⚙️ the owner: commission switches (off at first: a shop with no staff never sees any of it)
+function commCard(a) {
+  var b = st.biz, C = Object.assign({ on: false, pawnSale: false, pawnRule: null, intPct: 0, cats: {} }, b.comm || {}), c = el('div', 'card'); a.appendChild(c);
+  c.innerHTML = '<div class="h">💰 ' + T('កម្រៃលក់សម្រាប់បុគ្គលិក', 'Sales commission for the staff') + '</div><div class="muted">' +
+    T('បុគ្គលិកលក់បាន ទទួលបានលុយបន្ថែមក្រៅពីប្រាក់ខែ ដើម្បីលើកទឹកចិត្តឲ្យខំលក់។ ហាងដែលលក់ដោយខ្លួនឯង មិនបាច់បើកទេ។', 'Staff get extra money on top of their salary for what they sell. A shop with no staff does not need this.') + '</div>';
+  var onL = el('label', 'ck', '<input type="checkbox"' + (C.on ? ' checked' : '') + '> ' + esc(T('✅ បើកកម្រៃលក់', '✅ Turn commission on'))); c.appendChild(onL);
+  var more = el('div'); c.appendChild(more);
+  more.appendChild(el('label', '', T('📂 កម្រៃតាមប្រភេទទំនិញ (ប្រើពេលទំនិញនោះមិនបានកំណត់កម្រៃផ្ទាល់)', '📂 Commission by goods group (used when the goods has none of its own)')));
+  var catUI = {};
+  (b.cats || []).forEach(function (k) { var box = el('div', 'card'); box.style.cssText = 'margin:6px 0;padding:10px'; box.appendChild(el('b', '', esc(k))); catUI[k] = commRuleUI(box, (C.cats || {})[k]); more.appendChild(box); });
+  if ((b.features || {}).pawn) {
+    var psL = el('label', 'ck', '<input type="checkbox"' + (C.pawnSale ? ' checked' : '') + '> ' + esc(T('💸 ទូរសព្ទបញ្ចាំដែលលក់ចេញ ក៏មានកម្រៃដែរ', '💸 Phones from pawns that are sold get a commission too'))); more.appendChild(psL);
+    var prBox = el('div'); more.appendChild(prBox);
+    prBox.appendChild(el('div', 'muted', T('កម្រៃសម្រាប់ទូរសព្ទបញ្ចាំ (បើទំនិញនោះមិនបានកំណត់កម្រៃផ្ទាល់)', 'Commission for pawn phones (when the goods has none of its own)')));
+    var pr = commRuleUI(prBox, C.pawnRule);
+    psL.querySelector('input').onchange = function () { prBox.style.display = this.checked ? '' : 'none'; }; prBox.style.display = C.pawnSale ? '' : 'none';
+    more.appendChild(el('label', '', T('💵 កម្រៃពីការប្រាក់បញ្ចាំ (% នៃការប្រាក់ · 0 = គ្មាន)', '💵 Commission from pawn interest (% of the interest · 0 = none)')));
+    var ip = el('input'); ip.type = 'number'; ip.min = 0; ip.max = 100; ip.step = '0.5'; ip.value = C.intPct || 0; more.appendChild(ip);
+    more.appendChild(el('div', 'muted', T('ឧ. 5% · អតិថិជនបង់ការប្រាក់ 20,000៛ → បុគ្គលិកដែលទទួលបញ្ចាំបាន 1,000៛', 'e.g. 5% · interest 20,000៛ paid → the person who took the pawn gets 1,000៛')));
+  }
+  more.appendChild(el('div', 'muted', T('💡 កំណត់កម្រៃផ្ទាល់លើទំនិញនីមួយៗបាន នៅពេលកែទំនិញ (📦 ស្តុក)។ ម្ចាស់ហាងលក់ដោយខ្លួនឯង មិនគិតកម្រៃទេ។', '💡 Each goods can have its own commission (📦 Stock › edit). Sales by the owner get none.')));
+  onL.querySelector('input').onchange = function () { more.style.display = this.checked ? '' : 'none'; }; more.style.display = C.on ? '' : 'none';
+  var sb = el('button', 'btn', T('💾 រក្សាទុក', '💾 Save')); c.appendChild(sb);
+  sb.onclick = async function () {
+    var cats = {}; Object.keys(catUI).forEach(function (k) { var r = catUI[k].get(); if (r) cats[k] = r; });
+    var body = { comm: { on: onL.querySelector('input').checked, pawnSale: psL ? psL.querySelector('input').checked : false, pawnRule: pr ? pr.get() : null, intPct: ip ? Number(ip.value) || 0 : 0, cats: cats } };
+    var r = await api('/api/biz/settings', body); if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); toast(T('✅ បានរក្សាទុក', '✅ Saved'), true); load();
+  };
+  var psL = psL || null, pr = pr || null, ip = ip || null;
+}
+// 📊 commission: each person (a helper sees only their own) — sold, earned from sales and from pawn interest, paid, still owed · the owner pays
+function commSheet() {
+  sheet(T('💰 កម្រៃលក់បុគ្គលិក', '💰 Staff commission'), function (body) {
+    var span = 'month', sw = el('div'); body.appendChild(sw);
+    var out = el('div'); body.appendChild(out);
+    chooser(sw, [['day', T('ថ្ងៃនេះ', 'Today')], ['week', T('សប្តាហ៍នេះ', 'This week')], ['month', T('ខែនេះ', 'This month')]], span, function (v) { span = v; go(); });
+    var two = function (o) { return (o.khr ? fmt(o.khr, 'khr') : '') + (o.khr && o.usd ? ' + ' : '') + (o.usd ? fmt(o.usd, 'usd') : '') || '0'; };
+    async function go() {
+      out.innerHTML = '<div class="empty">…</div>';
+      var r = await api('/api/biz/comm-report?span=' + span);
+      if (!r.success) { out.innerHTML = '<div class="empty">' + T('មិនបាន', 'Failed') + '</div>'; return; }
+      out.textContent = '';
+      if (!(r.people || []).length) out.appendChild(el('div', 'empty', T('មិនទាន់មានបុគ្គលិកទេ', 'No staff yet')));
+      r.people.forEach(function (x) {
+        var tot = { khr: x.sale.khr + x.interest.khr, usd: Math.round((x.sale.usd + x.interest.usd) * 100) / 100 };
+        var c = el('div', 'card'); c.style.margin = '10px 0';
+        c.innerHTML = '<div class="h">👤 ' + esc(x.name) + (x.owner ? ' ' + T('(ម្ចាស់)', '(owner)') : '') + '</div>' +
+          '<div class="stat"><div>' + T('លក់បាន', 'Sold') + '<b>' + x.sold.qty + T(' គ្រឿង', ' pcs') + '</b>' + two(x.sold) + '</div>' +
+          '<div>' + T('កម្រៃពីការលក់', 'From sales') + '<b class="plus">' + two(x.sale) + '</b>' + x.sale.qty + T(' គ្រឿង', ' pcs') + '</div>' +
+          '<div>' + T('កម្រៃពីការប្រាក់', 'From interest') + '<b class="plus">' + two(x.interest) + '</b>' + x.interest.n + T(' ដង', ' times') + '</div></div>' +
+          '<div class="pr" style="cursor:default"><div class="tx"><b>' + T('💰 កម្រៃសរុប (រយៈពេលនេះ)', '💰 Total (this time)') + '</b></div><div class="a plus" style="font-weight:800">' + two(tot) + '</div></div>' +
+          '<div class="pr" style="cursor:default"><div class="tx">' + T('✅ បានបើករួច (សរុប)', '✅ Paid (all time)') + '</div><div class="a">' + two(x.paid) + '</div></div>' +
+          '<div class="pr" style="cursor:default"><div class="tx"><b>' + T('⏳ នៅជំពាក់', '⏳ Still owed') + '</b></div><div class="a ' + (x.owed.khr > 0 || x.owed.usd > 0 ? 'minus' : '') + '" style="font-weight:800">' + two({ khr: Math.max(0, x.owed.khr), usd: Math.max(0, x.owed.usd) }) + '</div></div>';
+        if (st.role === 'owner' && x.memberId) ['khr', 'usd'].forEach(function (cu) {
+          if (!(x.owed[cu] > 0)) return;
+          var b = el('button', 'btn', T('💵 បើកកម្រៃ ', '💵 Pay ') + fmt(x.owed[cu], cu)); c.appendChild(b);
+          b.onclick = function () {
+            var amt = prompt(T('ចំនួនបើកឲ្យ ', 'Amount to pay ') + esc(x.name) + ' (' + (cu === 'usd' ? '$' : '៛') + ')', String(x.owed[cu])); if (amt === null) return;
+            var wl = prompt(T('បើកពីកាបូប៖ 1 = 💵 លុយសុទ្ធ · 2 = 🏦 ធនាគារ', 'Pay from: 1 = 💵 cash · 2 = 🏦 bank'), '1'); if (wl === null) return;
+            api('/api/biz/comm-pay', { memberId: x.memberId, amount: amt, cur: cu, wallet: wl.trim() === '2' ? 'bank' : 'cash' }).then(function (q) {
+              if (!q.success) return toast(q.msg || T('មិនបាន', 'Failed'), false); toast(T('✅ បានកត់ថាបើកកម្រៃរួច', '✅ Recorded as paid'), true); go(); load(); });
+          };
+        });
+        out.appendChild(c);
+      });
+    }
+    go();
   });
 }
 // 👷 the technicians: phones finished (day / week / month), their % and salary, what is owed, "paid"
