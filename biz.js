@@ -82,6 +82,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
         // 💸 the discount given on a sale / a redeem / a repair (kept to be seen) · the most a helper may give (% , 0 = no limit)
         await pool.query('ALTER TABLE biz_tx ADD COLUMN IF NOT EXISTS discount NUMERIC(14,2) NOT NULL DEFAULT 0');
         await pool.query('ALTER TABLE biz ADD COLUMN IF NOT EXISTS disc_pct INTEGER NOT NULL DEFAULT 0');
+        await pool.query('ALTER TABLE biz ADD COLUMN IF NOT EXISTS big_usd INTEGER NOT NULL DEFAULT 1000');   // 💵 ask "really dollars?" from this amount ($)
         // 🔐 a helper's "cancel this record": it waits for the owner (money and stock do not move until the owner says yes)
         await pool.query(`CREATE TABLE IF NOT EXISTS biz_void_requests (id SERIAL PRIMARY KEY, biz_id INTEGER NOT NULL, tx_id INTEGER NOT NULL, reason VARCHAR(200) NOT NULL,
           by_email VARCHAR(255) NOT NULL, status VARCHAR(10) NOT NULL DEFAULT 'pending', decided_by VARCHAR(255), decided_at TIMESTAMPTZ, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
@@ -238,7 +239,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
       const today = can(w, 'money') ? await report(b, 'day') : null;
       if (b.eff_status !== 'approved') return res.json({ success: true, biz: { id: b.id, name: b.name, status: b.eff_status, note: (b.main && b.main.status_note) || b.status_note || '', kind: b.kind }, role: w.role, perms: [], branches });
       res.json({ success: true, voidPending: w.role === 'owner' ? (await pool.query("SELECT COUNT(*)::int AS n FROM biz_void_requests WHERE biz_id = $1 AND status = 'pending'", [b.id])).rows[0].n : 0,
-        biz: { id: b.id, name: b.name, status: 'approved', rate: b.rate, disc_pct: b.disc_pct || 0, cats: b.cats, brands: b.brands, exp_cats: b.exp_cats, inc_cats: b.inc_cats, staff_limit: await staffLimit(b),
+        biz: { id: b.id, name: b.name, status: 'approved', rate: b.rate, disc_pct: b.disc_pct || 0, big_usd: b.big_usd == null ? 1000 : b.big_usd, cats: b.cats, brands: b.brands, exp_cats: b.exp_cats, inc_cats: b.inc_cats, staff_limit: await staffLimit(b),
           pawn: Object.assign({}, PAWN_DEF, b.pawn || {}, { on: feats(b).pawn }), kind: b.kind, features: feats(b), repair_types: b.repair_types && b.repair_types.length ? b.repair_types : ['ប្ដូរអេក្រង់', 'ប្ដូរថ្ម', 'ប្ដូររន្ធសាក', 'ប្ដូរសំបក', 'អ៊ុតកញ្ចក់', 'ដំឡើងកម្មវិធី', 'ផ្សេងៗ'] },
         role: w.role, perms: w.perms, branches, branch: { paused: b.paused, main: !b.parent_id, allow: allowOf(b.main || b) },
         plan: await planOf(b).then((p) => ({ active: p.active, free: p.free, ends: p.ends, trial: p.trial })), balances: can(w, 'money') ? await balances(b.id) : null, products, today });
@@ -266,6 +267,10 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     const v = [name, rate, list(b.cats), list(b.brands), list(b.exp_cats), list(b.inc_cats)];
     await pool.query('UPDATE biz SET name = $1, rate = $2, cats = $3::jsonb, brands = $4::jsonb, exp_cats = $5::jsonb, inc_cats = $6::jsonb WHERE id = $7',
       [v[0], v[1], JSON.stringify(v[2]), JSON.stringify(v[3]), JSON.stringify(v[4]), JSON.stringify(v[5]), w.biz.id]);
+    if (b.big_usd !== undefined) {                                          // 💵 from how many dollars the app asks "really dollars, not riel?" (0 = never ask)
+      const bu = Math.min(1000000, Math.max(0, parseInt(String(b.big_usd).replace(/[^\d]/g, ''), 10) || 0));
+      if (bu !== Number(w.biz.big_usd == null ? 1000 : w.biz.big_usd)) await pool.query('UPDATE biz SET big_usd = $1 WHERE id = $2', [bu, w.biz.id]);
+    }
     if (b.disc_pct !== undefined) {                                         // 💸 the most a helper may take off (%), 0 = no limit
       const dp = Math.min(100, Math.max(0, parseInt(b.disc_pct, 10) || 0));
       if (dp !== Number(w.biz.disc_pct || 0)) { await pool.query('UPDATE biz SET disc_pct = $1 WHERE id = $2', [dp, w.biz.id]); log(w.biz.id, me, 'disc_pct', (w.biz.disc_pct || 0) + '% → ' + dp + '%'); }

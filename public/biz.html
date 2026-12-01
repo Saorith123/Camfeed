@@ -24,9 +24,10 @@
   label { display: block; font-weight: 700; font-size: 13.5px; margin: 10px 0 4px; }
   input[type=text], input[type=number], input[type=date], textarea, select { width: 100%; border: 1px solid #ccd0d5; border-radius: 10px; padding: 10px 12px; font-size: 15px; background: #fff; color: inherit; }
   .btn { border: none; border-radius: 12px; padding: 13px; font-size: 15.5px; font-weight: 800; color: #fff; background: #0f766e; cursor: pointer; width: 100%; margin-top: 12px; }
-  .btn.g { background: #e6f4f1; color: #0f766e; } .btn.r { background: #fdecee; color: #b91c1c; } .btn:disabled { opacity: .5; }
+  .btn.g { background: #e6f4f1; color: #0f766e; } .btn.gray { background: #f0f2f5; color: #050505; } .btn.r { background: #fdecee; color: #b91c1c; } .btn:disabled { opacity: .5; }
   .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .mh { font-size: 15px; font-weight: 800; margin: -4px 2px 8px; } .mh.usd { color: #1877f2; } .mh.khr { color: #16a34a; }
   .chip { border: 2px solid #e4e6eb; border-radius: 18px; padding: 6px 12px; font-weight: 700; cursor: pointer; background: #fff; font-size: 13.5px; color: inherit; }
   .chip.on { border-color: #0f766e; color: #0f766e; background: #e6f4f1; }
   .wal { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -154,6 +155,7 @@ function chooser(box, opts, val, onPick) {          // a row of chips; returns g
   var cur = val; box.className = 'chips'; box.textContent = '';
   opts.forEach(function (o) { var b = el('button', 'chip' + (o[0] === cur ? ' on' : ''), esc(o[1])); b.type = 'button'; b.onclick = function () { cur = o[0]; chooser(box, opts, cur, onPick); if (onPick) onPick(cur); }; box.appendChild(b); });
   box.get = function () { return cur; };
+  if (opts.length === 2 && /usd|khr/.test(opts[0][0]) && /usd|khr/.test(opts[1][0])) { box.dataset.money = '1'; setTimeout(moneyHintsAll, 0); }
   return box;
 }
 // 💵+🏦 one payment in two wallets (part cash, part bank transfer): the amount box becomes their sum
@@ -167,13 +169,73 @@ function splitUI(parent, amountInput, onChange) {
   parent.appendChild(btn); parent.appendChild(box);
   return { get: function () { return on && nv(c) > 0 && nv(k) > 0 ? { cash: c.value, bank: k.value } : null; } };
 }
-function walletCur(body, defCur, onChange) {          // 💵/🏦 + ៛/$
+function walletCur(body, defCur, onChange, memKey) {          // 💵/🏦 + ៛/$
   body.appendChild(el('label', '', T('ចូល/ចេញពីកាបូប', 'Wallet')));
   var w = chooser(el('div'), [['cash', WAL.cash], ['bank', WAL.bank]], 'cash', onChange); body.appendChild(w);
   body.appendChild(el('label', '', T('រូបិយប័ណ្ណ', 'Currency')));
-  var c = chooser(el('div'), [['khr', T('៛ រៀល', '៛ Riel')], ['usd', T('$ ដុល្លារ', '$ Dollar')]], defCur || 'khr', onChange); body.appendChild(c);
+  // 🧠 the currency this person used last time in this same place (an expense is usually riel, capital usually dollars…)
+  var mk = memKey ? 'cf_biz_cur_' + memKey : '', remembered = '';
+  try { if (mk) remembered = localStorage.getItem(mk) || ''; } catch (e) {}
+  var c = chooser(el('div'), [['khr', T('៛ រៀល', '៛ Riel')], ['usd', T('$ ដុល្លារ', '$ Dollar')]], remembered === 'usd' || remembered === 'khr' ? remembered : (defCur || 'khr'), function (v) {
+    try { if (mk) localStorage.setItem(mk, v); } catch (e) {}
+    if (onChange) onChange(v);
+  }); body.appendChild(c);
   return { w: w, c: c };
 }
+// 💵/៛ under every money box: the amount in big letters, in its currency, with the other currency next to it
+function curOf(input) {
+  var box = input.closest('.sheet') || input.closest('.card') || document.body, rows = box.querySelectorAll('[data-money="1"]'), pick = null;
+  rows.forEach(function (r) { if (r.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING) pick = r; });   // the last ៛/$ row above this box
+  return pick && pick.get ? pick.get() : '';
+}
+function moneyHint(i) {
+  if (!i || i.dataset.noHint || !i.parentNode) return;
+  var c = curOf(i), h = i.nextElementSibling && i.nextElementSibling.classList.contains('mh') ? i.nextElementSibling : null;
+  var n = nv(i);
+  if (!c || !n) { if (h) h.textContent = ''; return; }
+  if (!h) { h = el('div', 'mh'); i.parentNode.insertBefore(h, i.nextSibling); }
+  var R = (st.biz && st.biz.rate) || 4100;
+  h.className = 'mh ' + c;
+  h.textContent = c === 'usd' ? '= ' + grp(n) + T(' ដុល្លារ', ' dollars') + '  (≈ ' + grp(Math.round(n * R)) + ' ៛)' : '= ' + grp(n) + T(' រៀល', ' riel') + '  (≈ $' + grp(Math.round(n / R * 100) / 100) + ')';
+}
+function moneyHintsAll() { document.querySelectorAll('input.m').forEach(moneyHint); }
+document.addEventListener('input', function (e) { if (e.target.classList && e.target.classList.contains('m')) moneyHint(e.target); });
+document.addEventListener('click', function (e) { if (e.target.closest && e.target.closest('[data-money="1"]')) setTimeout(moneyHintsAll, 0); });
+
+// ✋ before money is saved: a big amount in DOLLARS, or a tiny amount in RIEL, is asked again (easy to miss the ៛/$ button)
+var MONEY_CALLS = { '/api/biz/money': ['amount', 'cur'], '/api/biz/capital': ['amount', 'cur'], '/api/biz/transfer': ['amount', 'cur'], '/api/biz/move-money': ['amount', 'cur'],
+  '/api/biz/adjust': ['to', 'cur'], '/api/biz/tech-pay': ['amount', 'cur'], '/api/biz/pawn-new': ['principal', 'cur'], '/api/biz/repair-new': ['price', 'cur'] };
+function askCurrency(n, cur) {
+  return new Promise(function (ok) {
+    var R = (st.biz && st.biz.rate) || 4100, other = cur === 'usd' ? 'khr' : 'usd';
+    var fmt = function (v, c) { return c === 'usd' ? '$' + grp(v) : grp(v) + '៛'; };   // with commas: $3,000
+    var ov = el('div', 'ov'), sh = el('div', 'sheet'); ov.appendChild(sh); sh.style.textAlign = 'center'; ov.style.zIndex = '200';
+    sh.appendChild(el('div', '', '<div style="font-size:44px">' + (cur === 'usd' ? '💵' : '🪙') + '</div>'));
+    var hd = el('div', 'h'); hd.style.justifyContent = 'center'; sh.appendChild(hd); hd.textContent = (cur === 'usd' ? T('ពិតជាដុល្លារមែនទេ?', 'Really dollars?') : T('ពិតជារៀលមែនទេ?', 'Really riel?'));
+    sh.appendChild(el('div', 'muted', esc(cur === 'usd'
+      ? T('អ្នកបានបញ្ចូល ', 'You typed ') + fmt(n, 'usd') + T(' (ស្មើប្រហែល ', ' (about ') + grp(Math.round(n * R)) + T(' រៀល)។ បើតាមពិតជាលុយរៀល សូមចុចប៊ូតុង 🔁 ខាងក្រោម។', ' riel). If it is really riel, tap the 🔁 button below.')
+      : T('អ្នកបានបញ្ចូលតែ ', 'You typed only ') + fmt(n, 'khr') + T('។ បើតាមពិតជាលុយដុល្លារ សូមចុចប៊ូតុង 🔁 ខាងក្រោម។', '. If it is really dollars, tap the 🔁 button below.'))));
+    var keep = el('button', 'btn', esc(T('✅ ត្រូវហើយ ', '✅ Yes, ') + fmt(n, cur))), swap = el('button', 'btn g', esc(T('🔁 ទេ ប្ដូរជា ', '🔁 No, make it ') + fmt(n, other))), no = el('button', 'btn gray', esc(T('↩️ ត្រឡប់ទៅកែ', '↩️ Go back and fix')));
+    [keep, swap, no].forEach(function (b) { b.type = 'button'; b.style.width = '100%'; b.style.marginTop = '10px'; sh.appendChild(b); });
+    var done = function (v) { ov.remove(); ok(v); };
+    keep.onclick = function () { done('keep'); }; swap.onclick = function () { done('swap'); }; no.onclick = function () { done(''); };
+    document.body.appendChild(ov);
+  });
+}
+var apiRaw = api;
+api = async function (path, body) {
+  var f = MONEY_CALLS[path];
+  if (f && body) {
+    var n = Number(String(body[f[0]] == null ? '' : body[f[0]]).replace(/[^\d.\-]/g, '')) || 0, cur = body[f[1]], lim = st.biz && st.biz.big_usd != null ? Number(st.biz.big_usd) : 1000;
+    var odd = (cur === 'usd' && lim > 0 && n >= lim) || (cur === 'khr' && n > 0 && n < 100);
+    if (odd) {
+      var a = await askCurrency(n, cur);
+      if (!a) return { success: false, msg: T('មិនទាន់រក្សាទុកទេ · សូមពិនិត្យ ៛ ឬ $ ម្ដងទៀត', 'Not saved yet · please check ៛ or $ again') };
+      if (a === 'swap') body[f[1]] = cur === 'usd' ? 'khr' : 'usd';
+    }
+  }
+  return apiRaw(path, body);
+};
 function conv(amount, from, to) { var r = st.biz.rate || 4100; if (from === to) return amount; return to === 'usd' ? Math.round(amount / r * 100) / 100 : Math.round(amount * r / 100) * 100; }
 function productPicker(body, onPick, filter) {
   var q = el('input'); q.type = 'text'; q.placeholder = T('🔍 ស្វែងរកម៉ូដែល ម៉ាក ប្រភេទ បាកូដ…', '🔍 Search model, brand, group, barcode…'); body.appendChild(q);
@@ -243,7 +305,7 @@ function sellSheet() {
         var q2 = el('input'); q2.type = 'number'; q2.min = 1; q2.value = g.qty; q2.style.width = '64px'; q2.oninput = function () { g.qty = parseInt(q2.value, 10) || 1; };
         var x = el('button', 'chip', '✕'); x.type = 'button'; x.onclick = function () { gifts.splice(i, 1); drawGifts(); }; row.appendChild(q2); row.appendChild(x); gBox.appendChild(row); }); }
       gAdd.onclick = function () { var pk = el('div'); gBox.appendChild(pk); productPicker(pk, function (g) { pk.remove(); if (!gifts.some(function (y) { return y.productId === g.id; })) gifts.push({ productId: g.id, model: g.model, qty: 1 }); drawGifts(); }, function (x) { return x.qty > 0 && !x.track_imei; }); };
-      form.appendChild(el('label', '', T('កំណត់ចំណាំ (ស្រេចចិត្ត)', 'Note (optional)'))); var note = el('input'); note.type = 'text'; note.maxLength = 200; form.appendChild(note);
+      form.appendChild(el('label', '', T('📝 កំណត់ចំណាំ (មិនដាក់ក៏បាន)', 'Note (optional)'))); var note = el('input'); note.type = 'text'; note.maxLength = 200; form.appendChild(note);
       var go = el('button', 'btn', T('✅ លក់', '✅ Sell')); form.appendChild(go);
       setAmount();
       go.onclick = async function () {
@@ -274,7 +336,7 @@ function buySheet(pre) {
       qty.type = 'number'; note.type = 'text'; qty.value = 1; sv(cost, p.cost != null ? Number(p.cost) : '');
       // 📦 the number of pieces (e.g. 10); a phone's IMEI is optional — written IMEIs count the pieces by themselves
       var qLbl = el('label', '', T('📦 ចំនួនចូលស្តុក', '📦 How many in')); form.appendChild(qLbl); form.appendChild(qty);
-      if (p.track_imei) { form.appendChild(el('label', '', T('📱 IMEI (ស្រេចចិត្ត · មួយបន្ទាត់ មួយគ្រឿង · ដាក់ហើយ ចំនួនរាប់ដោយខ្លួនឯង)', '📱 IMEI (optional · one per line · counts the pieces by itself)'))); imeis.rows = 4; imeis.inputMode = 'numeric'; form.appendChild(imeis); }
+      if (p.track_imei) { form.appendChild(el('label', '', T('📱 លេខ IMEI (មិនដាក់ក៏បាន) · សរសេរមួយគ្រឿងមួយបន្ទាត់ · ពេលដាក់ IMEI ចំនួនគ្រឿងនឹងរាប់ឲ្យដោយស្វ័យប្រវត្តិ', '📱 IMEI (optional · one per line · counts the pieces by itself)'))); imeis.rows = 4; imeis.inputMode = 'numeric'; form.appendChild(imeis); }
       form.appendChild(el('label', '', T('តម្លៃដើមមួយ (', 'Cost each (') + (p.cur === 'usd' ? '$' : '៛') + ')')); form.appendChild(cost);
       var paid = el('label', '', '<input type="checkbox" checked> ' + T('បានបង់លុយហើយ (ដកពីកាបូប)', 'Paid (take from a wallet)')); paid.style.cssText = 'display:flex;gap:8px;align-items:center;font-weight:700'; form.appendChild(paid);
       var payBox = el('div'); form.appendChild(payBox);
@@ -286,7 +348,7 @@ function buySheet(pre) {
       function calc() { sv(total, conv(nv(cost) * n(), p.cur, wc.c.get())); }
       qty.oninput = cost.oninput = imeis.oninput = calc; calc();
       paid.querySelector('input').onchange = function () { payBox.style.display = this.checked ? '' : 'none'; };
-      form.appendChild(el('label', '', T('កំណត់ចំណាំ (ស្រេចចិត្ត)', 'Note (optional)'))); form.appendChild(note);
+      form.appendChild(el('label', '', T('📝 កំណត់ចំណាំ (មិនដាក់ក៏បាន)', 'Note (optional)'))); form.appendChild(note);
       var go = el('button', 'btn', T('✅ បញ្ចូលស្តុក', '✅ Add to stock')); form.appendChild(go);
       go.onclick = async function () {
         go.disabled = true;
@@ -305,7 +367,7 @@ function moneySheet(kind) {
     var cats = (kind === 'income' ? st.biz.inc_cats : st.biz.exp_cats) || [];
     body.appendChild(el('label', '', T('ប្រភេទ', 'Type')));
     var cat = chooser(el('div'), cats.map(function (c) { return [c, c]; }), cats[0] || ''); body.appendChild(cat);
-    var wc = walletCur(body, 'khr');
+    var wc = walletCur(body, 'khr', null, 'money_' + kind);
     body.appendChild(el('label', '', T('ចំនួនលុយ', 'Amount'))); var a = mon(); body.appendChild(a);
     body.appendChild(el('label', '', T('ពិពណ៌នា', 'Details'))); var note = el('input'); note.type = 'text'; note.maxLength = 200; body.appendChild(note);
     var go = el('button', 'btn' + (kind === 'income' ? '' : ' r'), kind === 'income' ? T('✅ កត់ចំណូល', '✅ Record income') : T('✅ កត់ចំណាយ', '✅ Record expense')); body.appendChild(go);
@@ -324,9 +386,9 @@ function capitalSheet() {
     body.appendChild(el('div', 'muted', T('ដាក់លុយផ្ទាល់ខ្លួនចូលហាង ជាដើមទុនសម្រាប់ទិញស្តុក ឲ្យបញ្ចាំ ឬចំណាយផ្សេងៗ។ ដើមទុនមិនរាប់ជាចំណូល ឬចំណេញទេ។', 'Put your own money into the shop to buy stock, lend on pawn or pay costs. Capital is not counted as income or profit.')));
     body.appendChild(el('label', '', T('ធ្វើអ្វី', 'What')));
     var dir = chooser(el('div'), [['in', T('➕ ដាក់ដើមទុនចូល', '➕ Put capital in')], ['out', T('➖ ដកដើមទុនចេញ', '➖ Take capital out')]], 'in'); body.appendChild(dir);
-    var wc = walletCur(body, 'usd');
+    var wc = walletCur(body, 'usd', null, 'capital');
     body.appendChild(el('label', '', T('ចំនួនលុយ', 'Amount'))); var a = mon(); body.appendChild(a);
-    body.appendChild(el('label', '', T('កំណត់ចំណាំ (ស្រេចចិត្ត)', 'Note (optional)'))); var note = el('input'); note.type = 'text'; note.maxLength = 200; note.placeholder = T('ឧ. ដើមទុនសម្រាប់ទទួលបញ្ចាំ', 'e.g. money for pawn loans'); body.appendChild(note);
+    body.appendChild(el('label', '', T('📝 កំណត់ចំណាំ (មិនដាក់ក៏បាន)', 'Note (optional)'))); var note = el('input'); note.type = 'text'; note.maxLength = 200; note.placeholder = T('ឧ. ដើមទុនសម្រាប់ទទួលបញ្ចាំ', 'e.g. money for pawn loans'); body.appendChild(note);
     var go = el('button', 'btn', T('✅ កត់ត្រា', '✅ Record')); body.appendChild(go);
     go.onclick = async function () {
       go.disabled = true;
@@ -380,8 +442,8 @@ function productSheet(p, thenBuy) {
     var br = chooser(el('div'), [['', T('គ្មាន', 'None')]].concat((b.brands || []).map(function (c) { return [c, c]; })), ed.brand || ''); body.appendChild(br);
     body.appendChild(el('label', '', T('ម៉ូដែល / ឈ្មោះ *', 'Model / name *'))); var m = el('input'); m.type = 'text'; m.maxLength = 100; m.value = ed.model || ''; m.placeholder = T('ឧ. Galaxy A15 128GB ខ្មៅ', 'e.g. Galaxy A15 128GB black'); body.appendChild(m);
     // 🏷 barcode: optional (type it, or a barcode scanner types it here)
-    body.appendChild(el('label', '', T('🏷 បាកូដ (ស្រេចចិត្ត · មិនដាក់ក៏បាន)', '🏷 Barcode (optional)'))); var bc = el('input'); bc.type = 'text'; bc.maxLength = 40; bc.inputMode = 'numeric'; bc.value = ed.barcode || ''; bc.placeholder = T('ឧ. 8851234567890', 'e.g. 8851234567890'); body.appendChild(bc);
-    body.appendChild(el('label', '', T('រូបិយប័ណ្ណតម្លៃ', 'Price currency')));
+    body.appendChild(el('label', '', T('🏷 លេខបាកូដ (មិនដាក់ក៏បាន)', '🏷 Barcode (optional)'))); var bc = el('input'); bc.type = 'text'; bc.maxLength = 40; bc.inputMode = 'numeric'; bc.value = ed.barcode || ''; bc.placeholder = T('ឧ. 8851234567890', 'e.g. 8851234567890'); body.appendChild(bc);
+    body.appendChild(el('label', '', T('💱 តម្លៃទំនិញនេះគិតជា', 'Price currency')));
     var cur = chooser(el('div'), [['usd', T('$ ដុល្លារ', '$ Dollar')], ['khr', T('៛ រៀល', '៛ Riel')]], ed.cur, function () { curLbl(); }); body.appendChild(cur);
     var r2 = el('div', 'row2'); body.appendChild(r2);
     var cb = el('div'), pb = el('div'); r2.appendChild(cb); r2.appendChild(pb);
@@ -391,13 +453,13 @@ function productSheet(p, thenBuy) {
     function curLbl() { var s = cur.get() === 'usd' ? ' ($)' : ' (៛)'; cL.textContent = T('តម្លៃដើម', 'Cost') + s; pL.textContent = T('តម្លៃលក់', 'Price') + s; }
     curLbl();
     sv(cost, ed.cost != null ? Number(ed.cost) : ''); sv(price, ed.price != null ? Number(ed.price) : '');
-    body.appendChild(el('label', '', T('ប្រាប់ពេលនៅសល់តិចជាង (0 = មិនប្រាប់)', 'Warn when this few are left (0 = never)'))); low.value = ed.low || 0; body.appendChild(low);
+    body.appendChild(el('label', '', T('🔔 ជូនដំណឹងពេលទំនិញនៅសល់តិចជាង (ដាក់ 0 = មិនបាច់ជូនដំណឹង)', 'Warn when this few are left (0 = never)'))); low.value = ed.low || 0; body.appendChild(low);
     var first = null;
     if (!p && can('buy')) {   // 📦 how many are in the shop already (no money is taken: the stock you have now)
-      body.appendChild(el('label', '', T('📦 ចំនួនមានក្នុងហាងស្រាប់ (ស្រេចចិត្ត · មិនដកលុយ)', '📦 How many you have now (optional · no money taken)'))); first = el('input'); first.type = 'number'; first.min = 0; first.placeholder = '0'; body.appendChild(first);
+      body.appendChild(el('label', '', T('📦 ចំនួនដែលមាននៅក្នុងហាងរួចហើយ (មិនដាក់ក៏បាន · មិនដកលុយពីកាបូបទេ)', '📦 How many you have now (optional · no money taken)'))); first = el('input'); first.type = 'number'; first.min = 0; first.placeholder = '0'; body.appendChild(first);
     }
     var imei = null;
-    if (!p && (st.biz.features || {}).imei) { imei = el('label', '', '<input type="checkbox"> ' + T('📱 អាចកត់ IMEI ម្ដងមួយគ្រឿង (សម្រាប់ទូរសព្ទ · IMEI ស្រេចចិត្ត)', '📱 Can record an IMEI for each one (phones · IMEI optional)')); imei.style.cssText = 'display:flex;gap:8px;align-items:center;margin-top:12px'; body.appendChild(imei);
+    if (!p && (st.biz.features || {}).imei) { imei = el('label', '', '<input type="checkbox"> ' + T('📱 ទំនិញនេះជាទូរសព្ទ៖ អាចកត់លេខ IMEI ម្ដងមួយគ្រឿង (មិនដាក់ក៏បាន)', '📱 Can record an IMEI for each one (phones · IMEI optional)')); imei.style.cssText = 'display:flex;gap:8px;align-items:center;margin-top:12px'; body.appendChild(imei);
       if (/ទូរសព្ទ|phone/i.test(ed.cat || '')) imei.querySelector('input').checked = true;
       cat.onclick = function () { imei.querySelector('input').checked = /ទូរសព្ទ|phone/i.test(cat.get() || ''); }; }
     else if (p.track_imei) body.appendChild(el('div', 'muted', '📱 ' + T('កត់ IMEI ម្ដងមួយគ្រឿង', 'IMEI recorded for each one')));
@@ -500,7 +562,7 @@ async function branchesCard(a) {
       if (!(w.success && (w.abaQr || w.abaLink))) c.appendChild(el('div', 'muted', T('សូមទាក់ទង CamFeed តាម Telegram @Camfeed ដើម្បីទទួលព័ត៌មានបង់ប្រាក់។', 'Please contact CamFeed on Telegram @Camfeed for the payment details.')));
       c.appendChild(el('label', '', T('រូបវិក្កយបត្រ', 'Receipt picture'))); var rc = el('div', 'pk', T('📷 ដាក់រូបវិក្កយបត្រ', '📷 Add the receipt')); c.appendChild(rc); var receipt = '';
       rc.onclick = function () { pickPic(function (u) { if (u === null) { rc.textContent = '…'; return; } if (!u) { rc.textContent = T('❌ មិនបាន', '❌ Failed'); return; } receipt = u; rc.textContent = ''; rc.style.backgroundImage = "url('" + u.replace(/'/g, '%27') + "')"; }); };
-      c.appendChild(el('label', '', T('លេខប្រតិបត្តិការ (ស្រេចចិត្ត)', 'Transaction ID (optional)'))); var ref = el('input'); ref.type = 'text'; ref.maxLength = 80; c.appendChild(ref);
+      c.appendChild(el('label', '', T('🧾 លេខប្រតិបត្តិការធនាគារ (មិនដាក់ក៏បាន)', 'Transaction ID (optional)'))); var ref = el('input'); ref.type = 'text'; ref.maxLength = 80; c.appendChild(ref);
       var send = el('button', 'btn', T('📨 ផ្ញើសំណើ', '📨 Send the request')); c.appendChild(send);
       send.onclick = async function () { var v = pick.get().split(':'); send.disabled = true; var r = await api('/api/biz/branch-request', { tier: +v[0], period: v[1], receipt: receipt, ref: ref.value }); send.disabled = false;
         if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); toast(T('✅ បានផ្ញើ! CamFeed នឹងពិនិត្យការបង់ប្រាក់។', '✅ Sent! CamFeed will check the payment.'), true); draw(); };
@@ -523,7 +585,7 @@ function moveSheet() {
     function drawW() {
       box.textContent = '';
       if (what.get() === 'money') {
-        var wc = walletCur(box, 'usd');
+        var wc = walletCur(box, 'usd', null, 'move');
         box.appendChild(el('label', '', T('ចូលកាបូបសាខានោះ', 'Into that branch\'s wallet'))); var tw = chooser(el('div'), [['cash', WAL.cash], ['bank', WAL.bank]], 'cash'); box.appendChild(tw);
         box.appendChild(el('label', '', T('ចំនួនលុយ', 'Amount'))); var a = mon(); box.appendChild(a);
         var go = el('button', 'btn', T('🚚 ផ្ទេរលុយ', '🚚 Move the money')); box.appendChild(go);
@@ -695,6 +757,7 @@ function hist(a) {
         '<div class="muted">' + WAL[t.wallet] + ' · ' + esc((r.names || {})[t.actor_email] || '—') + ' · ' + day(t.created_at) + ' · #' + t.id + '</div>' +
         (t.note ? '<div class="muted">📝 ' + esc(t.note) + '</div>' : '') +
         (t.void ? '<div class="muted minus">✖ ' + T('បានលុបចោលដោយ ', 'Cancelled by ') + esc((r.names || {})[t.void_by] || '—') + ' — ' + esc(t.void_reason || '') + '</div>' : '') +
+        (!t.void && oddAmount(t) ? '<div class="muted" style="color:#b45309;font-weight:700">⚠️ ' + T('ចំនួននេះធំ ឬតូចខុសពីធម្មតា។ បើបញ្ចូលខុស ៛ និង $ សូមចុចលើជួរនេះ ដើម្បីលុបចោល ហើយបញ្ចូលម្ដងទៀត។', 'This amount looks unusual. If ៛ and $ were mixed up, tap this line to cancel it and enter it again.') + '</div>' : '') +
         (t.void_pending && !t.void ? '<div class="muted" style="color:#b45309">⏳ ' + T('រង់ចាំម្ចាស់អនុម័តការលុប', 'Cancel waiting for the owner') + '</div>' : '') +
         '</div><div class="a ' + (amt >= 0 ? 'plus' : 'minus') + '">' + (amt > 0 ? '+' : '') + fmt(amt, t.cur) + '</div>');
       if (!t.void && !t.void_pending && can('void')) { row.style.cursor = 'pointer'; row.onclick = function () { voidTx(t); }; }
@@ -703,6 +766,12 @@ function hist(a) {
     mb.style.display = r.tx.length >= 50 ? 'block' : 'none';
   }
   mb.onclick = more; more();
+}
+// ⚠️ a record that looks like ៛/$ mixed up: a big amount in dollars, or a tiny one in riel (sales and buying are left alone: big phones are normal there)
+function oddAmount(t) {
+  if (/^(sale|buy|gift)$/.test(t.kind)) return false;
+  var n = Math.abs(Number(t.amount) || 0), lim = st.biz && st.biz.big_usd != null ? Number(st.biz.big_usd) : 1000;
+  return (t.cur === 'usd' && lim > 0 && n >= lim) || (t.cur === 'khr' && n > 0 && n < 100);
 }
 // 👥 one person, one day: every record with its exact time (to see who did what, when — and stop cheating)
 async function staffActivity(box) {
@@ -849,7 +918,7 @@ async function planCard(a) {
   if (!(w.success && (w.abaQr || w.abaLink))) c.appendChild(el('div', 'muted', T('សូមទាក់ទង CamFeed តាម Telegram @Camfeed ដើម្បីទទួលព័ត៌មានបង់ប្រាក់។', 'Please contact CamFeed on Telegram @Camfeed for the payment details.')));
   c.appendChild(el('label', '', T('រូបវិក្កយបត្រ', 'Receipt picture'))); var rc = el('div', 'pk', T('📷 ដាក់រូបវិក្កយបត្រ', '📷 Add the receipt')); c.appendChild(rc); var receipt = '';
   rc.onclick = function () { pickPic(function (u) { if (u === null) { rc.textContent = '…'; return; } if (!u) { rc.textContent = T('❌ មិនបាន', '❌ Failed'); return; } receipt = u; rc.textContent = ''; rc.style.backgroundImage = "url('" + u.replace(/'/g, '%27') + "')"; }); };
-  c.appendChild(el('label', '', T('លេខប្រតិបត្តិការ (ស្រេចចិត្ត)', 'Transaction ID (optional)'))); var ref = el('input'); ref.type = 'text'; ref.maxLength = 80; c.appendChild(ref);
+  c.appendChild(el('label', '', T('🧾 លេខប្រតិបត្តិការធនាគារ (មិនដាក់ក៏បាន)', 'Transaction ID (optional)'))); var ref = el('input'); ref.type = 'text'; ref.maxLength = 80; c.appendChild(ref);
   var go = el('button', 'btn', T('📨 ផ្ញើសំណើ', '📨 Send the request')); c.appendChild(go);
   go.onclick = async function () { go.disabled = true; var r = await api('/api/biz/plan-request', { period: per.get(), receipt: receipt, ref: ref.value }); go.disabled = false; if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); toast(T('✅ បានផ្ញើ! CamFeed នឹងពិនិត្យការបង់ប្រាក់។', '✅ Sent! CamFeed will check the payment.'), true); draw(); };
   (d.requests || []).forEach(function (x) { c.appendChild(el('div', 'muted', day(x.created_at) + ' · ' + (x.period === 'year' ? T('1 ឆ្នាំ', '1 year') : T('1 ខែ', '1 month')) + ' · $' + Number(x.usd) + ' · ' + (x.status === 'pending' ? T('⏳ កំពុងពិនិត្យ', '⏳ Being checked') : x.status === 'approved' ? T('✅ បានបើក', '✅ Started') : T('❌ មិនអនុម័ត', '❌ Not approved') + (x.note ? ' — ' + esc(x.note) : '')))); });
@@ -859,15 +928,16 @@ function settings(a) {
   var b = st.biz, c = el('div', 'card');
   c.innerHTML = '<div class="h">⚙️ ' + T('ហាង', 'Shop') + '</div><label>' + T('ឈ្មោះហាង', 'Shop name') + '</label><input type="text" id="gName" maxlength="80"><label>' + T('អត្រាប្ដូរប្រាក់ (1$ = ? ៛)', 'Exchange rate (1$ = ? ៛)') + '</label><input type="number" id="gRate">' +
     '<label>' + T('💸 បុគ្គលិកបញ្ចុះតម្លៃបានយ៉ាងច្រើន (%) · 0 = គ្មានដែន', '💸 Most a helper may take off (%) · 0 = no limit') + '</label><input type="number" id="gDisc" min="0" max="100">' +
+    '<label>' + T('💵 សួរបញ្ជាក់ «ពិតជាដុល្លារមែនទេ?» ពេលបញ្ចូលចាប់ពី ($) · 0 = មិនសួរ', '💵 Ask "really dollars?" from this amount ($) · 0 = never ask') + '</label><input type="text" class="m" id="gBig" data-no-hint="1">' +
     '<label>' + T('ប្រភេទទំនិញ (មួយបន្ទាត់ មួយ)', 'Goods groups (one per line)') + '</label><textarea id="gCats" rows="4"></textarea>' +
     '<label>' + T('ម៉ាក (មួយបន្ទាត់ មួយ)', 'Brands (one per line)') + '</label><textarea id="gBrands" rows="4"></textarea>' +
     '<label>' + T('ប្រភេទចំណាយ', 'Expense types') + '</label><textarea id="gExp" rows="4"></textarea>' +
     '<label>' + T('ប្រភេទចំណូលផ្សេងៗ', 'Other income types') + '</label><textarea id="gInc" rows="3"></textarea><button class="btn" id="gSave">' + T('💾 រក្សាទុក', '💾 Save') + '</button>';
   a.appendChild(c);
-  $('gName').value = b.name; $('gRate').value = b.rate; $('gDisc').value = b.disc_pct || 0; $('gCats').value = (b.cats || []).join('\n'); $('gBrands').value = (b.brands || []).join('\n'); $('gExp').value = (b.exp_cats || []).join('\n'); $('gInc').value = (b.inc_cats || []).join('\n');
+  $('gName').value = b.name; $('gRate').value = b.rate; $('gDisc').value = b.disc_pct || 0; sv($('gBig'), b.big_usd == null ? 1000 : b.big_usd); $('gCats').value = (b.cats || []).join('\n'); $('gBrands').value = (b.brands || []).join('\n'); $('gExp').value = (b.exp_cats || []).join('\n'); $('gInc').value = (b.inc_cats || []).join('\n');
   var lines = function (id) { return $(id).value.split('\n').map(function (x) { return x.trim(); }).filter(Boolean); };
   $('gSave').onclick = async function () {
-    var r = await api('/api/biz/settings', { name: $('gName').value, rate: $('gRate').value, disc_pct: $('gDisc').value, cats: lines('gCats'), brands: lines('gBrands'), exp_cats: lines('gExp'), inc_cats: lines('gInc') });
+    var r = await api('/api/biz/settings', { name: $('gName').value, rate: $('gRate').value, disc_pct: $('gDisc').value, big_usd: nv($('gBig')), cats: lines('gCats'), brands: lines('gBrands'), exp_cats: lines('gExp'), inc_cats: lines('gInc') });
     if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); toast(T('✅ បានរក្សាទុក', '✅ Saved'), true); load();
   };
   // ✏️ set what is really in a wallet (counted by hand)
@@ -1022,7 +1092,7 @@ function pawnNew() {
     var td = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10); sd.value = td; sd.max = td; body.appendChild(sd);
     var oldBox = el('div'); body.appendChild(oldBox);
     var take = el('label', 'ck', '<input type="checkbox"> ' + T('ដកប្រាក់ដើមពីកាបូបឥឡូវ (ធម្មតាមិនចាំបាច់ ព្រោះលុយបានឲ្យចេញតាំងពីមុន)', 'Take the principal from the wallet now (usually not: the money left long ago)'));
-    var pb = mon(); var pbL = el('label', '', T('ការប្រាក់ដែលអតិថិជនបានបង់រួច (ស្រេចចិត្ត)', 'Interest the customer already paid (optional)'));
+    var pb = mon(); var pbL = el('label', '', T('ការប្រាក់ដែលអតិថិជនបានបង់រួចហើយ (មិនដាក់ក៏បាន)', 'Interest the customer already paid (optional)'));
     oldBox.appendChild(take); oldBox.appendChild(pbL); oldBox.appendChild(pb);
     var info = el('div', 'muted'); info.style.marginTop = '6px'; body.appendChild(info);
     function calc() { var old = sd.value && sd.value < td; oldBox.style.display = old ? '' : 'none'; wBox.style.display = old && !take.querySelector('input').checked ? 'none' : '';
@@ -1129,7 +1199,7 @@ function repairNew() {
   api('/api/biz/repairs?f=work').then(function (meta) {
     sheet(T('➕ ទទួលទូរសព្ទជួសជុល', '➕ Take in a repair'), function (body, close) {
       function inp(lbl, ph, im) { body.appendChild(el('label', '', lbl)); var i = el('input'); i.type = 'text'; if (ph) i.placeholder = ph; if (im) i.inputMode = im; body.appendChild(i); return i; }
-      var model = inp(T('ម៉ូដែលទូរសព្ទ *', 'Phone model *')), imei = inp('IMEI (' + T('ស្រេចចិត្ត', 'optional') + ')', '', 'numeric'), cn = inp(T('ឈ្មោះអតិថិជន', 'Customer name')), cp = inp(T('លេខទូរសព្ទអតិថិជន', 'Customer phone'), '', 'tel');
+      var model = inp(T('ម៉ូដែលទូរសព្ទ *', 'Phone model *')), imei = inp('IMEI (' + T('មិនដាក់ក៏បាន', 'optional') + ')', '', 'numeric'), cn = inp(T('ឈ្មោះអតិថិជន', 'Customer name')), cp = inp(T('លេខទូរសព្ទអតិថិជន', 'Customer phone'), '', 'tel');
       body.appendChild(el('label', '', T('ជួសជុលអ្វី', 'What to repair')));
       var types = (meta.types || []), pick = [];
       var tb = el('div', 'chips'); types.forEach(function (t) { var b = el('button', 'chip', esc(t)); b.type = 'button'; b.onclick = function () { var i = pick.indexOf(t); if (i >= 0) pick.splice(i, 1); else pick.push(t); b.classList.toggle('on'); }; tb.appendChild(b); }); body.appendChild(tb);
