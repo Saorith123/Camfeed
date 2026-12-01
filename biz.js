@@ -280,7 +280,22 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, $13, $14) RETURNING *`,
       [w.biz.id, t.kind, t.wallet, t.cur, t.amount || 0, t.product_id || null, t.qty || 0, JSON.stringify(t.imeis || []), t.cost_usd || 0, w.biz.rate, clip(t.cat, 40), clip(t.note, 300), t.ref || null, norm(me)])).rows[0];
   }
-  async function tellOwner(w, me, text) { if (w.role === 'staff') sendNotice(norm(me), w.biz.owner_email, text).catch(() => {}); }
+  // 🔔 a helper did something: the owner is told — (328b) with WHICH shop / branch and WHO, first line
+  async function tellOwner(w, me, text) {
+    if (w.role !== 'staff') return;
+    try {
+      const b = w.biz, main = b.main && b.main !== b ? b.main : null;
+      const shop = main ? main.name + ' · សាខា ' + b.name : b.name;
+      let nm = '';
+      try { nm = ((await pool.query('SELECT name FROM biz_members WHERE biz_id = $1 AND email = $2 LIMIT 1', [b.id, norm(me)])).rows[0] || {}).name || ''; } catch (e) {}
+      if (!nm) {
+        try { const u = (await mainPool.query('SELECT first_name, last_name FROM users WHERE LOWER(email) = $1 LIMIT 1', [norm(me)])).rows[0]; if (u) nm = ((u.first_name || '') + ' ' + (u.last_name || '')).trim(); } catch (e) {}
+      }
+      sendNotice(norm(me), b.owner_email, '🏪 ' + shop + ' · 👤 ' + (nm || norm(me)) + '\n' + text).catch(() => {});
+    } catch (e) {
+      sendNotice(norm(me), w.biz.owner_email, text).catch(() => {});
+    }
+  }
 
   // ---------------- start / see ----------------
   app.get('/api/biz/me', async (req, res) => {
