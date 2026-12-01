@@ -9,6 +9,7 @@ const DEFAULTS = {
     chatBubbles: true,  // 💬 a new chat message pops up as a round picture over other apps (Android)
     // 🧪 Party Room tests, only on weak phones (≤ 3 GB, or after the app closed in a room): to find what closes the app
     liteNoMusic: false, liteNoVoiceFx: false, liteNoVoice: false, liteHwOff: false, liteMediaAudio: false, liteSwCodec: true, liteMode: true, nativeCamera: true, cameraLong: true, cameraPhoto: true, mirrorFront: true, autoSound: true, glEditor: true, editorBeauty: true, glCamera: true, faceMakeup: true,
+    camStyleRow: true,  // ⭐ (app 313) the row of style circles above the camera's record button (swipe = that style)
   },
   reportReasons: {
     post: [
