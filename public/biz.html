@@ -1289,7 +1289,7 @@ function repairNew() {
       var more = inp(T('ពិពណ៌នាបន្ថែម', 'More details'));
       body.appendChild(el('label', '', T('រូបិយប័ណ្ណ', 'Currency'))); var cur = chooser(el('div'), [['khr', '៛ ' + T('រៀល', 'Riel')], ['usd', '$ ' + T('ដុល្លារ', 'Dollar')]], ''); body.appendChild(cur);
       var r2 = el('div', 'row2'); body.appendChild(r2); var b1 = el('div'), b2 = el('div'); r2.appendChild(b1); r2.appendChild(b2);
-      b1.appendChild(el('label', '', T('តម្លៃជួសជុល', 'Repair price'))); var price = mon(); b1.appendChild(price);
+      b1.appendChild(el('label', '', T('តម្លៃជួសជុល (មិនទាន់ដឹង = ទុកទទេ)', 'Repair price (not known = leave empty)'))); var price = mon(); price.placeholder = T('ដាក់ពេលក្រោយ', 'set later'); b1.appendChild(price);
       b2.appendChild(el('label', '', T('កក់មុន', 'Deposit'))); var dep = mon(); b2.appendChild(dep);
       body.appendChild(el('label', '', T('កក់ចូលកាបូប', 'Deposit into'))); var w = chooser(el('div'), [['cash', WAL.cash], ['bank', WAL.bank]], 'cash'); body.appendChild(w);
       // 👥 tick the technicians (none ticked = any technician) · one = theirs at once · several = the first who takes it
@@ -1354,12 +1354,26 @@ function repairDetail(x, meta) {
       body.appendChild(b2);
     }
     if (x.kind === 'customer' && x.status === 'done' && can('repair')) {
+      // 💰 the customer's price from what was changed: a price for each line (optional) → the total (or type one total)
+      var cu = x.cur === 'usd' ? '$' : '៛', lines = [], wl = (x.works || []);
+      body.appendChild(el('div', 'h', '💰 ' + T('គិតលុយភ្ញៀវ', 'Charge the customer')));
+      if (wl.length) body.appendChild(el('div', 'muted', T('ដាក់តម្លៃភ្ញៀវលើអ្វីដែលបានប្ដូរនីមួយៗ ឬដាក់តែតម្លៃសរុបខាងក្រោមក៏បាន។', 'Put the customer price on each change, or just the total below.')));
+      wl.forEach(function (k, i) {
+        var row = el('div'); row.style.cssText = 'display:grid;grid-template-columns:1.4fr 1fr;gap:6px;align-items:center;margin:4px 0';
+        row.appendChild(el('div', '', esc(k.what) + (k.labour ? '' : '')));
+        var v = mon(); v.placeholder = T('តម្លៃភ្ញៀវ ', 'Price ') + cu; if (k.sell != null) sv(v, k.sell); row.appendChild(v); body.appendChild(row);
+        lines.push({ i: i, v: v }); v.addEventListener('input', function () { var t = 0, any = false; lines.forEach(function (l) { if (l.v.value.trim()) { any = true; t += nv(l.v) || 0; } }); if (any) { sv(tp, t); upd(); } });
+      });
+      body.appendChild(el('label', '', T('💰 តម្លៃជួសជុលសរុប (', '💰 Repair price in all (') + cu + ')')); var tp = mon(); if (Number(x.price)) sv(tp, x.price); body.appendChild(tp);
+      if (Number(x.paid)) body.appendChild(el('div', 'muted', T('បានកក់រួច ', 'Deposit paid ') + fmt(x.paid, x.cur)));
       body.appendChild(el('label', '', T('ភ្ញៀវមកយក · ទទួលលុយ', 'Customer collects · money received')));
       var am = mon(); sv(am, Math.max(0, x.price - x.paid)); body.appendChild(am);
+      function upd() { sv(am, Math.max(0, (nv(tp) || 0) - Number(x.paid || 0))); moneyHintsAll(); }
+      tp.addEventListener('input', upd);
       var w = chooser(el('div'), [['cash', WAL.cash], ['bank', WAL.bank]], 'cash'); w.style.marginTop = '6px'; body.appendChild(w);
       var spP = splitUI(body, am);
       var b3 = el('button', 'btn', T('📦 ភ្ញៀវយកហើយ', '📦 Collected')); body.appendChild(b3);
-      b3.onclick = async function () { var r = await api('/api/biz/repair-pick', { id: x.id, amount: am.value, wallet: w.get(), split: spP.get() }); if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); close(); toast(T('✅ ភ្ញៀវយកហើយ', '✅ Collected'), true); load(); };
+      b3.onclick = async function () { var r = await api('/api/biz/repair-pick', { id: x.id, amount: am.value, wallet: w.get(), split: spP.get(), price: tp.value, lines: lines.filter(function (l) { return l.v.value.trim(); }).map(function (l) { return { i: l.i, price: l.v.value }; }) }); if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); close(); toast(T('✅ ភ្ញៀវយកហើយ', '✅ Collected'), true); load(); };
     }
     if (x.kind === 'internal' && x.status === 'done' && can('stock')) { var b4 = el('button', 'btn', T('📦 ដាក់ចូលស្តុកលក់', '📦 Put on sale')); body.appendChild(b4);
       b4.onclick = async function () { var r = await api('/api/biz/repair-stock', { id: x.id }); if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); close(); toast(T('✅ បានដាក់ចូលស្តុក · កុំភ្លេចដាក់តម្លៃលក់', '✅ In stock · remember to set a price'), true); load(); }; }
@@ -1475,7 +1489,8 @@ function techSheet() {
         c.innerHTML = '<div class="h">🔧 ' + esc(t.name) + '</div><div class="muted">' + (pay.pct ? pay.pct + '% ' + T('ក្នុងមួយការជួសជុល', 'of each repair') : '') + (pay.pct && pay.salary ? ' · ' : '') + (pay.salary ? T('ប្រាក់ខែ ', 'salary ') + fmt(pay.salary, pay.cur || 'usd') : '') + (!pay.pct && !pay.salary ? T('មិនទាន់កំណត់ប្រាក់ជាង', 'No pay set') : '') + '</div>' +
           '<div class="stat" style="margin-top:8px"><div>' + T('ជួសជុលរួច', 'Finished') + '<b>' + t.n + T(' គ្រឿង', '') + '</b></div>' +
           '<div>' + T('តម្លៃជួសជុល', 'Repair money') + '<b>' + fmt(t.price.khr, 'khr') + '</b>' + (t.price.usd ? fmt(t.price.usd, 'usd') : '') + '</div>' +
-          '<div>' + T('💵 ជំពាក់ជាង (%)', '💵 Owed (%)') + '<b class="' + (t.owed.khr || t.owed.usd ? 'minus' : '') + '">' + fmt(t.owed.khr, 'khr') + '</b>' + (t.owed.usd ? fmt(t.owed.usd, 'usd') : '') + '</div></div>' +
+          '<div>' + T('💵 ជំពាក់ជាង (%)', '💵 Owed (%)') + '<b class="' + (t.owed.khr || t.owed.usd ? 'minus' : '') + '">' + fmt(t.owed.khr, 'khr') + '</b>' + (t.owed.usd ? fmt(t.owed.usd, 'usd') : '') + '</div>' +
+          (t.extOwed ? '<div>' + T('🏍 ហាងជំពាក់ (គ្រឿង + ឈ្នួល)', '🏍 Owed (parts + labour)') + '<b class="' + (t.extOwed.khr || t.extOwed.usd ? 'minus' : '') + '">' + fmt(t.extOwed.khr, 'khr') + '</b>' + (t.extOwed.usd ? fmt(t.extOwed.usd, 'usd') : '') + '</div>' : '') + '</div>' +
           t.list.map(function (x) { return '<div class="muted" style="margin-top:4px">' + day(x.at) + ' · #' + x.id + ' ' + esc(x.model) + (x.problem ? ' · ' + esc(x.problem) : '') + (Number(x.price) ? ' · ' + fmt(x.price, x.cur) : '') + (Number(x.fee) ? ' · 👷 ' + fmt(x.fee, x.cur) + (x.paid ? ' ✅' : '') : '') + '</div>'; }).join('');
         if (pay.ext && st.role === 'owner') {   // 🏍 their jobs: owed / paid
           var eb = el('button', 'btn g', st.role === 'owner' ? T('💵 ទូទាត់ឲ្យជាង', '💵 Pay this technician') : T('🧾 ការងាររបស់ខ្ញុំ (ទូទាត់ / មិនទាន់)', '🧾 My jobs (paid / not yet)'));

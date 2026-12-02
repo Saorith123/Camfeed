@@ -1154,6 +1154,19 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
   route('post', '/api/biz/repair-pick', 'repair', async (req, res, w, me, b) => {         // 📦 the customer took the phone and paid what was left
     const r0 = (await pool.query("SELECT * FROM biz_repairs WHERE id = $1 AND biz_id = $2 AND kind = 'customer' AND status = 'done'", [parseInt(b.id, 10), w.biz.id])).rows[0];
     if (!r0) return res.status(400).json({ success: false, msg: 'ទូរសព្ទនេះមិនទាន់ជួសជុលរួច ឬភ្ញៀវយកហើយ' });
+    // 💰 the customer's price, set now from what was changed (each line, or one total)
+    if (b.price != null && b.price !== '') {
+      const np = money(b.price); if (isNaN(np) || np < 0) return res.status(400).json({ success: false, msg: 'តម្លៃមិនត្រឹមត្រូវ' });
+      const works = Array.isArray(r0.works) ? r0.works : [];
+      (Array.isArray(b.lines) ? b.lines : []).forEach((l) => { const i = parseInt(l.i, 10), v = money(l.price); if (works[i] && !isNaN(v) && v >= 0) works[i].sell = v; });
+      await pool.query('UPDATE biz_repairs SET price = $1, works = $2::jsonb WHERE id = $3', [np, JSON.stringify(works), r0.id]);
+      r0.price = np; r0.works = works;
+      if (r0.tech_email && !r0.tech_paid) {   // 👷 the technician's % follows the real price
+        const m = (await pool.query('SELECT pay FROM biz_members WHERE biz_id = $1 AND email = $2', [w.biz.id, r0.tech_email])).rows[0];
+        const pct = m && m.pay ? Number(m.pay.pct) || 0 : 0;
+        if (pct) await pool.query('UPDATE biz_repairs SET tech_fee = $1 WHERE id = $2', [Math.round(np * pct) / 100, r0.id]);
+      }
+    }
     const ps = payParts(b, money(b.amount || 0)), amount = partsSum(ps); if (isNaN(amount)) return res.status(400).json({ success: false, msg: 'ចំនួនលុយមិនត្រឹមត្រូវ' });
     const owe = Math.max(0, Number(r0.price) - Number(r0.paid)), disc = Math.max(0, Math.round((owe - amount) * 100) / 100);
     if (!discOk(w, disc, Number(r0.price))) return res.status(400).json({ success: false, msg: discMsg(w) });
@@ -1335,6 +1348,13 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
       return Object.assign(x, { name: nm[x.email] || (m && m.name) || '—', memberId: m ? m.id : 0, pay: m ? m.pay : {}, owed: { khr: 0, usd: 0 } });
     });
     owed.forEach((o) => { if (onlyMe && o.e !== norm(me)) return; let x = out.find((y) => y.email === o.e); if (!x) { const m = members.find((y) => y.email === o.e); x = { email: o.e, name: nm[o.e] || (m && m.name) || '—', memberId: m ? m.id : 0, pay: m ? m.pay : {}, n: 0, price: { khr: 0, usd: 0 }, fee: { khr: 0, usd: 0 }, list: [], owed: { khr: 0, usd: 0 } }; out.push(x); } x.owed[o.cur] = Number(o.s); });
+    // 🏍 outside technicians: what the shop owes them (parts + labour), shown to the owner and to themselves
+    for (const m of members.filter((y) => y.pay && y.pay.ext && (!onlyMe || y.email === norm(me)))) {
+      const left = (await extJobs(w, m.email)).reduce((a, j) => { a[j.cur] += j.left; return a; }, { khr: 0, usd: 0 });
+      let x = out.find((y) => y.memberId === m.id);
+      if (!x) { x = { name: nm[m.email] || m.name || '—', memberId: m.id, pay: m.pay, n: 0, price: { khr: 0, usd: 0 }, fee: { khr: 0, usd: 0 }, list: [], owed: { khr: 0, usd: 0 } }; out.push(x); }
+      x.extOwed = left;
+    }
     out.forEach((x) => delete x.email);
     // technicians with a salary but nothing finished yet are listed too (the owner can pay them)
     if (!onlyMe) members.filter((m) => (m.perms || []).includes('tech') && m.pay && (Number(m.pay.salary) > 0 || m.pay.ext) && !out.find((x) => x.memberId === m.id))
