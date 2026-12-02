@@ -818,17 +818,16 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     const cp = (await pool.query(`SELECT COALESCE(SUM(-amount / CASE WHEN cur = 'usd' THEN 1 ELSE rate END), 0) AS s FROM biz_tx WHERE biz_id = $1 AND NOT void AND kind = 'expense' AND cat = '${COMM_CAT}' AND ${where}`, params)).rows[0];
     out.comm = { khr: 0, usd: 0 }; cm.forEach((x) => { if (x.cur in out.comm) out.comm[x.cur] = Number(x.s); });
     out.exp_usd += out.comm.usd + out.comm.khr / (b.rate || 4100) - Number(cp.s || 0);
+    // 🏍 outside technicians: what is still owed to them now — shown only; it comes off the profit when it is PAID (an expense, like the others)
     const ew = (await pool.query(`SELECT r.cur, COALESCE(SUM((e->>'amount')::numeric), 0) AS s FROM biz_repairs r, jsonb_array_elements(r.works) e
-      WHERE r.biz_id = $1 AND r.kind = 'customer' AND e->>'owe' = 'true' AND ${where.replace(/created_at/g, "(e->>'at')::timestamptz")} GROUP BY r.cur`, params)).rows;
-    const ep = (await pool.query(`SELECT COALESCE(SUM(-amount / CASE WHEN cur = 'usd' THEN 1 ELSE rate END), 0) AS s FROM biz_tx WHERE biz_id = $1 AND NOT void AND kind = 'expense' AND cat = '${EXT_CAT}' AND ${where}`, params)).rows[0];
-    out.ext = { khr: 0, usd: 0 }; ew.forEach((x) => { if (x.cur in out.ext) out.ext[x.cur] = Number(x.s); });
-    out.exp_usd += out.ext.usd + out.ext.khr / (b.rate || 4100) - Number(ep.s || 0);
+      WHERE r.biz_id = $1 AND e->>'owe' = 'true' AND e->>'paid_at' IS NULL GROUP BY r.cur`, [b.id])).rows;
+    out.ext_owed = { khr: 0, usd: 0 }; ew.forEach((x) => { if (x.cur in out.ext_owed) out.ext_owed[x.cur] = Number(x.s); });
     out.gross_usd = Math.round((out.sales_usd - out.cost_usd) * 100) / 100;                  // profit from goods sold
     out.profit_usd = Math.round((out.gross_usd + out.inc_usd - out.exp_usd) * 100) / 100;     // after other income and expenses
     if (span !== 'day') {
       out.top = (await pool.query(`SELECT p.model, SUM(t.qty)::int AS qty FROM biz_tx t JOIN biz_products p ON p.id = t.product_id WHERE t.biz_id = $1 AND t.kind = 'sale' AND NOT t.void AND ${where.replace(/created_at/g, 't.created_at')}
         GROUP BY p.model ORDER BY qty DESC LIMIT 10`, params)).rows;
-      out.exp_by = (await pool.query(`SELECT cat, cur, SUM(-amount) AS s FROM biz_tx WHERE biz_id = $1 AND kind = 'expense' AND NOT void AND cat IS DISTINCT FROM '${COMM_CAT}' AND cat IS DISTINCT FROM '${EXT_CAT}' AND ${where} GROUP BY cat, cur ORDER BY s DESC`, params)).rows;
+      out.exp_by = (await pool.query(`SELECT cat, cur, SUM(-amount) AS s FROM biz_tx WHERE biz_id = $1 AND kind = 'expense' AND NOT void AND cat IS DISTINCT FROM '${COMM_CAT}' AND ${where} GROUP BY cat, cur ORDER BY s DESC`, params)).rows;
     }
     return out;
   }

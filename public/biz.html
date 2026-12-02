@@ -931,8 +931,8 @@ function rep(a) {
       (d.gift ? row(T('🎁 ថែម (ថ្លៃដើម · ' + d.gift.qty + ')', '🎁 Free gifts (cost · ' + d.gift.qty + ')'), fmt(d.gift.usd, 'usd'), 'minus') : '') +
       (d.comm && (d.comm.khr || d.comm.usd) ? row(T('💰 កម្រៃលក់បុគ្គលិក', '💰 Staff commission'), fmt(d.comm.khr, 'khr') + ' + ' + fmt(d.comm.usd, 'usd'), 'minus') : '') +
       (d.part_cust ? row(T('🔩 គ្រឿងពីស្តុកសម្រាប់ជួសជុលភ្ញៀវ', '🔩 Stock parts for customer repairs'), fmt(d.part_cust.usd, 'usd'), 'minus') : '') +
-      (d.ext && (d.ext.khr || d.ext.usd) ? row(T('🏍 ជាងខាងក្រៅ (គ្រឿង + ឈ្នួល)', '🏍 Outside technicians (parts + labour)'), [d.ext.khr ? fmt(d.ext.khr, 'khr') : '', d.ext.usd ? fmt(d.ext.usd, 'usd') : ''].filter(Boolean).join(' + '), 'minus') : '') +
       (d.profit_usd != null ? row('<b>' + T('✅ ចំណេញសុទ្ធ', '✅ Net profit') + '</b>', fmt(d.profit_usd, 'usd') + ' ≈ ' + fmt(d.profit_usd * R, 'khr'), d.profit_usd >= 0 ? 'plus' : 'minus') : '') +
+      (d.ext_owed && (d.ext_owed.khr || d.ext_owed.usd) ? row(T('🏍 ជំពាក់ជាងខាងក្រៅ (មិនទាន់ទូទាត់ · មិនទាន់ដកពីចំណេញ)', '🏍 Owed to outside technicians (not paid · not off the profit yet)'), [d.ext_owed.khr ? fmt(d.ext_owed.khr, 'khr') : '', d.ext_owed.usd ? fmt(d.ext_owed.usd, 'usd') : ''].filter(Boolean).join(' + '), 'muted') : '') +
       row(T('📥 ទិញចូលស្តុក', '📥 Bought into stock'), fmt(d.buy.khr, 'khr') + ' + ' + fmt(d.buy.usd, 'usd')) +
       ((d.capital.khr || d.capital.usd || d.draw.khr || d.draw.usd) ? row(T('🏦 ដាក់ដើមទុន · ដកដើមទុន', '🏦 Capital in · out'), fmt(d.capital.khr, 'khr') + ' + ' + fmt(d.capital.usd, 'usd') + ' · ' + fmt(d.draw.khr, 'khr') + ' + ' + fmt(d.draw.usd, 'usd')) : '') +
       (d.capital_all && (d.capital_all.khr || d.capital_all.usd) ? row('<b>' + T('🏦 ដើមទុនសរុបក្នុងហាង', '🏦 Total capital in the shop') + '</b>', fmt(d.capital_all.khr, 'khr') + ' + ' + fmt(d.capital_all.usd, 'usd')) : '') +
@@ -1486,13 +1486,13 @@ function techSheet() {
       if (!(r.techs || []).length) out.appendChild(el('div', 'empty', T('មិនទាន់មានការជួសជុលរួច', 'Nothing finished yet')));
       r.techs.forEach(function (t) {
         var c = el('div', 'card'); c.style.margin = '10px 0'; var pay = t.pay || {};
-        c.innerHTML = '<div class="h">🔧 ' + esc(t.name) + '</div><div class="muted">' + (pay.pct ? pay.pct + '% ' + T('ក្នុងមួយការជួសជុល', 'of each repair') : '') + (pay.pct && pay.salary ? ' · ' : '') + (pay.salary ? T('ប្រាក់ខែ ', 'salary ') + fmt(pay.salary, pay.cur || 'usd') : '') + (!pay.pct && !pay.salary ? T('មិនទាន់កំណត់ប្រាក់ជាង', 'No pay set') : '') + '</div>' +
+        c.innerHTML = '<div class="h">🔧 ' + esc(t.name) + '</div><div class="muted">' + (pay.pct ? pay.pct + '% ' + T('ក្នុងមួយការជួសជុល', 'of each repair') : '') + (pay.pct && pay.salary ? ' · ' : '') + (pay.salary ? T('ប្រាក់ខែ ', 'salary ') + fmt(pay.salary, pay.cur || 'usd') : '') + (pay.ext ? (pay.pct || pay.salary ? ' · ' : '') + T('🏍 ជាងខាងក្រៅ (គ្រឿង + ឈ្នួល)', '🏍 Outside technician (parts + labour)') : '') + (!pay.pct && !pay.salary && !pay.ext ? T('មិនទាន់កំណត់ប្រាក់ជាង', 'No pay set') : '') + '</div>' +
           '<div class="stat" style="margin-top:8px"><div>' + T('ជួសជុលរួច', 'Finished') + '<b>' + t.n + T(' គ្រឿង', '') + '</b></div>' +
           '<div>' + T('តម្លៃជួសជុល', 'Repair money') + '<b>' + fmt(t.price.khr, 'khr') + '</b>' + (t.price.usd ? fmt(t.price.usd, 'usd') : '') + '</div>' +
-          '<div>' + T('💵 ជំពាក់ជាង (%)', '💵 Owed (%)') + '<b class="' + (t.owed.khr || t.owed.usd ? 'minus' : '') + '">' + fmt(t.owed.khr, 'khr') + '</b>' + (t.owed.usd ? fmt(t.owed.usd, 'usd') : '') + '</div>' +
+          (pay.pct || t.owed.khr || t.owed.usd || !pay.ext ? '<div>' + T('💵 ជំពាក់ជាង (%)', '💵 Owed (%)') + '<b class="' + (t.owed.khr || t.owed.usd ? 'minus' : '') + '">' + fmt(t.owed.khr, 'khr') + '</b>' + (t.owed.usd ? fmt(t.owed.usd, 'usd') : '') + '</div>' : '') +
           (t.extOwed ? '<div>' + T('🏍 ហាងជំពាក់ (គ្រឿង + ឈ្នួល)', '🏍 Owed (parts + labour)') + '<b class="' + (t.extOwed.khr || t.extOwed.usd ? 'minus' : '') + '">' + fmt(t.extOwed.khr, 'khr') + '</b>' + (t.extOwed.usd ? fmt(t.extOwed.usd, 'usd') : '') + '</div>' : '') + '</div>' +
           t.list.map(function (x) { return '<div class="muted" style="margin-top:4px">' + day(x.at) + ' · #' + x.id + ' ' + esc(x.model) + (x.problem ? ' · ' + esc(x.problem) : '') + (Number(x.price) ? ' · ' + fmt(x.price, x.cur) : '') + (Number(x.fee) ? ' · 👷 ' + fmt(x.fee, x.cur) + (x.paid ? ' ✅' : '') : '') + '</div>'; }).join('');
-        if (pay.ext && st.role === 'owner') {   // 🏍 their jobs: owed / paid
+        if (pay.ext && (st.role === 'owner' || st.ext)) {   // 🏍 their jobs: owed / paid
           var eb = el('button', 'btn g', st.role === 'owner' ? T('💵 ទូទាត់ឲ្យជាង', '💵 Pay this technician') : T('🧾 ការងាររបស់ខ្ញុំ (ទូទាត់ / មិនទាន់)', '🧾 My jobs (paid / not yet)'));
           eb.onclick = function () { extSheet(t); }; c.appendChild(eb);
         }
