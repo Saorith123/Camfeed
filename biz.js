@@ -161,11 +161,12 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     const owns = (await pool.query(ownedSql, [norm(me)])).rows;
     const own = n > 0 ? owns.find((x) => x.id === n) : owns[0];
     if (own) return { biz: await attach(own, owns), role: 'owner', perms: PERMS.slice() };
-    const m = (await pool.query(`SELECT b.*, m.perms AS my_perms FROM biz_members m JOIN biz b ON b.id = m.biz_id WHERE m.email = $1 ${n > 0 ? 'AND b.id = ' + n : ''} ORDER BY m.id LIMIT 1`, [norm(me)])).rows[0];
+    const m = (await pool.query(`SELECT b.*, m.perms AS my_perms, m.pay AS my_pay FROM biz_members m JOIN biz b ON b.id = m.biz_id WHERE m.email = $1 ${n > 0 ? 'AND b.id = ' + n : ''} ORDER BY m.id LIMIT 1`, [norm(me)])).rows[0];
     if (!m) return { biz: null, role: '', perms: [] };
     const perms = (Array.isArray(m.my_perms) ? m.my_perms : []).filter((p) => PERMS.includes(p));
-    delete m.my_perms;
-    return { biz: await attach(m), role: 'staff', perms };
+    const ext = !!(m.my_pay && m.my_pay.ext);          // 🏍 an outside technician: their parts + labour are owed to them, never from our wallets
+    delete m.my_perms; delete m.my_pay;
+    return { biz: await attach(m), role: 'staff', perms, ext };
   }
   // the shops this person can open (owner: all own branches · staff: the ones they help in)
   async function myBranches(me, w) {
@@ -233,6 +234,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
   const discMsg = (w) => 'បញ្ចុះលើសដែនដែលម្ចាស់កំណត់ (' + w.biz.disc_pct + '%)។ សូមឲ្យម្ចាស់ហាងធ្វើ។';
   // ---------------- 💰 sales commission for the staff ----------------
   const COMM_CAT = 'កម្រៃលក់បុគ្គលិក';
+  const EXT_CAT = 'ទូទាត់ជាងខាងក្រៅ';      // 🏍 paid to an outside technician (their cost came off the profit when the work was done)
   const commCfg = (b) => Object.assign({ on: false, pawnSale: false, pawnRule: null, intPct: 0, cats: {} }, b.comm || {});
   // 💰 the owner wrote what the staff gets on a goods: commission turns on by itself (no hunting for the switch)
   async function commAutoOn(w, me, r) {
@@ -324,7 +326,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
       res.json({ success: true, voidPending: w.role === 'owner' ? (await pool.query("SELECT COUNT(*)::int AS n FROM biz_void_requests WHERE biz_id = $1 AND status = 'pending'", [b.id])).rows[0].n : 0,
         biz: { id: b.id, name: b.name, status: 'approved', rate: b.rate, disc_pct: b.disc_pct || 0, big_usd: b.big_usd == null ? 1000 : b.big_usd, comm: commCfg(b), cats: b.cats, brands: b.brands, exp_cats: b.exp_cats, inc_cats: b.inc_cats, staff_limit: await staffLimit(b),
           pawn: Object.assign({}, PAWN_DEF, b.pawn || {}, { on: feats(b).pawn }), kind: b.kind, features: feats(b), repair_types: b.repair_types && b.repair_types.length ? b.repair_types : ['ប្ដូរអេក្រង់', 'ប្ដូរថ្ម', 'ប្ដូររន្ធសាក', 'ប្ដូរសំបក', 'អ៊ុតកញ្ចក់', 'ដំឡើងកម្មវិធី', 'ផ្សេងៗ'] },
-        role: w.role, perms: w.perms, branches, branch: { paused: b.paused, main: !b.parent_id, allow: allowOf(b.main || b) },
+        role: w.role, perms: w.perms, ext: !!w.ext, branches, branch: { paused: b.paused, main: !b.parent_id, allow: allowOf(b.main || b) },
         plan: await planOf(b).then((p) => ({ active: p.active, free: p.free, ends: p.ends, trial: p.trial })), balances: can(w, 'money') ? await balances(b.id) : null, products, today });
     } catch (e) { console.error('[biz] me:', e.message); res.status(500).json({ success: false }); }
   });
@@ -797,12 +799,17 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     const cp = (await pool.query(`SELECT COALESCE(SUM(-amount / CASE WHEN cur = 'usd' THEN 1 ELSE rate END), 0) AS s FROM biz_tx WHERE biz_id = $1 AND NOT void AND kind = 'expense' AND cat = '${COMM_CAT}' AND ${where}`, params)).rows[0];
     out.comm = { khr: 0, usd: 0 }; cm.forEach((x) => { if (x.cur in out.comm) out.comm[x.cur] = Number(x.s); });
     out.exp_usd += out.comm.usd + out.comm.khr / (b.rate || 4100) - Number(cp.s || 0);
+    const ew = (await pool.query(`SELECT r.cur, COALESCE(SUM((e->>'amount')::numeric), 0) AS s FROM biz_repairs r, jsonb_array_elements(r.works) e
+      WHERE r.biz_id = $1 AND r.kind = 'customer' AND e->>'owe' = 'true' AND ${where.replace(/created_at/g, "(e->>'at')::timestamptz")} GROUP BY r.cur`, params)).rows;
+    const ep = (await pool.query(`SELECT COALESCE(SUM(-amount / CASE WHEN cur = 'usd' THEN 1 ELSE rate END), 0) AS s FROM biz_tx WHERE biz_id = $1 AND NOT void AND kind = 'expense' AND cat = '${EXT_CAT}' AND ${where}`, params)).rows[0];
+    out.ext = { khr: 0, usd: 0 }; ew.forEach((x) => { if (x.cur in out.ext) out.ext[x.cur] = Number(x.s); });
+    out.exp_usd += out.ext.usd + out.ext.khr / (b.rate || 4100) - Number(ep.s || 0);
     out.gross_usd = Math.round((out.sales_usd - out.cost_usd) * 100) / 100;                  // profit from goods sold
     out.profit_usd = Math.round((out.gross_usd + out.inc_usd - out.exp_usd) * 100) / 100;     // after other income and expenses
     if (span !== 'day') {
       out.top = (await pool.query(`SELECT p.model, SUM(t.qty)::int AS qty FROM biz_tx t JOIN biz_products p ON p.id = t.product_id WHERE t.biz_id = $1 AND t.kind = 'sale' AND NOT t.void AND ${where.replace(/created_at/g, 't.created_at')}
         GROUP BY p.model ORDER BY qty DESC LIMIT 10`, params)).rows;
-      out.exp_by = (await pool.query(`SELECT cat, cur, SUM(-amount) AS s FROM biz_tx WHERE biz_id = $1 AND kind = 'expense' AND NOT void AND cat IS DISTINCT FROM '${COMM_CAT}' AND ${where} GROUP BY cat, cur ORDER BY s DESC`, params)).rows;
+      out.exp_by = (await pool.query(`SELECT cat, cur, SUM(-amount) AS s FROM biz_tx WHERE biz_id = $1 AND kind = 'expense' AND NOT void AND cat IS DISTINCT FROM '${COMM_CAT}' AND cat IS DISTINCT FROM '${EXT_CAT}' AND ${where} GROUP BY cat, cur ORDER BY s DESC`, params)).rows;
     }
     return out;
   }
@@ -1131,6 +1138,10 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     // several repairs on one phone at once (screen + body + battery…), each with its own cost
     const items = (Array.isArray(b.items) ? b.items : [{ what: b.what, amount: b.amount }]).slice(0, 20)
       .map((x) => ({ what: clip(Array.isArray(x.what) ? x.what.join(', ') : x.what, 120), amount: money(x.amount || 0) })).filter((x) => x.what);
+    if (w.ext) {   // 🏍 outside technician: + their labour; all of it is owed to them (no wallet)
+      const lab = money(b.labour || 0); if (isNaN(lab)) return res.status(400).json({ success: false, msg: 'ចំនួនលុយមិនត្រឹមត្រូវ' });
+      if (lab > 0) items.push({ what: '🧑‍🔧 ឈ្នួល', amount: lab, labour: true });
+    }
     // 🔩 parts taken from our own stock (a battery bought earlier…): out of the stock, their cost counted by itself
     const parts = [];
     for (const x of (Array.isArray(b.parts) ? b.parts : []).slice(0, 10)) {
@@ -1149,7 +1160,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     if (items.some((x) => isNaN(x.amount))) return res.status(400).json({ success: false, msg: 'ចំនួនលុយមិនត្រឹមត្រូវ' });
     const amount = Math.round(items.reduce((s, x) => s + x.amount, 0) * 100) / 100, what = items.map((x) => x.what).join(', ');
     const cash = Math.round(items.filter((x) => !x.stock).reduce((s, x) => s + x.amount, 0) * 100) / 100;   // what is paid now (parts from stock were paid before)
-    const wallet = WALLETS.includes(b.wallet) ? b.wallet : '';
+    const wallet = !w.ext && WALLETS.includes(b.wallet) ? b.wallet : '';
     if (wallet && cash > 0) {
       const now = (await balances(w.biz.id))[wallet][r.cur]; if (cash > now) return res.status(400).json({ success: false, msg: 'លុយក្នុងកាបូបនេះមិនគ្រប់ទេ (មាន ' + fmt(now, r.cur) + ')' });
       await addTx(w, me, r.kind === 'internal'
@@ -1157,17 +1168,17 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
         : { kind: 'expense', wallet, cur: r.cur, amount: -cash, cat: 'គ្រឿងជួសជុល', note: '🛠 #' + r.id + ' ' + r.model + ' · ' + what });
     }
     const at = new Date().toISOString();
-    const works = (Array.isArray(r.works) ? r.works : []).concat(items.map((x) => ({ what: x.what, amount: x.amount, at, by: norm(me), wallet: x.stock ? 'stock' : wallet }))).slice(-60);
+    const works = (Array.isArray(r.works) ? r.works : []).concat(items.map((x) => Object.assign({ what: x.what, amount: x.amount, at, by: norm(me), wallet: x.stock ? 'stock' : wallet }, w.ext && !x.stock ? { owe: true, labour: !!x.labour } : {}))).slice(-60);
     const u = (await pool.query("UPDATE biz_repairs SET works = $1::jsonb, cost = cost + $2, base_cost = COALESCE(base_cost, cost), status = CASE WHEN status = 'waiting' THEN 'repairing' ELSE status END WHERE id = $3 RETURNING *",
       [JSON.stringify(works), amount, r.id])).rows[0];
     res.json({ success: true, repair: noCostRepair(w, u) });
   });
   // 👷 how a technician is paid (both optional): % of each customer repair they finish, and / or a monthly salary
   route('post', '/api/biz/member-pay', 'owner', async (req, res, w, me, b) => {
-    const pay = { pct: Math.min(100, Math.max(0, Number(b.pct) || 0)), salary: Math.max(0, money(b.salary || 0) || 0), cur: b.cur === 'khr' ? 'khr' : 'usd' };
+    const pay = { pct: Math.min(100, Math.max(0, Number(b.pct) || 0)), salary: Math.max(0, money(b.salary || 0) || 0), cur: b.cur === 'khr' ? 'khr' : 'usd', ext: !!b.ext };
     const m = (await pool.query('UPDATE biz_members SET pay = $1::jsonb WHERE id = $2 AND biz_id = $3 RETURNING name', [JSON.stringify(pay), parseInt(b.memberId, 10), w.biz.id])).rows[0];
     if (!m) return res.status(404).json({ success: false });
-    log(w.biz.id, me, 'member_pay', m.name + ' · ' + pay.pct + '% · ' + fmt(pay.salary, pay.cur) + '/ខែ');
+    log(w.biz.id, me, 'member_pay', m.name + (pay.ext ? ' · 🏍 ជាងខាងក្រៅ' : '') + ' · ' + pay.pct + '% · ' + fmt(pay.salary, pay.cur) + '/ខែ');
     res.json({ success: true });
   });
   // 💰 commission report: each person — goods sold, commission from sales and from pawn interest, paid, still owed (a helper sees only their own)
@@ -1243,7 +1254,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     owed.forEach((o) => { if (onlyMe && o.e !== norm(me)) return; let x = out.find((y) => y.email === o.e); if (!x) { const m = members.find((y) => y.email === o.e); x = { email: o.e, name: nm[o.e] || (m && m.name) || '—', memberId: m ? m.id : 0, pay: m ? m.pay : {}, n: 0, price: { khr: 0, usd: 0 }, fee: { khr: 0, usd: 0 }, list: [], owed: { khr: 0, usd: 0 } }; out.push(x); } x.owed[o.cur] = Number(o.s); });
     out.forEach((x) => delete x.email);
     // technicians with a salary but nothing finished yet are listed too (the owner can pay them)
-    if (!onlyMe) members.filter((m) => (m.perms || []).includes('tech') && m.pay && Number(m.pay.salary) > 0 && !out.find((x) => x.memberId === m.id))
+    if (!onlyMe) members.filter((m) => (m.perms || []).includes('tech') && m.pay && (Number(m.pay.salary) > 0 || m.pay.ext) && !out.find((x) => x.memberId === m.id))
       .forEach((m) => out.push({ name: m.name || '—', memberId: m.id, pay: m.pay, n: 0, price: { khr: 0, usd: 0 }, fee: { khr: 0, usd: 0 }, list: [], owed: { khr: 0, usd: 0 } }));
     res.json({ success: true, techs: out });
   });
@@ -1259,6 +1270,54 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     if (what === 'fee') n = (await pool.query("UPDATE biz_repairs SET tech_paid = TRUE WHERE biz_id = $1 AND COALESCE(tech_email, done_by) = $2 AND tech_fee > 0 AND NOT tech_paid AND status <> 'cancel' AND cur = $3", [w.biz.id, m.email, cur])).rowCount;
     log(w.biz.id, me, 'tech_pay', (m.name || '') + ' · ' + (what === 'salary' ? 'ប្រាក់ខែ' : 'ភាគរយ ' + n + ' គ្រឿង') + ' · ' + fmt(amount, cur));
     res.json({ success: true, tx: t, repairs: n });
+  });
+  // 🏍 an outside technician's jobs: parts + labour owed, paid or not (the owner: anyone · the technician: their own)
+  async function extJobs(w, email) {
+    const rs = (await pool.query('SELECT id, kind, model, cur, status, created_at, done_at, works FROM biz_repairs WHERE biz_id = $1 AND works @> $2::jsonb ORDER BY id DESC LIMIT 300',
+      [w.biz.id, JSON.stringify([{ by: email, owe: true }])])).rows;
+    const txIds = [].concat(...rs.map((r) => r.works.filter((e) => e.paid_tx).map((e) => e.paid_tx)));
+    const voided = new Set(txIds.length ? (await pool.query('SELECT id FROM biz_tx WHERE id = ANY($1::int[]) AND void', [txIds])).rows.map((x) => x.id) : []);
+    return rs.map((r) => {
+      const mine = r.works.map((e, i) => Object.assign({ i }, e)).filter((e) => e.by === email && e.owe);
+      const paidOf = (e) => e.paid_at && !voided.has(e.paid_tx);           // a payment cancelled later: owed again
+      const left = mine.filter((e) => !paidOf(e)), sum = (a, f) => Math.round(a.filter(f).reduce((s, e) => s + Number(e.amount || 0), 0) * 100) / 100;
+      return { id: r.id, model: r.model, cur: r.cur, status: r.status, at: mine[0] ? mine[0].at : r.created_at,
+        parts: sum(mine, (e) => !e.labour), labour: sum(mine, (e) => e.labour), total: sum(mine, () => true), left: sum(left, () => true),
+        paid_at: left.length ? null : mine.map((e) => e.paid_at).sort().pop(), what: mine.map((e) => e.what).join(', ') };
+    });
+  }
+  route('get', '/api/biz/ext-jobs', '', async (req, res, w, me) => {
+    let email = norm(me);
+    if (w.role === 'owner' && req.query.memberId) {
+      const m = (await pool.query('SELECT email FROM biz_members WHERE id = $1 AND biz_id = $2', [parseInt(req.query.memberId, 10), w.biz.id])).rows[0];
+      if (!m) return res.status(404).json({ success: false }); email = m.email;
+    } else if (!w.ext) return res.status(403).json({ success: false, error: 'perm', msg: 'អ្នកមិនមានសិទ្ធិធ្វើការនេះទេ' });
+    res.json({ success: true, jobs: await extJobs(w, email) });
+  });
+  route('post', '/api/biz/ext-pay', 'owner', async (req, res, w, me, b) => {
+    const m = (await pool.query('SELECT * FROM biz_members WHERE id = $1 AND biz_id = $2', [parseInt(b.memberId, 10), w.biz.id])).rows[0];
+    if (!m) return res.status(404).json({ success: false, msg: 'រកជាងមិនឃើញ' });
+    const ids = (Array.isArray(b.ids) ? b.ids : []).map((x) => parseInt(x, 10)).filter((x) => x > 0).slice(0, 200);
+    if (!ids.length) return res.status(400).json({ success: false, msg: 'សូមធីករើសទូរសព្ទដែលចង់ទូទាត់' });
+    const { wallet, cur } = wc(b);
+    const jobs = (await extJobs(w, m.email)).filter((j) => ids.includes(j.id) && j.left > 0);
+    if (!jobs.length) return res.status(400).json({ success: false, msg: 'ទូរសព្ទទាំងនេះទូទាត់រួចហើយ' });
+    const amount = Math.round(jobs.reduce((s, j) => s + convCur(j.left, j.cur, cur, w.biz.rate), 0) * 100) / 100;
+    const now = (await balances(w.biz.id))[wallet][cur]; if (amount > now) return res.status(400).json({ success: false, msg: 'លុយក្នុងកាបូបនេះមិនគ្រប់ទេ (មាន ' + fmt(now, cur) + ')' });
+    const t = await addTx(w, me, { kind: 'expense', wallet, cur, amount: -amount, cat: EXT_CAT, note: '🏍 ' + (m.name || '') + ' · ' + jobs.map((j) => '#' + j.id + ' ' + j.model).join(', ') });
+    const at = new Date().toISOString();
+    for (const j of jobs) {
+      const r = (await pool.query('SELECT works FROM biz_repairs WHERE id = $1', [j.id])).rows[0];
+      const works = r.works;
+      // mark this technician's unpaid lines of this phone as paid (lines paid by a payment cancelled later are paid again now)
+      const txIds = works.filter((e) => e.paid_tx).map((e) => e.paid_tx);
+      const voided = new Set(txIds.length ? (await pool.query('SELECT id FROM biz_tx WHERE id = ANY($1::int[]) AND void', [txIds])).rows.map((x) => x.id) : []);
+      works.forEach((e) => { if (e.by === m.email && e.owe && (!e.paid_at || voided.has(e.paid_tx))) { e.paid_at = at; e.paid_tx = t.id; } });
+      await pool.query('UPDATE biz_repairs SET works = $1::jsonb WHERE id = $2', [JSON.stringify(works), j.id]);
+    }
+    log(w.biz.id, me, 'tech_pay', (m.name || '') + ' · 🏍 ' + jobs.length + ' គ្រឿង · ' + fmt(amount, cur));
+    sendNotice(norm(me), m.email, '💵 ហាង ' + w.biz.name + ' បានទូទាត់ឲ្យអ្នក ' + fmt(amount, cur) + ' (' + jobs.length + ' គ្រឿង)').catch(() => {});
+    res.json({ success: true, amount, n: jobs.length });
   });
   // 💸 pawn totals: the money out in pawns now, interest owed, overdue, interest received
   route('get', '/api/biz/pawn-summary', 'pawn', async (req, res, w) => {
