@@ -76,6 +76,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
         await pool.query('ALTER TABLE biz_repairs ADD COLUMN IF NOT EXISTS base_cost NUMERIC(14,2)');
         // 👥 the technicians this phone is offered to ([] = any technician); the first who takes it becomes tech_email
         await pool.query("ALTER TABLE biz_repairs ADD COLUMN IF NOT EXISTS techs JSONB NOT NULL DEFAULT '[]'");
+        await pool.query('ALTER TABLE biz_repairs ADD COLUMN IF NOT EXISTS cancelled_at TIMESTAMPTZ');   // ✖ when it was cancelled (it stays in the list, struck through, for 3 days)
         await pool.query('ALTER TABLE biz_repairs ADD COLUMN IF NOT EXISTS product_id INTEGER');
         // 👷 the technician's share of a customer repair (worked out when it is finished) and whether it was paid to them
         await pool.query('ALTER TABLE biz_repairs ADD COLUMN IF NOT EXISTS tech_fee NUMERIC(14,2) NOT NULL DEFAULT 0');
@@ -1095,7 +1096,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
   route('get', '/api/biz/repairs', '', async (req, res, w, me) => {
     if (!can(w, 'repair') && !can(w, 'tech')) return res.status(403).json({ success: false, error: 'perm' });
     const f = ['work', 'done', 'picked', 'cancel', 'all'].includes(req.query.f) ? req.query.f : 'work';
-    const where = { work: "status IN ('waiting', 'repairing')", done: "status = 'done'", picked: "status IN ('picked', 'stocked')", cancel: "status = 'cancel'", all: 'TRUE' }[f];
+    const where = { work: "(status IN ('waiting', 'repairing') OR (status = 'cancel' AND cancelled_at > NOW() - INTERVAL '3 days'))", done: "status = 'done'", picked: "status IN ('picked', 'stocked')", cancel: "status = 'cancel'", all: 'TRUE' }[f];
     const q = String(req.query.q || '').trim().slice(0, 40), params = [w.biz.id];
     let sql = `SELECT * FROM biz_repairs WHERE biz_id = $1 AND ${where}`;
     if (!can(w, 'repair')) { params.push(norm(me)); sql += ` AND (tech_email = $${params.length} OR (tech_email IS NULL AND (techs = '[]'::jsonb OR techs ? $${params.length})) OR done_by = $${params.length})`; }   // 🔧 a technician: theirs + offered to them
@@ -1152,7 +1153,8 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
         tech_email = CASE WHEN $1::text IN ('repairing', 'done') AND tech_email IS NULL THEN $2::text ELSE tech_email END,
         done_at = CASE WHEN $1::text = 'done' THEN NOW() ELSE done_at END, done_by = CASE WHEN $1::text = 'done' THEN $2::text ELSE done_by END,
         cost = CASE WHEN $1::text = 'done' AND $6::numeric IS NOT NULL THEN cost + $6::numeric ELSE cost END,
-        note = CASE WHEN $5::text <> '' THEN LEFT(note || ' · ' || $5::text, 300) ELSE note END
+        note = CASE WHEN $5::text <> '' THEN LEFT(note || ' · ' || $5::text, 300) ELSE note END,
+        cancelled_at = CASE WHEN $1::text = 'cancel' THEN NOW() ELSE cancelled_at END
       WHERE id = $3 AND biz_id = $4 AND status = ANY($7::text[]) RETURNING *`,
       [to, norm(me), parseInt(b.id, 10), w.biz.id, clip(b.note, 200), b.parts != null && b.parts !== '' && !isNaN(money(b.parts)) ? money(b.parts) : null, from])).rows[0];
     if (!r) return res.status(400).json({ success: false, msg: 'ស្ថានភាពបានប្ដូររួចហើយ' });
@@ -1163,6 +1165,11 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     }
     if (to === 'cancel') await pool.query('UPDATE biz_repairs SET tech_fee = 0 WHERE id = $1 AND NOT tech_paid', [r.id]);
     if (to === 'cancel') tellExt(w, me, extOf(r.works), '⚠️ ការជួសជុល #' + r.id + ' ' + r.model + ' ត្រូវបានបោះបង់។ ថ្លៃគ្រឿង + ឈ្នួលដែលអ្នកបានកត់ នៅតែជាលុយដែលហាងជំពាក់អ្នក។');
+    if (to === 'cancel') {   // 🔔 the technician who took it (or the ones it was offered to) — told it is cancelled, with the reason
+      const owe = new Set(extOf(r.works));
+      const who2 = (r.tech_email ? [r.tech_email] : (r.techs || [])).filter((e) => !owe.has(e));
+      tellExt(w, me, who2, '✖ ការជួសជុល #' + r.id + ' ' + r.model + ' ត្រូវបានបោះបង់' + (clip(b.note, 120) ? ' · ' + clip(b.note, 120) : '') + '។ មិនបាច់ធ្វើទៀតទេ។');
+    }
     if (to === 'done' && r.kind === 'customer') tellOwner(w, me, '✅ ជួសជុលរួច ' + r.model + (r.cust_name ? ' · ' + r.cust_name : ''));
     if (to === 'repairing') tellOwner(w, me, '🔧 បានទទួលធ្វើ #' + r.id + ' ' + r.model);
     if (to === 'repairing' && r.created_by && ![norm(me), norm(w.biz.owner_email)].includes(norm(r.created_by))) sendNotice(norm(me), r.created_by, '🏪 ' + w.biz.name + '\n🔧 ទូរសព្ទ #' + r.id + ' ' + r.model + ' មានជាងទទួលធ្វើហើយ').catch(() => {});
@@ -1248,7 +1255,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     // several repairs on one phone at once (screen + body + battery…), each with its own cost
     const items = (Array.isArray(b.items) ? b.items : [{ what: b.what, amount: b.amount }]).slice(0, 20)
       .map((x) => ({ what: clip(Array.isArray(x.what) ? x.what.join(', ') : x.what, 120), amount: money(x.amount || 0) })).filter((x) => x.what);
-    if (w.ext) {   // 🏍 outside technician: + their labour; all of it is owed to them (no wallet)
+    if (w.ext || (w.role === 'staff' && can(w, 'tech'))) {   // 🧑‍🔧 a technician's labour: owed to them, paid later (an outside one: their parts too)
       const lab = money(b.labour || 0); if (isNaN(lab)) return res.status(400).json({ success: false, msg: 'ចំនួនលុយមិនត្រឹមត្រូវ' });
       if (lab > 0) items.push({ what: '🧑‍🔧 ឈ្នួល', amount: lab, labour: true });
     }
@@ -1269,7 +1276,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     if (!items.length) return res.status(400).json({ success: false, msg: 'សូមជ្រើសថាជួសជុលអ្វី' });
     if (items.some((x) => isNaN(x.amount))) return res.status(400).json({ success: false, msg: 'ចំនួនលុយមិនត្រឹមត្រូវ' });
     const amount = Math.round(items.reduce((s, x) => s + x.amount, 0) * 100) / 100, what = items.map((x) => x.what).join(', ');
-    const cash = Math.round(items.filter((x) => !x.stock).reduce((s, x) => s + x.amount, 0) * 100) / 100;   // what is paid now (parts from stock were paid before)
+    const cash = Math.round(items.filter((x) => !x.stock && !x.labour).reduce((s, x) => s + x.amount, 0) * 100) / 100;   // what is paid now (parts from stock were paid before)
     const wallet = !w.ext && WALLETS.includes(b.wallet) ? b.wallet : '';
     if (wallet && cash > 0) {
       const now = (await balances(w.biz.id))[wallet][r.cur]; if (cash > now) return res.status(400).json({ success: false, msg: 'លុយក្នុងកាបូបនេះមិនគ្រប់ទេ (មាន ' + fmt(now, r.cur) + ')' });
@@ -1278,7 +1285,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
         : { kind: 'expense', wallet, cur: r.cur, amount: -cash, cat: 'គ្រឿងជួសជុល', note: '🛠 #' + r.id + ' ' + r.model + ' · ' + what });
     }
     const at = new Date().toISOString();
-    const works = (Array.isArray(r.works) ? r.works : []).concat(items.map((x) => Object.assign({ what: x.what, amount: x.amount, at, by: norm(me), wallet: x.stock ? 'stock' : wallet }, w.ext && !x.stock ? { owe: true, labour: !!x.labour } : {}))).slice(-60);
+    const works = (Array.isArray(r.works) ? r.works : []).concat(items.map((x) => Object.assign({ what: x.what, amount: x.amount, at, by: norm(me), wallet: x.stock ? 'stock' : x.labour ? '' : wallet }, (w.ext && !x.stock) || x.labour ? { owe: true, labour: !!x.labour } : {}))).slice(-60);
     if (can(w, 'tech') && !can(w, 'repair') && !r.tech_email) await pool.query('UPDATE biz_repairs SET tech_email = $1 WHERE id = $2 AND tech_email IS NULL', [norm(me), r.id]);   // 🔧 writing work = taking it
     const u = (await pool.query("UPDATE biz_repairs SET works = $1::jsonb, cost = cost + $2, base_cost = COALESCE(base_cost, cost), status = CASE WHEN status = 'waiting' THEN 'repairing' ELSE status END WHERE id = $3 RETURNING *",
       [JSON.stringify(works), amount, r.id])).rows[0];
@@ -1366,9 +1373,10 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     });
     owed.forEach((o) => { if (onlyMe && o.e !== norm(me)) return; let x = out.find((y) => y.email === o.e); if (!x) { const m = members.find((y) => y.email === o.e); x = { email: o.e, name: nm[o.e] || (m && m.name) || '—', memberId: m ? m.id : 0, pay: m ? m.pay : {}, n: 0, price: { khr: 0, usd: 0 }, fee: { khr: 0, usd: 0 }, list: [], owed: { khr: 0, usd: 0 } }; out.push(x); } x.owed[o.cur] = Number(o.s); });
     // 🏍 outside technicians: what the shop owes them (parts + labour), shown to the owner and to themselves
-    for (const m of members.filter((y) => y.pay && y.pay.ext && (!onlyMe || y.email === norm(me)))) {
+    for (const m of members.filter((y) => (y.perms || []).includes('tech') && (!onlyMe || y.email === norm(me)))) {   // 🧑‍🔧 every technician: their labour (and an outside one's parts) not paid yet
       const left = (await extJobs(w, m.email)).reduce((a, j) => { a[j.cur] += j.left; return a; }, { khr: 0, usd: 0 });
       let x = out.find((y) => y.memberId === m.id);
+      if (!x && !(left.khr || left.usd) && !(m.pay && m.pay.ext)) continue;
       if (!x) { x = { name: nm[m.email] || m.name || '—', memberId: m.id, pay: m.pay, n: 0, price: { khr: 0, usd: 0 }, fee: { khr: 0, usd: 0 }, list: [], owed: { khr: 0, usd: 0 } }; out.push(x); }
       x.extOwed = left;
     }
@@ -1412,7 +1420,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     if (w.role === 'owner' && req.query.memberId) {
       const m = (await pool.query('SELECT email FROM biz_members WHERE id = $1 AND biz_id = $2', [parseInt(req.query.memberId, 10), w.biz.id])).rows[0];
       if (!m) return res.status(404).json({ success: false }); email = m.email;
-    } else if (!w.ext) return res.status(403).json({ success: false, error: 'perm', msg: 'អ្នកមិនមានសិទ្ធិធ្វើការនេះទេ' });
+    } else if (!w.ext && !can(w, 'tech')) return res.status(403).json({ success: false, error: 'perm', msg: 'អ្នកមិនមានសិទ្ធិធ្វើការនេះទេ' });
     res.json({ success: true, jobs: await extJobs(w, email) });
   });
   route('post', '/api/biz/ext-pay', 'owner', async (req, res, w, me, b) => {

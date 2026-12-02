@@ -77,6 +77,7 @@
   .banner.w { background: #fff7e6; color: #8a5300; } .banner.e { background: #fdecee; color: #9b1229; }
   .pk { border: 2px dashed #ccd0d5; border-radius: 12px; background: #f7f8fa center/contain no-repeat; height: 110px; display: flex; align-items: center; justify-content: center; color: #65676b; cursor: pointer; font-size: 13px; }
   .pill { display: inline-block; padding: 5px 12px; border-radius: 16px; font-weight: 800; font-size: 14px; margin-top: 6px; }
+  .pill.gone { background: #fdecee; color: #b91c1c; } .pr.gone .nm, .pr.gone .sb { text-decoration: line-through; opacity: .6; }
   .pill.wait { background: #fff1e0; color: #c2410c; border: 1.5px solid #fdba74; } .pill.work { background: #e0efff; color: #1d4ed8; } .pill.done { background: #e6f4ea; color: #15803d; }
   .empty { text-align: center; padding: 22px 8px; color: #65676b; font-size: 14px; }
   .bar { display: flex; gap: 8px; } .bar input { flex: 1; }
@@ -1269,7 +1270,7 @@ function repairPage(a) {
   var chips = el('div'); chips.style.marginTop = '8px'; head.appendChild(chips);
   if (can('repair')) { var nb = el('button', 'btn', T('➕ ទទួលទូរសព្ទជួសជុល', '➕ Take in a repair')); nb.onclick = repairNew; head.appendChild(nb); }
   if (can('money') || can('tech')) { var tr2 = el('button', 'btn g', T('👷 របាយការណ៍ជាង', '👷 Technicians')); tr2.onclick = techSheet; head.appendChild(tr2); }
-  if (st.ext) { var tr3 = el('button', 'btn g', T('🧾 ការងាររបស់ខ្ញុំ (ទូទាត់ / មិនទាន់)', '🧾 My jobs (paid / not yet)')); tr3.onclick = function () { extSheet({ name: T('ការងាររបស់ខ្ញុំ', 'My jobs'), memberId: 0 }); }; head.appendChild(tr3); }
+  if (st.ext || (st.role === 'staff' && can('tech'))) { var tr3 = el('button', 'btn g', T('🧾 ការងាររបស់ខ្ញុំ (ទូទាត់ / មិនទាន់)', '🧾 My jobs (paid / not yet)')); tr3.onclick = function () { extSheet({ name: T('ការងាររបស់ខ្ញុំ', 'My jobs'), memberId: 0 }); }; head.appendChild(tr3); }
   var box = el('div', 'card'); a.appendChild(box);
   var cache = null, t = null; q.oninput = function () { st.repQ = q.value; clearTimeout(t); t = setTimeout(go, 300); };
   async function go() {
@@ -1294,9 +1295,11 @@ function repairPage(a) {
         '<div class="sb">' + esc(x.problem || '—') + (x.cust_name ? ' · ' + esc(x.cust_name) : '') + (x.cust_phone ? ' · ' + esc(x.cust_phone) : '') + '</div>' +
         (['waiting', 'repairing'].indexOf(x.status) >= 0 ? (x.tech_email ? '<span class="pill work">🔧 ' + esc(x.tech_name || (r.names || {})[x.tech_email] || '') + ' ' + T('កំពុងធ្វើ', 'working') + '</span>'
           : '<span class="pill wait">⏳ ' + T('កំពុងរង់ចាំជាងទទួល', 'Waiting for a technician') + ((x.techs || []).length ? ' · ' + (x.techs || []).map(function (e) { return esc((r.names || {})[e] || ''); }).join(' / ') : '') + '</span>')
+          : x.status === 'cancel' ? '<span class="pill gone">✖ ' + T('បានបោះបង់ · មិនបាច់ធ្វើទេ', 'Cancelled · no need to do it') + '</span>'
           : x.status === 'done' ? '<span class="pill done">✅ ' + T('ជួសជុលរួច', 'Repaired') + (x.tech_email ? ' · 🔧 ' + esc(x.tech_name || (r.names || {})[x.tech_email] || '') : '') + '</span>' : '') +
         '<div class="sb">' + esc(s[1]) + ' · ' + day(x.created_at) + ' · #' + x.id + '</div></div>' +
         (x.kind === 'customer' && Number(x.price) ? '<div class="a"><b>' + fmt(x.price, x.cur) + '</b></div>' : ''));
+      if (x.status === 'cancel') row.classList.add('gone');   // ✖ cancelled: still in the list (3 days), struck through
       row.onclick = function () { repairDetail(x, r); }; box.appendChild(row);
       if (x.status === 'waiting' && !x.tech_email && st.role === 'staff' && st.perms.indexOf('tech') >= 0 && x.mine !== false) {   // 🔧 take it right from the list (technicians only — not the owner / the front desk)
         var tk = el('button', 'btn', T('🔧 ទទួលធ្វើទូរសព្ទនេះ', '🔧 Take this phone')); tk.style.cssText = 'margin:-4px 0 12px;padding:10px';
@@ -1520,9 +1523,9 @@ function techSheet() {
           '<div class="stat" style="margin-top:8px"><div>' + T('ជួសជុលរួច', 'Finished') + '<b>' + t.n + T(' គ្រឿង', '') + '</b></div>' +
           (t.price ? '<div>' + T('តម្លៃជួសជុល', 'Repair money') + '<b>' + fmt(t.price.khr, 'khr') + '</b>' + (t.price.usd ? fmt(t.price.usd, 'usd') : '') + '</div>' : '') +
           (pay.pct || t.owed.khr || t.owed.usd || !pay.ext ? '<div>' + T('💵 ជំពាក់ជាង (%)', '💵 Owed (%)') + '<b class="' + (t.owed.khr || t.owed.usd ? 'minus' : '') + '">' + fmt(t.owed.khr, 'khr') + '</b>' + (t.owed.usd ? fmt(t.owed.usd, 'usd') : '') + '</div>' : '') +
-          (t.extOwed ? '<div>' + T('🏍 ហាងជំពាក់ (គ្រឿង + ឈ្នួល)', '🏍 Owed (parts + labour)') + '<b class="' + (t.extOwed.khr || t.extOwed.usd ? 'minus' : '') + '">' + fmt(t.extOwed.khr, 'khr') + '</b>' + (t.extOwed.usd ? fmt(t.extOwed.usd, 'usd') : '') + '</div>' : '') + '</div>' +
+          (t.extOwed ? '<div>' + (pay.ext ? T('🏍 ហាងជំពាក់ (គ្រឿង + ឈ្នួល)', '🏍 Owed (parts + labour)') : T('🧑‍🔧 ហាងជំពាក់ (ឈ្នួល)', '🧑‍🔧 Owed (labour)')) + '<b class="' + (t.extOwed.khr || t.extOwed.usd ? 'minus' : '') + '">' + fmt(t.extOwed.khr, 'khr') + '</b>' + (t.extOwed.usd ? fmt(t.extOwed.usd, 'usd') : '') + '</div>' : '') + '</div>' +
           t.list.map(function (x) { return '<div class="muted" style="margin-top:4px">' + day(x.at) + ' · #' + x.id + ' ' + esc(x.model) + (x.problem ? ' · ' + esc(x.problem) : '') + (Number(x.price) ? ' · ' + fmt(x.price, x.cur) : '') + (Number(x.fee) ? ' · 👷 ' + fmt(x.fee, x.cur) + (x.paid ? ' ✅' : '') : '') + '</div>'; }).join('');
-        if (pay.ext && (st.role === 'owner' || st.ext)) {   // 🏍 their jobs: owed / paid
+        if ((pay.ext || (t.extOwed && (t.extOwed.khr || t.extOwed.usd))) && (st.role === 'owner' || st.role === 'staff')) {   // 🏍 their jobs: owed / paid
           var eb = el('button', 'btn g', st.role === 'owner' ? T('💵 ទូទាត់ឲ្យជាង', '💵 Pay this technician') : T('🧾 ការងាររបស់ខ្ញុំ (ទូទាត់ / មិនទាន់)', '🧾 My jobs (paid / not yet)'));
           eb.onclick = function () { extSheet(t); }; c.appendChild(eb);
         }
@@ -1611,10 +1614,11 @@ function workSheet(x, meta) {
       r.a.addEventListener('input', sum); row.appendChild(r.w); row.appendChild(r.a); row.appendChild(del); list.appendChild(row); rows.push(r); (t ? r.a : r.w).focus(); sum();
     }
     var w = { get: function () { return ''; } }, lab = null;
-    if (st.ext) {   // 🏍 outside technician: their labour; parts + labour are owed to them (no wallet)
-      body.appendChild(el('label', '', T('🧑‍🔧 ឈ្នួល (', '🧑‍🔧 Labour (') + (x.cur === 'usd' ? '$' : '៛') + ')')); lab = mon(); lab.placeholder = '0'; body.appendChild(lab); lab.addEventListener('input', sum);
-      body.appendChild(el('div', 'muted', T('🏍 ថ្លៃគ្រឿង + ឈ្នួល ហាងនឹងទូទាត់ឲ្យអ្នកពេលក្រោយ។', '🏍 The shop pays you parts + labour later.')));
-    } else {
+    if (st.ext || (st.role === 'staff' && can('tech'))) {   // 🧑‍🔧 a technician's labour: owed to them, paid later
+      body.appendChild(el('label', '', T('🧑‍🔧 ឈ្នួលជាង (', '🧑‍🔧 Labour (') + (x.cur === 'usd' ? '$' : '៛') + ')')); lab = mon(); lab.placeholder = '0'; body.appendChild(lab); lab.addEventListener('input', sum);
+      body.appendChild(el('div', 'muted', st.ext ? T('🏍 ថ្លៃគ្រឿង + ឈ្នួល ហាងនឹងទូទាត់ឲ្យអ្នកពេលក្រោយ។', '🏍 The shop pays you parts + labour later.') : T('🧑‍🔧 ឈ្នួល ហាងនឹងទូទាត់ឲ្យអ្នកពេលក្រោយ។', '🧑‍🔧 The shop pays your labour later.')));
+    }
+    if (!st.ext) {
       body.appendChild(el('label', '', T('បង់ពីកាបូប', 'Paid from')));
       w = chooser(el('div'), [['', T('មិនដកពីកាបូប', 'Not from a wallet')], ['cash', WAL.cash], ['bank', WAL.bank]], ''); body.appendChild(w);
       body.appendChild(el('div', 'muted', T('🔩 គ្រឿងពីស្តុក មិនដកលុយម្ដងទៀតទេ (បានទិញរួចហើយ)។', '🔩 Parts from stock take no money again (already bought).')));
