@@ -295,6 +295,11 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
       [w.biz.id, t.kind, t.wallet, t.cur, t.amount || 0, t.product_id || null, t.qty || 0, JSON.stringify(t.imeis || []), t.cost_usd || 0, w.biz.rate, clip(t.cat, 40), clip(t.note, 300), t.ref || null, norm(me)])).rows[0];
   }
   // 🔔 a helper did something: the owner is told — (328b) with WHICH shop / branch and WHO, first line
+  // 🏍 something about an outside technician's money was cancelled / changed: they are told at once (no silent loss)
+  function tellExt(w, me, emails, text) {
+    [...new Set(emails.filter(Boolean))].forEach((e) => { if (e !== norm(me)) sendNotice(norm(me), e, '🏪 ' + w.biz.name + '\n' + text).catch(() => {}); });
+  }
+  const extOf = (works) => (Array.isArray(works) ? works : []).filter((e) => e.owe).map((e) => e.by);
   async function tellOwner(w, me, text) {
     if (w.role !== 'staff') return;
     try {
@@ -323,6 +328,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
         .map((p) => (seeCost(w) ? p : Object.assign({}, p, { cost: null, comm: p.comm && p.comm.kind === 'pct_profit' ? { kind: 'pct_profit' } : p.comm })));   // 👁 staff without "see cost" get no cost prices (nor a % of profit)
       const today = can(w, 'money') ? (seeCost(w) ? await report(b, 'day') : noCostReport(await report(b, 'day'))) : null;
       if (b.eff_status !== 'approved') return res.json({ success: true, biz: { id: b.id, name: b.name, status: b.eff_status, note: (b.main && b.main.status_note) || b.status_note || '', kind: b.kind }, role: w.role, perms: [], branches });
+      if (w.ext) products.length = 0;   // 🏍 an outside technician never sees our stock
       res.json({ success: true, voidPending: w.role === 'owner' ? (await pool.query("SELECT COUNT(*)::int AS n FROM biz_void_requests WHERE biz_id = $1 AND status = 'pending'", [b.id])).rows[0].n : 0,
         biz: { id: b.id, name: b.name, status: 'approved', rate: b.rate, disc_pct: b.disc_pct || 0, big_usd: b.big_usd == null ? 1000 : b.big_usd, comm: commCfg(b), cats: b.cats, brands: b.brands, exp_cats: b.exp_cats, inc_cats: b.inc_cats, staff_limit: await staffLimit(b),
           pawn: Object.assign({}, PAWN_DEF, b.pawn || {}, { on: feats(b).pawn }), kind: b.kind, features: feats(b), repair_types: b.repair_types && b.repair_types.length ? b.repair_types : ['ប្ដូរអេក្រង់', 'ប្ដូរថ្ម', 'ប្ដូររន្ធសាក', 'ប្ដូរសំបក', 'អ៊ុតកញ្ចក់', 'ដំឡើងកម្មវិធី', 'ផ្សេងៗ'] },
@@ -527,6 +533,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     res.json({ success: true });
   });
   route('get', '/api/biz/units', '', async (req, res, w) => {
+    if (w.ext) return res.status(403).json({ success: false, error: 'perm' });
     const pid = parseInt(req.query.productId, 10);
     const r = (await pool.query("SELECT imei FROM biz_units WHERE biz_id = $1 AND product_id = $2 AND status = 'in' ORDER BY id", [w.biz.id, pid])).rows;
     const p = (await pool.query('SELECT qty FROM biz_products WHERE id = $1 AND biz_id = $2', [pid, w.biz.id])).rows[0];
@@ -728,6 +735,10 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     if ((t.kind === 'gift' || t.kind === 'part_cust') && t.product_id) await pool.query('UPDATE biz_products SET qty = qty + $1 WHERE id = $2', [t.qty, t.product_id]);
     await pool.query('UPDATE biz_tx SET void = TRUE, void_by = $1, void_reason = $2, void_at = NOW() WHERE biz_id = $3 AND (id = $4 OR (ref IS NOT NULL AND ref = $5))', [norm(me), reason, w.biz.id, t.id, t.ref || -1]);
     tellOwner(w, me, '✖ បានលុបចោលកំណត់ត្រា #' + t.id + ' · ' + fmt(Math.abs(t.amount), t.cur) + ' · ' + reason);
+    if (t.cat === EXT_CAT) {   // 🏍 a payment to an outside technician cancelled: the jobs are owed again — they are told
+      const rs = (await pool.query("SELECT works FROM biz_repairs WHERE biz_id = $1 AND works @> $2::jsonb", [w.biz.id, JSON.stringify([{ paid_tx: t.id }])])).rows;
+      tellExt(w, me, [].concat(...rs.map((r) => r.works.filter((e) => e.paid_tx === t.id).map((e) => e.by))), '⚠️ ការទូទាត់ ' + fmt(Math.abs(t.amount), t.cur) + ' ត្រូវបានលុបចោល (' + reason + ')។ ការងារទាំងនោះត្រឡប់ជា ⏳ មិនទាន់ទូទាត់ វិញ។');
+    }
     await pool.query("UPDATE biz_void_requests SET status = 'approved', decided_by = $1, decided_at = NOW() WHERE biz_id = $2 AND tx_id = $3 AND status = 'pending'", [norm(me), w.biz.id, t.id]);
     return {};
   }
@@ -867,8 +878,15 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     res.json({ success: true });
   });
   route('post', '/api/biz/member-remove', 'owner', async (req, res, w, me, b) => {
+    const x = (await pool.query('SELECT * FROM biz_members WHERE id = $1 AND biz_id = $2', [parseInt(b.memberId, 10), w.biz.id])).rows[0];
+    if (x) {   // 🏍 still owed money: pay first (else the outside technician loses it and cannot see their jobs any more)
+      const left = (await extJobs(w, x.email)).reduce((a, j) => { a[j.cur] = (a[j.cur] || 0) + j.left; return a; }, {});
+      const txt = ['khr', 'usd'].filter((c) => left[c] > 0).map((c) => fmt(left[c], c)).join(' + ');
+      if (txt) return res.status(400).json({ success: false, msg: '🏍 ហាងនៅជំពាក់ជាងនេះ ' + txt + '។ សូមទូទាត់ឲ្យគាត់សិន ទើបដកចេញបាន។' });
+    }
     const m = (await pool.query('DELETE FROM biz_members WHERE id = $1 AND biz_id = $2 RETURNING name', [parseInt(b.memberId, 10), w.biz.id])).rows[0];
     if (m) log(w.biz.id, me, 'member_remove', m.name);
+    if (m && x && x.pay && x.pay.ext) tellExt(w, me, [x.email], 'ℹ️ ហាងបានដកអ្នកចេញពីបុគ្គលិក។ គ្មានលុយជំពាក់អ្នកនៅសល់ទេ។');
     res.json({ success: true });
   });
 
@@ -1095,6 +1113,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
       await pool.query('UPDATE biz_repairs SET tech_fee = $1 WHERE id = $2', [Math.round(Number(r.price) * pct) / 100, r.id]);
     }
     if (to === 'cancel') await pool.query('UPDATE biz_repairs SET tech_fee = 0 WHERE id = $1 AND NOT tech_paid', [r.id]);
+    if (to === 'cancel') tellExt(w, me, extOf(r.works), '⚠️ ការជួសជុល #' + r.id + ' ' + r.model + ' ត្រូវបានបោះបង់។ ថ្លៃគ្រឿង + ឈ្នួលដែលអ្នកបានកត់ នៅតែជាលុយដែលហាងជំពាក់អ្នក។');
     if (to === 'done' && r.kind === 'customer') tellOwner(w, me, '✅ ជួសជុលរួច ' + r.model + (r.cust_name ? ' · ' + r.cust_name : ''));
     res.json({ success: true, repair: noCostRepair(w, r) });
   });
@@ -1144,7 +1163,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     }
     // 🔩 parts taken from our own stock (a battery bought earlier…): out of the stock, their cost counted by itself
     const parts = [];
-    for (const x of (Array.isArray(b.parts) ? b.parts : []).slice(0, 10)) {
+    for (const x of (w.ext ? [] : Array.isArray(b.parts) ? b.parts : []).slice(0, 10)) {   // (🏍 outside technicians bring their own parts)
       const n = Math.max(0, parseInt(x.qty, 10) || 0); if (!n) continue;
       const gp = (await pool.query('SELECT * FROM biz_products WHERE id = $1 AND biz_id = $2 AND active', [parseInt(x.productId, 10), w.biz.id])).rows[0];
       if (!gp || gp.qty < n) return res.status(400).json({ success: false, msg: '🔩 ស្តុកមិនគ្រប់' + (gp ? '៖ ' + gp.model + ' (នៅ ' + gp.qty + ')' : '') });
@@ -1176,8 +1195,10 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
   // 👷 how a technician is paid (both optional): % of each customer repair they finish, and / or a monthly salary
   route('post', '/api/biz/member-pay', 'owner', async (req, res, w, me, b) => {
     const pay = { pct: Math.min(100, Math.max(0, Number(b.pct) || 0)), salary: Math.max(0, money(b.salary || 0) || 0), cur: b.cur === 'khr' ? 'khr' : 'usd', ext: !!b.ext };
+    const old = (await pool.query('SELECT email, pay FROM biz_members WHERE id = $1 AND biz_id = $2', [parseInt(b.memberId, 10), w.biz.id])).rows[0];
     const m = (await pool.query('UPDATE biz_members SET pay = $1::jsonb WHERE id = $2 AND biz_id = $3 RETURNING name', [JSON.stringify(pay), parseInt(b.memberId, 10), w.biz.id])).rows[0];
     if (!m) return res.status(404).json({ success: false });
+    if (old && old.pay && old.pay.ext && !pay.ext) tellExt(w, me, [old.email], 'ℹ️ ហាងបានប្ដូរអ្នកពី «ជាងខាងក្រៅ» ទៅជាជាងក្នុងហាង។ ការងារចាស់ដែលមិនទាន់ទូទាត់ នៅតែជាលុយហាងជំពាក់អ្នក។');
     log(w.biz.id, me, 'member_pay', m.name + (pay.ext ? ' · 🏍 ជាងខាងក្រៅ' : '') + ' · ' + pay.pct + '% · ' + fmt(pay.salary, pay.cur) + '/ខែ');
     res.json({ success: true });
   });

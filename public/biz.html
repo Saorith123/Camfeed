@@ -556,7 +556,7 @@ function draw() {
 }
 function drawNav() {
   var n = $('nav'); n.style.display = 'flex'; n.textContent = '';
-  [['home', '🏠', T('ទំព័រដើម', 'Home')], ['stock', '📦', T('ស្តុក', 'Stock')], ['hist', '🧾', T('ប្រវត្តិ', 'History')]].concat(can('money') ? [['rep', '📊', T('របាយការណ៍', 'Reports')]] : []).concat(st.role === 'owner' ? [['set', '⚙️', T('ការកំណត់', 'Settings')]] : [])
+  [['home', '🏠', T('ទំព័រដើម', 'Home')]].concat(st.ext ? [] : [['stock', '📦', T('ស្តុក', 'Stock')]]).concat([['hist', '🧾', T('ប្រវត្តិ', 'History')]]).concat(can('money') ? [['rep', '📊', T('របាយការណ៍', 'Reports')]] : []).concat(st.role === 'owner' ? [['set', '⚙️', T('ការកំណត់', 'Settings')]] : [])
     .forEach(function (t) { var b = el('button', st.tab === t[0] ? 'on' : '', '<span>' + t[1] + '</span>' + esc(t[2])); b.onclick = function () { st.tab = t[0]; draw(); window.scrollTo({ top: 0 }); }; n.appendChild(b); });
 }
 // 🏬 the branches: one tap to switch (the owner also sees ➕)
@@ -1072,7 +1072,7 @@ async function members() {
       r.appendChild(pr2); r.appendChild(exL); r.appendChild(ps); r.appendChild(el('div', 'muted', T('ទុកទទេ = មិនប្រើ · ជាងខ្លះគិតតែ % ខ្លះតែប្រាក់ខែ', 'Empty = not used · some technicians get only %, some only a salary')));
     }
     var rm = el('button', 'btn r', T('ដកបុគ្គលិកនេះ', 'Remove this staff')); rm.style.padding = '9px';
-    rm.onclick = async function () { if (!confirm(T('ដក «' + x.name + '»?', 'Remove "' + x.name + '"?'))) return; await api('/api/biz/member-remove', { memberId: x.id }); members(); };
+    rm.onclick = async function () { if (!confirm(T('ដក «' + x.name + '»?', 'Remove "' + x.name + '"?'))) return; var rr = await api('/api/biz/member-remove', { memberId: x.id }); if (!rr.success) return toast(rr.msg || T('មិនបាន', 'Failed'), false); members(); };
     r.appendChild(rm); box.appendChild(r);
   });
   var n = (d.members || []).length, lim = d.limit || 1;
@@ -1514,7 +1514,7 @@ function workSheet(x, meta) {
     body.appendChild(list);
     // 🔩 parts from our own stock (a battery bought earlier…): their cost is counted by itself
     var parts = [], pBox = el('div'); body.appendChild(pBox);
-    var pAdd = el('button', 'chip', T('🔩 គ្រឿងពីស្តុក', '🔩 Parts from stock')); pAdd.type = 'button'; pAdd.style.marginTop = '6px'; body.appendChild(pAdd);
+    var pAdd = el('button', 'chip', T('🔩 គ្រឿងពីស្តុក', '🔩 Parts from stock')); pAdd.type = 'button'; pAdd.style.marginTop = '6px'; if (!st.ext) body.appendChild(pAdd);   // 🏍 not for outside technicians (our stock is not theirs to see)
     function partCost(g) { var R = st.biz.rate || 4100, c = Number(g.cost || 0) * g.qty; return x.cur === g.cur ? c : (x.cur === 'usd' ? c / R : c * R); }
     function drawParts() { pBox.textContent = ''; parts.forEach(function (g, i) { var row = el('div', 'pr', '<div class="tx"><div class="nm">🔩 ' + esc(g.model) + '</div><div class="sb">' + (g.cost != null ? T('ថ្លៃដើម ', 'cost ') + fmt(partCost(g), x.cur) : '') + '</div></div>'); row.style.cursor = 'default';
       var q2 = el('input'); q2.type = 'number'; q2.min = 1; q2.value = g.qty; q2.style.width = '64px'; q2.oninput = function () { g.qty = parseInt(q2.value, 10) || 1; drawParts(); sum(); };
@@ -1578,6 +1578,7 @@ async function load() {
   st.biz = d.biz; st.role = d.role; st.perms = d.perms || []; st.ext = !!d.ext; st.bal = d.balances; st.products = d.products || []; st.today = d.today; st.plan = d.plan;
   st.branches = d.branches || []; st.branch = d.branch || null; st.voidPending = d.voidPending || 0;
   if (st.tab === 'rep' && !can('money')) st.tab = 'home';
+  if (st.tab === 'stock' && st.ext) st.tab = 'home';
   draw();
 }
 load();
