@@ -171,7 +171,9 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     return { biz: await attach(m), role: 'staff', perms, ext };
   }
   async function techShopsOf(me) {
-    return (await pool.query("SELECT b.id, b.name FROM biz_members m JOIN biz b ON b.id = m.biz_id WHERE m.email = $1 AND m.perms ? 'tech' ORDER BY b.id", [norm(me)])).rows;
+    // only: a technician and nothing else there (their own 🔧 page) · else a full helper who also repairs (the normal shop view)
+    return (await pool.query("SELECT b.id, b.name, m.perms FROM biz_members m JOIN biz b ON b.id = m.biz_id WHERE m.email = $1 AND m.perms ? 'tech' ORDER BY b.id", [norm(me)])).rows
+      .map((x) => ({ id: x.id, name: x.name, only: (x.perms || []).every((p) => p === 'tech' || p === 'cost') }));
   }
   // 📱 the app asks: show "🔧 Technician work" in the menu? (a technician in some shop)
   app.get('/api/biz/am-tech', async (req, res) => {

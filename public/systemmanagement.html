@@ -157,13 +157,13 @@
         sub: (km ? '🛍 មីនុយ · ' : '🛍 Menu · ') + (ST[x.status] || '') + ' · ' + x.n_items + (km ? ' ផលិតផល · 👁 ' : ' products · 👁 ') + (x.views || 0) });
     });
     // 📱 shop management: MY shop here · the shops where I only work go to "🔧 My work"
-    var techIds = (z && z.techShops || []).map(function (x) { return x.id; });
+    var techIds = (z && z.techShops || []).filter(function (x) { return x.only; }).map(function (x) { return x.id; });   // 🔧 technician-only shops
     if (z && z.success && z.biz && z.role === 'owner') rows.push({ href: 'biz.html', icon: '📱', name: z.biz.name,
       sub: (km ? '📱 គ្រប់គ្រងហាង · ' : '📱 Shop management · ') + (z.biz.status && z.biz.status !== 'approved' ? (ST[z.biz.status] || '') : (km ? 'ម្ចាស់' : 'Owner') + ' · ' + (z.products || []).length + (km ? ' មុខទំនិញ' : ' goods')) });
     if (z && z.success) {
       var ownOther = (z.others || []).filter(function (x) { return x.own; });
       if (z.role !== 'owner') ownOther.forEach(function (x) { rows.push({ href: 'biz.html?biz=' + x.id, icon: '📱', name: x.name, sub: km ? '📱 គ្រប់គ្រងហាង · ម្ចាស់' : '📱 Shop management · Owner' }); });
-      (z.techShops || []).forEach(function (x) { rows.push({ work: true, href: 'biz.html?tech=1&biz=' + x.id, icon: '🔧', name: x.name, sub: km ? '🔧 ជាង · ទូរសព្ទដែលហាងឲ្យខ្ញុំជួសជុល' : '🔧 Technician · phones to repair' }); });
+      (z.techShops || []).filter(function (x) { return x.only; }).forEach(function (x) { rows.push({ work: true, href: 'biz.html?tech=1&biz=' + x.id, icon: '🔧', name: x.name, sub: km ? '🔧 ជាង · ទូរសព្ទដែលហាងឲ្យខ្ញុំជួសជុល' : '🔧 Technician · phones to repair' }); });
       var staffShops = [];
       if (z.biz && z.role === 'staff' && techIds.indexOf(z.biz.id) < 0) staffShops.push({ id: z.biz.id, name: z.biz.name });
       (z.others || []).forEach(function (x) { if (!x.own && techIds.indexOf(x.id) < 0 && !staffShops.some(function (y) { return y.id === x.id; })) staffShops.push(x); });
