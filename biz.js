@@ -170,6 +170,14 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     delete m.my_perms; delete m.my_pay;
     return { biz: await attach(m), role: 'staff', perms, ext };
   }
+  async function techShopsOf(me) {
+    return (await pool.query("SELECT b.id, b.name FROM biz_members m JOIN biz b ON b.id = m.biz_id WHERE m.email = $1 AND m.perms ? 'tech' ORDER BY b.id", [norm(me)])).rows;
+  }
+  // 📱 the app asks: show "🔧 Technician work" in the menu? (a technician in some shop)
+  app.get('/api/biz/am-tech', async (req, res) => {
+    const me = req.authEmail; if (!me) return res.json({ success: true, tech: false });
+    try { await ensure(); const t = await techShopsOf(me); res.json({ success: true, tech: t.length > 0, shops: t.length }); } catch (e) { res.json({ success: true, tech: false }); }
+  });
   // 🔀 the person's OTHER side: a technician of our shop may own a shop too (and an owner may help in another) — one tap to switch
   async function otherShops(me, skip) {
     const own = (await pool.query('SELECT id, name FROM biz WHERE owner_email = $1 AND parent_id IS NULL ORDER BY id', [norm(me)])).rows.map((x) => ({ id: x.id, name: x.name, own: true }));
@@ -332,15 +340,17 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
       const w = await who(me, req.query.bizId);
       if (!w.biz) return res.json({ success: true, biz: null });
       const b = w.biz, branches = await myBranches(me, w), others = await otherShops(me, branches.map((x) => x.id).concat([b.id]));
+      const techShops = await techShopsOf(me);                                      // 🔧 the shops where this person is a technician
+      const techOnly = w.role === 'staff' && w.perms.includes('tech') && w.perms.every((p) => p === 'tech' || p === 'cost');
       const products = (await pool.query('SELECT * FROM biz_products WHERE biz_id = $1 AND active ORDER BY cat, brand, model', [b.id])).rows
         .map((p) => (seeCost(w) ? p : Object.assign({}, p, { cost: null, comm: p.comm && p.comm.kind === 'pct_profit' ? { kind: 'pct_profit' } : p.comm })));   // 👁 staff without "see cost" get no cost prices (nor a % of profit)
       const today = can(w, 'money') ? (seeCost(w) ? await report(b, 'day') : noCostReport(await report(b, 'day'))) : null;
-      if (b.eff_status !== 'approved') return res.json({ success: true, biz: { id: b.id, name: b.name, status: b.eff_status, note: (b.main && b.main.status_note) || b.status_note || '', kind: b.kind }, role: w.role, perms: [], branches, others });
+      if (b.eff_status !== 'approved') return res.json({ success: true, biz: { id: b.id, name: b.name, status: b.eff_status, note: (b.main && b.main.status_note) || b.status_note || '', kind: b.kind }, role: w.role, perms: [], branches, others, techShops: await techShopsOf(me) });
       if (w.ext) products.length = 0;   // 🏍 an outside technician never sees our stock
       res.json({ success: true, voidPending: w.role === 'owner' ? (await pool.query("SELECT COUNT(*)::int AS n FROM biz_void_requests WHERE biz_id = $1 AND status = 'pending'", [b.id])).rows[0].n : 0,
         biz: { id: b.id, name: b.name, status: 'approved', rate: b.rate, disc_pct: b.disc_pct || 0, big_usd: b.big_usd == null ? 1000 : b.big_usd, comm: commCfg(b), cats: b.cats, brands: b.brands, exp_cats: b.exp_cats, inc_cats: b.inc_cats, staff_limit: await staffLimit(b),
           pawn: Object.assign({}, PAWN_DEF, b.pawn || {}, { on: feats(b).pawn }), kind: b.kind, features: feats(b), repair_types: b.repair_types && b.repair_types.length ? b.repair_types : ['ប្ដូរអេក្រង់', 'ប្ដូរថ្ម', 'ប្ដូររន្ធសាក', 'ប្ដូរសំបក', 'អ៊ុតកញ្ចក់', 'ដំឡើងកម្មវិធី', 'ផ្សេងៗ'] },
-        role: w.role, perms: w.perms, ext: !!w.ext, branches, others, branch: { paused: b.paused, main: !b.parent_id, allow: allowOf(b.main || b) },
+        role: w.role, perms: w.perms, ext: !!w.ext, branches, others, techShops, techOnly, branch: { paused: b.paused, main: !b.parent_id, allow: allowOf(b.main || b) },
         plan: await planOf(b).then((p) => ({ active: p.active, free: p.free, ends: p.ends, trial: p.trial })), balances: can(w, 'money') ? await balances(b.id) : null, products, today });
     } catch (e) { console.error('[biz] me:', e.message); res.status(500).json({ success: false }); }
   });

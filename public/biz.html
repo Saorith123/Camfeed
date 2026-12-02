@@ -76,6 +76,8 @@
   .banner { border-radius: 14px; padding: 12px 14px; font-weight: 700; font-size: 14px; line-height: 1.5; }
   .banner.w { background: #fff7e6; color: #8a5300; } .banner.e { background: #fdecee; color: #9b1229; }
   .pk { border: 2px dashed #ccd0d5; border-radius: 12px; background: #f7f8fa center/contain no-repeat; height: 110px; display: flex; align-items: center; justify-content: center; color: #65676b; cursor: pointer; font-size: 13px; }
+  .pill { display: inline-block; padding: 5px 12px; border-radius: 16px; font-weight: 800; font-size: 14px; margin-top: 6px; }
+  .pill.wait { background: #fff1e0; color: #c2410c; border: 1.5px solid #fdba74; } .pill.work { background: #e0efff; color: #1d4ed8; } .pill.done { background: #e6f4ea; color: #15803d; }
   .empty { text-align: center; padding: 22px 8px; color: #65676b; font-size: 14px; }
   .bar { display: flex; gap: 8px; } .bar input { flex: 1; }
   @media (prefers-color-scheme: dark) {
@@ -545,8 +547,23 @@ function productSheet(p, thenBuy) {
 }
 
 // ---------- pages ----------
+// 🔧 the technician's own place: only the repair work of the shop they help (not a shop system of their own)
+var TECH_URL = false; try { TECH_URL = new URLSearchParams(location.search).get('tech') === '1'; } catch (e) {}
+function techMode() { return !!st.biz && st.role === 'staff' && (st.techOnly || (TECH_URL && can('tech'))); }
+function techTop(a) {
+  var bar = el('div', 'chips'); bar.style.cssText = 'flex-wrap:nowrap;overflow-x:auto;margin-bottom:10px;padding-bottom:2px';
+  (st.techShops || []).forEach(function (x) { if (st.techShops.length < 2 && x.id === st.biz.id) return; var b = el('button', 'chip' + (x.id === st.biz.id ? ' on' : ''), '🔧 ' + esc(x.name)); b.type = 'button'; b.style.flex = '0 0 auto'; b.onclick = function () { if (x.id !== st.biz.id) setBranch(x.id); }; bar.appendChild(b); });
+  var own = (st.others || []).filter(function (x) { return x.own; })[0];
+  var ob = el('button', 'chip', own ? '🏪 ' + T('ហាងរបស់ខ្ញុំ', 'My shop') : T('➕ បង្កើតហាងរបស់ខ្ញុំ', '➕ Open my own shop')); ob.type = 'button'; ob.style.flex = '0 0 auto';
+  ob.onclick = function () { if (own) { try { localStorage.setItem('cf_biz_branch', String(own.id)); } catch (e) {} location.href = 'biz.html'; } else { st.makeOwn = true; draw(); window.scrollTo({ top: 0 }); } };
+  bar.appendChild(ob); a.appendChild(bar);
+}
 function draw() {
   var a = $('app'); a.textContent = '';
+  if (techMode() && !st.makeOwn) {   // 🔧 the technician's work page: no shop menu, no "management system"
+    $('tTitle').textContent = '🔧 ' + T('ការងារជាង', 'Technician work') + ' · ' + st.biz.name; document.title = 'CamFeed - ' + T('ការងារជាង', 'Technician work');
+    $('nav').style.display = 'none'; techTop(a); return repairPage(a);
+  }
   $('tTitle').textContent = st.biz ? '📱 ' + st.biz.name : T('📱 គ្រប់គ្រងហាង', '📱 Shop management');
   if (!st.biz) { $('nav').style.display = 'none'; return setup(a); }
   if (st.makeOwn) { $('nav').style.display = 'none'; var bk = el('button', 'chip', T('← ត្រឡប់ទៅ ', '← Back to ') + esc(st.biz.name)); bk.type = 'button'; bk.style.marginBottom = '10px'; bk.onclick = function () { st.makeOwn = false; draw(); }; a.appendChild(bk); return setup(a); }
@@ -571,7 +588,9 @@ function branchBar(a) {
     b.onclick = function () { if (!st.biz || x.id !== st.biz.id) setBranch(x.id); }; bar.appendChild(b);
   });
   // 🔀 the other side of this person: their own shop (🏪) or a shop they help in (👷)
-  oth.forEach(function (x) { var b = el('button', 'chip', (x.own ? '🏪 ' : '👷 ') + esc(x.name)); b.type = 'button'; b.style.flex = '0 0 auto'; b.onclick = function () { setBranch(x.id); }; bar.appendChild(b); });
+  oth.forEach(function (x) { var isT = !x.own && (st.techShops || []).some(function (y) { return y.id === x.id; });
+    var b = el('button', 'chip', (x.own ? '🏪 ' : isT ? '🔧 ' + T('ការងារជាង · ', 'Technician work · ') : '👷 ') + esc(x.name)); b.type = 'button'; b.style.flex = '0 0 auto';
+    b.onclick = function () { if (isT) { try { localStorage.setItem('cf_biz_branch', String(x.id)); } catch (e) {} location.href = 'biz.html?tech=1'; } else setBranch(x.id); }; bar.appendChild(b); });
   if (st.role === 'staff' && !oth.some(function (x) { return x.own; })) {   // a helper (a technician…) may open a shop of their own too
     var mk = el('button', 'chip', T('➕ បង្កើតហាងរបស់ខ្ញុំ', '➕ Open my own shop')); mk.type = 'button'; mk.style.flex = '0 0 auto'; mk.onclick = function () { st.makeOwn = true; draw(); window.scrollTo({ top: 0 }); }; bar.appendChild(mk);
   }
@@ -1243,7 +1262,7 @@ var RST = { waiting: ['🕒', T('រង់ចាំ', 'Waiting')], repairing: ['
 function repairPage(a) {
   var head = el('div', 'card'); a.appendChild(head);
   var f = st.repF || 'work';
-  head.innerHTML = '<div class="h">🛠 ' + T('ជួសជុល', 'Repairs') + '</div>';
+  head.innerHTML = '<div class="h">' + (techMode() ? '🔧 ' + T('ទូរសព្ទសម្រាប់ជួសជុល', 'Phones to repair') : '🛠 ' + T('ជួសជុល', 'Repairs')) + '</div>';
   var bar = el('div', 'bar'); var q = el('input'); q.type = 'text'; q.placeholder = T('🔍 ម៉ូដែល ឈ្មោះ លេខទូរសព្ទ IMEI', '🔍 Model, name, phone, IMEI'); q.value = st.repQ || ''; bar.appendChild(q); head.appendChild(bar);
   var chips = el('div'); chips.style.marginTop = '8px'; head.appendChild(chips);
   if (can('repair')) { var nb = el('button', 'btn', T('➕ ទទួលទូរសព្ទជួសជុល', '➕ Take in a repair')); nb.onclick = repairNew; head.appendChild(nb); }
@@ -1271,9 +1290,18 @@ function repairPage(a) {
       var s = RST[x.status] || ['•', x.status];
       var row = el('div', 'pr', '<div class="tx"><div class="nm">' + s[0] + ' ' + esc(x.model) + (x.kind === 'internal' ? ' <span class="muted">· ' + T('ទូរសព្ទហាង', 'shop phone') + '</span>' : '') + '</div>' +
         '<div class="sb">' + esc(x.problem || '—') + (x.cust_name ? ' · ' + esc(x.cust_name) : '') + (x.cust_phone ? ' · ' + esc(x.cust_phone) : '') + '</div>' +
-        '<div class="sb">' + esc(s[1]) + (x.tech_email ? ' · <b>🔧 ' + esc((r.names || {})[x.tech_email] || '') + '</b>' : (['waiting', 'repairing'].indexOf(x.status) >= 0 ? ' · ⏳ ' + ((x.techs || []).length ? (x.techs || []).map(function (e) { return esc((r.names || {})[e] || ''); }).join(' / ') : T('រង់ចាំជាងទទួល', 'waiting for a technician')) : '')) + ' · ' + day(x.created_at) + ' · #' + x.id + '</div></div>' +
+        (['waiting', 'repairing'].indexOf(x.status) >= 0 ? (x.tech_email ? '<span class="pill work">🔧 ' + esc(x.tech_name || (r.names || {})[x.tech_email] || '') + ' ' + T('កំពុងធ្វើ', 'working') + '</span>'
+          : '<span class="pill wait">⏳ ' + T('កំពុងរង់ចាំជាងទទួល', 'Waiting for a technician') + ((x.techs || []).length ? ' · ' + (x.techs || []).map(function (e) { return esc((r.names || {})[e] || ''); }).join(' / ') : '') + '</span>')
+          : x.status === 'done' ? '<span class="pill done">✅ ' + T('ជួសជុលរួច', 'Repaired') + (x.tech_email ? ' · 🔧 ' + esc(x.tech_name || (r.names || {})[x.tech_email] || '') : '') + '</span>' : '') +
+        '<div class="sb">' + esc(s[1]) + ' · ' + day(x.created_at) + ' · #' + x.id + '</div></div>' +
         (x.kind === 'customer' && Number(x.price) ? '<div class="a"><b>' + fmt(x.price, x.cur) + '</b></div>' : ''));
       row.onclick = function () { repairDetail(x, r); }; box.appendChild(row);
+      if (x.status === 'waiting' && !x.tech_email && can('tech') && x.mine !== false) {   // 🔧 take it right from the list
+        var tk = el('button', 'btn', T('🔧 ទទួលធ្វើទូរសព្ទនេះ', '🔧 Take this phone')); tk.style.cssText = 'margin:-4px 0 12px;padding:10px';
+        tk.onclick = async function (e) { e.stopPropagation(); tk.disabled = true; var rr = await api('/api/biz/repair-status', { id: x.id, to: 'repairing' }); tk.disabled = false;
+          if (!rr.success) return toast(rr.msg || T('មិនបាន', 'Failed'), false); toast(T('✅ អ្នកបានទទួលធ្វើ · ឥឡូវកត់ការជួសជុលបាន', '✅ It is yours · now record the repairs'), true); draw(); openRepair(x.id); };
+        box.appendChild(tk);
+      }
     });
   }
   go();
@@ -1628,7 +1656,7 @@ async function load() {
   if (!d.success) { toast(d.msg || T('បណ្ដាញមានបញ្ហា', 'Network problem'), false); return; }
   if (d.biz && st.bizId && d.biz.id !== st.bizId) { st.bizId = null; try { localStorage.removeItem('cf_biz_branch'); } catch (e) {} }   // that branch is gone: the first one
   st.biz = d.biz; st.role = d.role; st.perms = d.perms || []; st.ext = !!d.ext; st.bal = d.balances; st.products = d.products || []; st.today = d.today; st.plan = d.plan;
-  st.branches = d.branches || []; st.others = d.others || []; st.branch = d.branch || null; st.voidPending = d.voidPending || 0;
+  st.branches = d.branches || []; st.others = d.others || []; st.techShops = d.techShops || []; st.techOnly = !!d.techOnly; st.branch = d.branch || null; st.voidPending = d.voidPending || 0;
   if (st.tab === 'rep' && !can('money')) st.tab = 'home';
   if (st.tab === 'stock' && st.ext) st.tab = 'home';
   draw();
@@ -1638,7 +1666,8 @@ async function load() {
   var rid = 0; try { rid = parseInt(new URLSearchParams(location.search).get('repair'), 10) || 0; } catch (e) {}
   if (rid) { var f = await api('/api/biz/repair-find?id=' + rid); if (f.success && f.bizId) { st.bizId = f.bizId; try { localStorage.setItem('cf_biz_branch', String(f.bizId)); } catch (e) {} st.tab = 'repair'; } }
   await load();
-  if (rid && st.biz && st.tab === 'repair') openRepair(rid);
+  if (TECH_URL && !rid && st.biz && !(st.role === 'staff' && can('tech')) && (st.techShops || []).length) { setBranch(st.techShops[0].id); return; }
+  if (rid && st.biz && (st.tab === 'repair' || techMode())) openRepair(rid);
 })();
 })();
 </script>
