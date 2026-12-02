@@ -30,6 +30,8 @@
   .mh { font-size: 15px; font-weight: 800; margin: -4px 2px 8px; } .mh.usd { color: #1877f2; } .mh.khr { color: #16a34a; }
   .chip { border: 2px solid #e4e6eb; border-radius: 18px; padding: 6px 12px; font-weight: 700; cursor: pointer; background: #fff; font-size: 13.5px; color: inherit; }
   .chip.on { border-color: #0f766e; color: #0f766e; background: #e6f4f1; }
+  .chips.need .chip { border-color: #e41e3f; animation: needIt .5s 2; }
+  @keyframes needIt { 50% { transform: translateX(4px); } }
   .wal { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .wb { border-radius: 14px; padding: 12px; color: #fff; }
   .wb.cash { background: linear-gradient(135deg, #0f766e, #14b8a6); } .wb.bank { background: linear-gradient(135deg, #1e3a8a, #3b82f6); }
@@ -106,6 +108,11 @@ function setBranch(id) { st.bizId = id; try { localStorage.setItem('cf_biz_branc
 document.title = 'CamFeed - ' + T('គ្រប់គ្រងហាង', 'Shop management');
 
 async function api(path, body) {
+  // ⚠️ ៛/$ not tapped: stop here, and show the row in red (nothing is saved in a guessed currency)
+  if (body && body.cur === '') {
+    document.querySelectorAll('[data-money="1"]').forEach(function (r) { if (r.get && !r.get()) { r.classList.add('need'); try { r.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {} } });
+    return { success: false, msg: T('⚠️ សូមជ្រើស ៛ រៀល ឬ $ ដុល្លារ សិន', '⚠️ Please choose ៛ Riel or $ Dollar first') };
+  }
   if (st.bizId && !/\/api\/biz\/setup|\/api\/ad-wallet|\/api\/videos\//.test(path)) {   // every call is about the branch that is open
     if (body) { if (body.bizId === undefined) body.bizId = st.bizId; }
     else if (/^\/api\/biz\//.test(path) && !/[?&]bizId=/.test(path)) path += (path.indexOf('?') >= 0 ? '&' : '?') + 'bizId=' + st.bizId;
@@ -180,7 +187,8 @@ function walletCur(body, defCur, onChange, memKey) {          // 💵/🏦 + ៛
   // 🧠 the currency this person used last time in this same place (an expense is usually riel, capital usually dollars…)
   var mk = memKey ? 'cf_biz_cur_' + memKey : '', remembered = '';
   try { if (mk) remembered = localStorage.getItem(mk) || ''; } catch (e) {}
-  var c = chooser(el('div'), [['khr', T('៛ រៀល', '៛ Riel')], ['usd', T('$ ដុល្លារ', '$ Dollar')]], remembered === 'usd' || remembered === 'khr' ? remembered : (defCur || 'khr'), function (v) {
+  // ⚠️ ៛/$ is never chosen for them: they must tap one each time (a forgotten tap made riel into dollars)
+  var c = chooser(el('div'), [['khr', T('៛ រៀល', '៛ Riel')], ['usd', T('$ ដុល្លារ', '$ Dollar')]], '', function (v) {
     try { if (mk) localStorage.setItem(mk, v); } catch (e) {}
     if (onChange) onChange(v);
   }); body.appendChild(c);
@@ -240,7 +248,7 @@ api = async function (path, body) {
   }
   return apiRaw(path, body);
 };
-function conv(amount, from, to) { var r = st.biz.rate || 4100; if (from === to) return amount; return to === 'usd' ? Math.round(amount / r * 100) / 100 : Math.round(amount * r / 100) * 100; }
+function conv(amount, from, to) { var r = st.biz.rate || 4100; if (!to || !from) return ''; if (from === to) return amount; return to === 'usd' ? Math.round(amount / r * 100) / 100 : Math.round(amount * r / 100) * 100; }
 function productPicker(body, onPick, filter) {
   var q = el('input'); q.type = 'text'; q.placeholder = T('🔍 ស្វែងរកម៉ូដែល ម៉ាក ប្រភេទ បាកូដ…', '🔍 Search model, brand, group, barcode…'); body.appendChild(q);
   // 📂 the shop's own groups, then the brands of the chosen group: one tap instead of typing
@@ -394,7 +402,7 @@ function buySheet(pre) {
       var go = el('button', 'btn', T('✅ បញ្ចូលស្តុក', '✅ Add to stock')); form.appendChild(go);
       go.onclick = async function () {
         go.disabled = true;
-        var r = await api('/api/biz/buy', { productId: p.id, qty: qty.value, imeis: imeis.value.split(/\s+/), cost: cost.value, paid: paid.querySelector('input').checked, wallet: wc.w.get(), cur: wc.c.get(), total: total.value, note: note.value, split: spB.get() });
+        var r = await api('/api/biz/buy', { productId: p.id, qty: qty.value, imeis: imeis.value.split(/\s+/), cost: cost.value, paid: paid.querySelector('input').checked, wallet: wc.w.get(), cur: paid.querySelector('input').checked ? wc.c.get() : undefined, total: total.value, note: note.value, split: spB.get() });
         go.disabled = false;
         if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false);
         close(); toast(T('✅ បានបញ្ចូលស្តុក', '✅ Added to stock'), true); load();
@@ -446,7 +454,7 @@ function transferSheet() {
     body.appendChild(el('label', '', T('ពី', 'From')));
     var from = chooser(el('div'), [['cash', WAL.cash + ' → ' + WAL.bank], ['bank', WAL.bank + ' → ' + WAL.cash]], 'cash'); body.appendChild(from);
     body.appendChild(el('label', '', T('រូបិយប័ណ្ណ', 'Currency')));
-    var c = chooser(el('div'), [['khr', '៛'], ['usd', '$']], 'khr'); body.appendChild(c);
+    var c = chooser(el('div'), [['khr', '៛ ' + T('រៀល', 'Riel')], ['usd', '$ ' + T('ដុល្លារ', 'Dollar')]], ''); body.appendChild(c);
     body.appendChild(el('label', '', T('ចំនួនលុយ', 'Amount'))); var a = mon(); body.appendChild(a);
     body.appendChild(el('label', '', T('កំណត់ចំណាំ', 'Note'))); var note = el('input'); note.type = 'text'; body.appendChild(note);
     var go = el('button', 'btn', T('✅ ផ្ទេរ', '✅ Move')); body.appendChild(go);
@@ -477,7 +485,7 @@ function findSheet() {
 // ---------- 📦 a product (new / change) ----------
 function productSheet(p, thenBuy) {
   sheet(p ? T('✏️ កែទំនិញ', '✏️ Change goods') : T('➕ ទំនិញថ្មី', '➕ New goods'), function (body, close) {
-    var b = st.biz, ed = p || { cur: 'usd', cat: (b.cats || [])[0] || '' };
+    var b = st.biz, ed = p || { cur: '', cat: (b.cats || [])[0] || '' };   // ⚠️ a new goods: ៛/$ must be tapped
     body.appendChild(el('label', '', T('ប្រភេទ', 'Group')));
     var cat = chooser(el('div'), (b.cats || []).map(function (c) { return [c, c]; }), ed.cat); body.appendChild(cat);
     body.appendChild(el('label', '', T('ម៉ាក', 'Brand')));
@@ -492,14 +500,18 @@ function productSheet(p, thenBuy) {
     var cost = mon(), price = mon(), low = el('input'); low.type = 'number';
     var cL = el('label', '', ''), pL = el('label', '', ''); cb.appendChild(cL); cb.appendChild(cost); pb.appendChild(pL); pb.appendChild(price);
     // the currency is written on the boxes (a riel number in a $ box made a $3,000 cost — and a big loss)
-    function curLbl() { var s = cur.get() === 'usd' ? ' ($)' : ' (៛)'; cL.textContent = T('តម្លៃដើម', 'Cost') + s; pL.textContent = T('តម្លៃលក់', 'Price') + s; }
+    function curLbl() { var s = cur.get() === 'usd' ? ' ($)' : cur.get() ? ' (៛)' : ''; cL.textContent = T('តម្លៃដើម', 'Cost') + s; pL.textContent = T('តម្លៃលក់', 'Price') + s; }
     curLbl();
     sv(cost, ed.cost != null ? Number(ed.cost) : ''); sv(price, ed.price != null ? Number(ed.price) : '');
     if (!seeCost()) { cb.style.display = 'none'; pb.style.gridColumn = '1 / -1'; }   // 👁 no cost box: the owner fills it
     body.appendChild(el('label', '', T('🔔 ជូនដំណឹងពេលទំនិញនៅសល់តិចជាង (ដាក់ 0 = មិនបាច់ជូនដំណឹង)', 'Warn when this few are left (0 = never)'))); low.value = ed.low || 0; body.appendChild(low);
-    var first = null;
-    if (!p && can('buy')) {   // 📦 how many are in the shop already (no money is taken: the stock you have now)
-      body.appendChild(el('label', '', T('📦 ចំនួនដែលមាននៅក្នុងហាងរួចហើយ (មិនដាក់ក៏បាន · មិនដកលុយពីកាបូបទេ)', '📦 How many you have now (optional · no money taken)'))); first = el('input'); first.type = 'number'; first.min = 0; first.placeholder = '0'; body.appendChild(first);
+    var first = null, firstIm = null;
+    if (can('buy')) {   // 📦 how many are in the shop already (no money is taken: the stock you have now) — also later, when it was forgotten
+      body.appendChild(el('label', '', p ? T('📦 បន្ថែមចំនួនដែលមាននៅក្នុងហាងស្រាប់ (មិនដាក់ក៏បាន · មិនដកលុយពីកាបូបទេ)', '📦 Add pieces you already have (optional · no money taken)') : T('📦 ចំនួនដែលមាននៅក្នុងហាងរួចហើយ (មិនដាក់ក៏បាន · មិនដកលុយពីកាបូបទេ)', '📦 How many you have now (optional · no money taken)'))); first = el('input'); first.type = 'number'; first.min = 0; first.placeholder = '0'; body.appendChild(first);
+      if (p && p.track_imei) {   // 📱 their IMEIs (optional): written ones count the pieces by themselves
+        body.appendChild(el('label', '', T('📱 លេខ IMEI (មិនដាក់ក៏បាន · មួយគ្រឿងមួយបន្ទាត់)', '📱 IMEI (optional · one per line)'))); firstIm = el('textarea'); firstIm.rows = 3; firstIm.inputMode = 'numeric'; body.appendChild(firstIm);
+        firstIm.oninput = function () { var k = firstIm.value.split(/\s+/).filter(function (x) { return x.replace(/\D/g, '').length >= 8; }).length; if (k) first.value = k; };
+      }
     }
     var commUI = null;
     if (st.role === 'owner') {   // 💰 what the staff gets when this goods is sold (shown always: filling it turns commission on)
@@ -518,9 +530,9 @@ function productSheet(p, thenBuy) {
       go.disabled = true;
       var r = await api('/api/biz/product', { productId: p ? p.id : '', cat: cat.get(), brand: br.get(), model: m.value, barcode: bc.value, cur: cur.get(), cost: cost.value, price: price.value, low: low.value, track_imei: imei ? imei.querySelector('input').checked : undefined, comm: commUI ? commUI.get() : undefined });
       if (!r.success) { go.disabled = false; return toast(r.msg || T('មិនបាន', 'Failed'), false); }
-      var nFirst = first ? parseInt(first.value, 10) || 0 : 0;
+      var nFirst = first ? parseInt(first.value, 10) || 0 : 0, ims = firstIm ? firstIm.value.split(/\s+/).filter(Boolean) : [];
       if (nFirst > 0) {   // the stock already in the shop: put in without taking money
-        var b2 = await api('/api/biz/buy', { productId: r.product.id, qty: nFirst, imeis: [], cost: cost.value || 0, paid: false, note: T('ស្តុកមានស្រាប់', 'Stock already in the shop') });
+        var b2 = await api('/api/biz/buy', { productId: r.product.id, qty: nFirst, imeis: ims, cost: cost.value || 0, paid: false, note: T('ស្តុកមានស្រាប់', 'Stock already in the shop') });
         if (!b2.success) toast(b2.msg || T('មិនបាន', 'Failed'), false);
       }
       go.disabled = false;
@@ -1118,19 +1130,19 @@ function pawnNew() {
     function inp(lbl, ph, im) { body.appendChild(el('label', '', lbl)); var i = el('input'); i.type = 'text'; if (ph) i.placeholder = ph; if (im) i.inputMode = im; body.appendChild(i); return i; }
     var model = inp(T('ម៉ូដែលទូរសព្ទ *', 'Phone model *'), T('ឧ. iPhone 11 64GB', 'e.g. iPhone 11 64GB')), color = inp(T('ពណ៌', 'Colour')), imei = inp('IMEI', '', 'numeric');
     var cn = inp(T('ឈ្មោះអតិថិជន', 'Customer name')), cp = inp(T('លេខទូរសព្ទអតិថិជន', 'Customer phone'), '', 'tel');
-    body.appendChild(el('label', '', T('រូបិយប័ណ្ណ', 'Currency'))); var cur = chooser(el('div'), [['khr', '៛ ' + T('រៀល', 'Riel')], ['usd', '$ ' + T('ដុល្លារ', 'Dollar')]], cfg.cur || 'khr', function () { autoRate(); calc(); }); body.appendChild(cur);
+    body.appendChild(el('label', '', T('រូបិយប័ណ្ណ', 'Currency'))); var cur = chooser(el('div'), [['khr', '៛ ' + T('រៀល', 'Riel')], ['usd', '$ ' + T('ដុល្លារ', 'Dollar')]], '', function () { autoRate(); calc(); }); body.appendChild(cur);
     body.appendChild(el('label', '', T('ប្រាក់ដើម (ឲ្យអតិថិជន) *', 'Principal (given to the customer) *'))); var pr = mon(); body.appendChild(pr);
     var r2 = el('div', 'row2'); body.appendChild(r2); var b1 = el('div'), b2 = el('div'); r2.appendChild(b1); r2.appendChild(b2);
     var rLbl = el('label', '', T('ការប្រាក់មួយថ្ងៃ', 'Interest a day')); b1.appendChild(rLbl); var rate = mon(); b1.appendChild(rate);
     // the default interest only when it is in the pawn's currency (never 2,000 on a $ pawn)
-    function defRate() { var c = cur.get(), d = Number(cfg.rate || 2000), dc = cfg.cur || 'khr'; return c === dc ? d : (c === 'usd' ? Math.round(d / (st.biz.rate || 4100) * 100) / 100 : d * (st.biz.rate || 4100)); }
-    function rLabel() { rLbl.textContent = T('ការប្រាក់មួយថ្ងៃ (', 'Interest a day (') + (cur.get() === 'usd' ? '$' : '៛') + ')'; }
+    function defRate() { var c = cur.get(); if (!c) return ''; var d = Number(cfg.rate || 2000), dc = cfg.cur || 'khr'; return c === dc ? d : (c === 'usd' ? Math.round(d / (st.biz.rate || 4100) * 100) / 100 : d * (st.biz.rate || 4100)); }
+    function rLabel() { rLbl.textContent = T('ការប្រាក់មួយថ្ងៃ (', 'Interest a day (') + (cur.get() === 'usd' ? '$' : cur.get() ? '៛' : '?') + ')'; }
     sv(rate, defRate()); rLabel();
     if (cfg.lockRate && st.role !== 'owner') rate.disabled = true;
     // 📏 the interest fills itself from the shop's rules when the principal / currency changes (it can still be changed by hand)
     var touched = false; rate.addEventListener('input', function () { touched = true; });
     function ruleRate() {
-      var p = nv(pr), c = cur.get(), R = st.biz.rate || 4100, k = c === 'usd' ? p * R : p, rs = cfg.rules || [];
+      var p = nv(pr), c = cur.get(), R = st.biz.rate || 4100, k = c === 'usd' ? p * R : p, rs = cfg.rules || []; if (!c) return null;
       var x = rs.filter(function (r) { return k >= Number(r.from || 0) && (!(Number(r.to) > 0) || k < Number(r.to)); })[0]; if (!x || !p) return null;
       var khr = Math.round((x.kind === 'pct' ? k * Number(x.v) / 100 : Number(x.v)) / 100) * 100;
       return c === 'usd' ? Math.round(khr / R * 100) / 100 : khr;
@@ -1255,7 +1267,7 @@ function repairNew() {
       var types = (meta.types || []), pick = [];
       var tb = el('div', 'chips'); types.forEach(function (t) { var b = el('button', 'chip', esc(t)); b.type = 'button'; b.onclick = function () { var i = pick.indexOf(t); if (i >= 0) pick.splice(i, 1); else pick.push(t); b.classList.toggle('on'); }; tb.appendChild(b); }); body.appendChild(tb);
       var more = inp(T('ពិពណ៌នាបន្ថែម', 'More details'));
-      body.appendChild(el('label', '', T('រូបិយប័ណ្ណ', 'Currency'))); var cur = chooser(el('div'), [['khr', '៛'], ['usd', '$']], 'khr'); body.appendChild(cur);
+      body.appendChild(el('label', '', T('រូបិយប័ណ្ណ', 'Currency'))); var cur = chooser(el('div'), [['khr', '៛ ' + T('រៀល', 'Riel')], ['usd', '$ ' + T('ដុល្លារ', 'Dollar')]], ''); body.appendChild(cur);
       var r2 = el('div', 'row2'); body.appendChild(r2); var b1 = el('div'), b2 = el('div'); r2.appendChild(b1); r2.appendChild(b2);
       b1.appendChild(el('label', '', T('តម្លៃជួសជុល', 'Repair price'))); var price = mon(); b1.appendChild(price);
       b2.appendChild(el('label', '', T('កក់មុន', 'Deposit'))); var dep = mon(); b2.appendChild(dep);
