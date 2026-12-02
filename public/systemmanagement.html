@@ -72,6 +72,7 @@
     </div>
 
     <div id="mine"></div>
+    <div id="work"></div>
 
     <a class="card go" href="shop.html"><div class="ic">🛍</div><div style="flex:1"><h3 data-t="r1"></h3><p data-t="r1d"></p><span class="open" data-t="openS"></span></div><div class="arr">›</div></a>
     <a class="card go" href="biz.html"><div class="ic">📱</div><div style="flex:1"><h3 data-t="s1"></h3><p data-t="s1d"></p><span class="open" data-t="openB"></span></div><div class="arr">›</div></a>
@@ -119,11 +120,19 @@
   // Drawn ONCE when both answers are in, and kept in this phone (the next visit shows it at once — the page does not jump).
   var km = lang !== 'en';
   var ST = { approved: km ? '✅ បើក' : '✅ Open', pending: km ? '⏳ កំពុងពិនិត្យ' : '⏳ Being checked', rejected: km ? '⚠️ ត្រូវកែ' : '⚠️ Needs a fix', blocked: km ? '⛔ បិទ' : '⛔ Closed' };
-  function drawMine(rows) {
-    var box = document.getElementById('mine'); box.textContent = '';
-    if (!rows || !rows.length) { box.className = ''; return; }
+  // 🗂 my own systems · 🔧/👥 the shops where I only work (a technician, a helper) — two separate boxes
+  function drawMine(all) {
+    all = all || [];
+    var mine = all.filter(function (x) { return !x.work; }), work = all.filter(function (x) { return x.work; });
+    drawBox('mine', mine, km ? '🗂 ប្រព័ន្ធគ្រប់គ្រងរបស់ខ្ញុំ' : '🗂 My management systems');
+    drawBox('work', work, km ? '🔧 ការងាររបស់ខ្ញុំ' : '🔧 My work');
+    var w = document.getElementById('work'); if (work.length) w.style.marginTop = '14px';
+  }
+  function drawBox(id, rows, title) {
+    var box = document.getElementById(id); box.textContent = '';
+    if (!rows || !rows.filter(function (x) { return !x.head; }).length) { box.className = ''; return; }
     box.className = 'mine';
-    var h = document.createElement('h2'); h.textContent = km ? '🗂 ប្រព័ន្ធគ្រប់គ្រងរបស់ខ្ញុំ' : '🗂 My management systems'; box.appendChild(h);
+    var h = document.createElement('h2'); h.textContent = title; box.appendChild(h);
     rows.forEach(function (x) {
       if (x.head) { var hh = document.createElement('div'); hh.className = 'sub'; hh.style.marginTop = '8px'; hh.textContent = x.head; box.appendChild(hh); return; }
       var a = document.createElement('a'); a.href = x.href;
@@ -147,8 +156,19 @@
       rows.push({ href: 'shop.html?id=' + encodeURIComponent(x.id), icon: '🛍', logo: x.logo, name: (own.length > 1 ? (i + 1) + '. ' : '') + x.name,
         sub: (km ? '🛍 មីនុយ · ' : '🛍 Menu · ') + (ST[x.status] || '') + ' · ' + x.n_items + (km ? ' ផលិតផល · 👁 ' : ' products · 👁 ') + (x.views || 0) });
     });
-    if (z && z.success && z.biz) rows.push({ href: 'biz.html', icon: '📱', name: z.biz.name,
-      sub: (km ? '📱 គ្រប់គ្រងហាង · ' : '📱 Shop management · ') + (z.biz.status && z.biz.status !== 'approved' ? (ST[z.biz.status] || '') : (z.role === 'owner' ? (km ? 'ម្ចាស់' : 'Owner') : (km ? 'បុគ្គលិក' : 'Staff')) + ' · ' + (z.products || []).length + (km ? ' មុខទំនិញ' : ' goods')) });
+    // 📱 shop management: MY shop here · the shops where I only work go to "🔧 My work"
+    var techIds = (z && z.techShops || []).map(function (x) { return x.id; });
+    if (z && z.success && z.biz && z.role === 'owner') rows.push({ href: 'biz.html', icon: '📱', name: z.biz.name,
+      sub: (km ? '📱 គ្រប់គ្រងហាង · ' : '📱 Shop management · ') + (z.biz.status && z.biz.status !== 'approved' ? (ST[z.biz.status] || '') : (km ? 'ម្ចាស់' : 'Owner') + ' · ' + (z.products || []).length + (km ? ' មុខទំនិញ' : ' goods')) });
+    if (z && z.success) {
+      var ownOther = (z.others || []).filter(function (x) { return x.own; });
+      if (z.role !== 'owner') ownOther.forEach(function (x) { rows.push({ href: 'biz.html?biz=' + x.id, icon: '📱', name: x.name, sub: km ? '📱 គ្រប់គ្រងហាង · ម្ចាស់' : '📱 Shop management · Owner' }); });
+      (z.techShops || []).forEach(function (x) { rows.push({ work: true, href: 'biz.html?tech=1&biz=' + x.id, icon: '🔧', name: x.name, sub: km ? '🔧 ជាង · ទូរសព្ទដែលហាងឲ្យខ្ញុំជួសជុល' : '🔧 Technician · phones to repair' }); });
+      var staffShops = [];
+      if (z.biz && z.role === 'staff' && techIds.indexOf(z.biz.id) < 0) staffShops.push({ id: z.biz.id, name: z.biz.name });
+      (z.others || []).forEach(function (x) { if (!x.own && techIds.indexOf(x.id) < 0 && !staffShops.some(function (y) { return y.id === x.id; })) staffShops.push(x); });
+      staffShops.forEach(function (x) { rows.push({ work: true, href: 'biz.html?biz=' + x.id, icon: '👷', name: x.name, sub: km ? '👷 បុគ្គលិក' : '👷 Staff' }); });
+    }
     if (help.length) {
       rows.push({ head: km ? '👥 ហាងដែលខ្ញុំជួយគ្រប់គ្រង' : '👥 Shops I help manage' });
       help.forEach(function (x) { rows.push({ href: 'shop.html?id=' + encodeURIComponent(x.id), icon: '👥', name: x.name, sub: (x.owner ? (km ? 'ម្ចាស់៖ ' : 'Owner: ') + x.owner + ' · ' : '') + x.n_items + (km ? ' ផលិតផល' : ' products') }); });

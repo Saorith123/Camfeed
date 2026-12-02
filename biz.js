@@ -196,7 +196,13 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
   // 👁 the cost prices (and so the profit) — only the owner and staff given "👁 see cost"
   const seeCost = (w) => can(w, 'cost');
   const noCostReport = (r) => { if (!r) return r; ['cost_usd', 'gross_usd', 'profit_usd', 'gift', 'part_cust', 'part_own', 'branches'].forEach((k) => { delete r[k]; }); return r; };
-  const noCostRepair = (w, r) => (r && r.kind === 'internal' && !seeCost(w) ? Object.assign({}, r, { cost: null, base_cost: null }) : r);
+  // 🔒 a technician (no take-in right) never sees the shop's money of a repair: the customer's price, deposit, paid (that is between the shop and the customer)
+  const noCostRepair = (w, r) => {
+    if (!r) return r;
+    let o = r.kind === 'internal' && !seeCost(w) ? Object.assign({}, r, { cost: null, base_cost: null }) : r;
+    if (!can(w, 'repair')) o = Object.assign({}, o, { price: null, deposit: null, paid: null, works: (o.works || []).map((e) => { const x = Object.assign({}, e); delete x.sell; return x; }) });
+    return o;
+  };
   // one guard for every route: signed in, has a shop, has the right
   const OPEN_WHEN_ENDED = ['/api/biz/settings', '/api/biz/features', '/api/biz/plan-request', '/api/biz/member-remove', '/api/biz/branch-request', '/api/biz/branch-new'];
   function route(method, path, perm, fn) {
@@ -1368,6 +1374,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     // technicians with a salary but nothing finished yet are listed too (the owner can pay them)
     if (!onlyMe) members.filter((m) => (m.perms || []).includes('tech') && m.pay && (Number(m.pay.salary) > 0 || m.pay.ext) && !out.find((x) => x.memberId === m.id))
       .forEach((m) => out.push({ name: m.name || '—', memberId: m.id, pay: m.pay, n: 0, price: { khr: 0, usd: 0 }, fee: { khr: 0, usd: 0 }, list: [], owed: { khr: 0, usd: 0 } }));
+    if (!can(w, 'repair')) out.forEach((x) => { delete x.price; x.list.forEach((y) => { delete y.price; }); });   // 🔒 the customer's price: shop only
     res.json({ success: true, techs: out });
   });
   // 💵 paid to a technician: their % (all that is owed, marked paid) and / or the salary — from a wallet, recorded as an expense

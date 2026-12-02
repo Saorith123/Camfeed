@@ -106,6 +106,7 @@ var esc = window.esc;
 var st = { biz: null, role: '', perms: [], bal: null, products: [], today: null, tab: 'home', stockQ: '', stockCat: '', branches: [], branch: null, bizId: null };
 // 🏬 the branch that is open (remembered on this phone)
 try { st.bizId = parseInt(localStorage.getItem('cf_biz_branch'), 10) || null; } catch (e) {}
+try { var qb = parseInt(new URLSearchParams(location.search).get('biz'), 10); if (qb > 0) { st.bizId = qb; localStorage.setItem('cf_biz_branch', String(qb)); } } catch (e) {}   // a link to one shop (🗂 / 🔧 lists)
 function setBranch(id) { st.bizId = id; try { localStorage.setItem('cf_biz_branch', String(id || '')); } catch (e) {} st.tab = 'home'; load(); window.scrollTo({ top: 0 }); }
 document.title = 'CamFeed - ' + T('គ្រប់គ្រងហាង', 'Shop management');
 
@@ -1348,7 +1349,7 @@ function repairDetail(x, meta) {
     var s = RST[x.status] || ['•', x.status];
     var line = function (k, v) { return '<div class="pr" style="cursor:default;padding:7px 0"><div class="tx muted">' + k + '</div><div class="a" style="font-weight:800">' + v + '</div></div>'; };
     body.innerHTML += line(T('ស្ថានភាព', 'Status'), s[0] + ' ' + esc(s[1])) + line(T('ជួសជុល', 'Repair'), esc(x.problem || '—')) +
-      (x.kind === 'customer' ? line(T('អតិថិជន', 'Customer'), esc((x.cust_name || '—') + (x.cust_phone ? ' · ' + x.cust_phone : ''))) + line(T('តម្លៃ', 'Price'), fmt(x.price, x.cur)) + line(T('បានបង់/កក់', 'Paid / deposit'), fmt(x.paid, x.cur)) + line(T('នៅសល់', 'Left to pay'), fmt(Math.max(0, x.price - x.paid), x.cur))
+      (x.kind === 'customer' ? line(T('អតិថិជន', 'Customer'), esc((x.cust_name || '—') + (x.cust_phone ? ' · ' + x.cust_phone : ''))) + (x.price != null ? line(T('តម្លៃ', 'Price'), fmt(x.price, x.cur)) + line(T('បានបង់/កក់', 'Paid / deposit'), fmt(x.paid, x.cur)) + line(T('នៅសល់', 'Left to pay'), fmt(Math.max(0, x.price - x.paid), x.cur)) : '')
         : '') +
       (x.imei ? line('IMEI', esc(x.imei)) : '') + line(T('ទទួល', 'Taken in'), day(x.created_at) + ' · ' + esc(N[x.created_by] || '')) +
       line('🔧 ' + T('ជាង', 'Technician'), x.tech_email ? esc(x.tech_name || N[x.tech_email] || '') : '⏳ ' + ((x.techs || []).length ? (x.techs || []).map(function (e) { return esc(N[e] || ''); }).join(' / ') : T('ជាងណាក៏បាន', 'any technician'))) + (x.done_at ? line('✅ ' + T('រួច', 'Done'), day(x.done_at) + ' · ' + esc(N[x.done_by] || '')) : '') +
@@ -1516,7 +1517,7 @@ function techSheet() {
         var c = el('div', 'card'); c.style.margin = '10px 0'; var pay = t.pay || {};
         c.innerHTML = '<div class="h">🔧 ' + esc(t.name) + '</div><div class="muted">' + (pay.pct ? pay.pct + '% ' + T('ក្នុងមួយការជួសជុល', 'of each repair') : '') + (pay.pct && pay.salary ? ' · ' : '') + (pay.salary ? T('ប្រាក់ខែ ', 'salary ') + fmt(pay.salary, pay.cur || 'usd') : '') + (pay.ext ? (pay.pct || pay.salary ? ' · ' : '') + T('🏍 ជាងខាងក្រៅ (គ្រឿង + ឈ្នួល)', '🏍 Outside technician (parts + labour)') : '') + (!pay.pct && !pay.salary && !pay.ext ? T('មិនទាន់កំណត់ប្រាក់ជាង', 'No pay set') : '') + '</div>' +
           '<div class="stat" style="margin-top:8px"><div>' + T('ជួសជុលរួច', 'Finished') + '<b>' + t.n + T(' គ្រឿង', '') + '</b></div>' +
-          '<div>' + T('តម្លៃជួសជុល', 'Repair money') + '<b>' + fmt(t.price.khr, 'khr') + '</b>' + (t.price.usd ? fmt(t.price.usd, 'usd') : '') + '</div>' +
+          (t.price ? '<div>' + T('តម្លៃជួសជុល', 'Repair money') + '<b>' + fmt(t.price.khr, 'khr') + '</b>' + (t.price.usd ? fmt(t.price.usd, 'usd') : '') + '</div>' : '') +
           (pay.pct || t.owed.khr || t.owed.usd || !pay.ext ? '<div>' + T('💵 ជំពាក់ជាង (%)', '💵 Owed (%)') + '<b class="' + (t.owed.khr || t.owed.usd ? 'minus' : '') + '">' + fmt(t.owed.khr, 'khr') + '</b>' + (t.owed.usd ? fmt(t.owed.usd, 'usd') : '') + '</div>' : '') +
           (t.extOwed ? '<div>' + T('🏍 ហាងជំពាក់ (គ្រឿង + ឈ្នួល)', '🏍 Owed (parts + labour)') + '<b class="' + (t.extOwed.khr || t.extOwed.usd ? 'minus' : '') + '">' + fmt(t.extOwed.khr, 'khr') + '</b>' + (t.extOwed.usd ? fmt(t.extOwed.usd, 'usd') : '') + '</div>' : '') + '</div>' +
           t.list.map(function (x) { return '<div class="muted" style="margin-top:4px">' + day(x.at) + ' · #' + x.id + ' ' + esc(x.model) + (x.problem ? ' · ' + esc(x.problem) : '') + (Number(x.price) ? ' · ' + fmt(x.price, x.cur) : '') + (Number(x.fee) ? ' · 👷 ' + fmt(x.fee, x.cur) + (x.paid ? ' ✅' : '') : '') + '</div>'; }).join('');
