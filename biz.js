@@ -1086,9 +1086,15 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     const r = (await pool.query(sql + ' ORDER BY id DESC LIMIT 300', params)).rows;
     const counts = (await pool.query(`SELECT status, COUNT(*)::int AS n FROM biz_repairs WHERE biz_id = $1 GROUP BY status`, [w.biz.id])).rows;
     const techs = (await pool.query("SELECT email, name FROM biz_members WHERE biz_id = $1 AND perms ? 'tech' ORDER BY id", [w.biz.id])).rows;
-    const nm = await names(r.map((x) => x.tech_email).concat(r.map((x) => x.created_by), r.map((x) => x.done_by), r.map((x) => x.picked_by), techs.map((x) => x.email), [].concat(...r.map((x) => x.techs || []))).filter(Boolean));
-    res.json({ success: true, repairs: r.map((x) => noCostRepair(w, x)), counts, types: (w.biz.repair_types && w.biz.repair_types.length ? w.biz.repair_types : DEF_REP),
-      techs: techs.map((x) => ({ email: x.email, name: x.name || nm[x.email] || '—' })), me: norm(me), names: nm });
+    const mem = (await pool.query('SELECT email, name FROM biz_members WHERE biz_id = $1', [w.biz.id])).rows;
+    const nm0 = await names(r.map((x) => x.tech_email).concat(r.map((x) => x.created_by), r.map((x) => x.done_by), r.map((x) => x.picked_by), techs.map((x) => x.email), [].concat(...r.map((x) => x.techs || []))).filter(Boolean));
+    // a name for every e-mail: CamFeed name → the name in the staff list → the start of the e-mail (never blank)
+    const nm = new Proxy(nm0, { get: (o, k) => (typeof k !== 'string' ? o[k] : o[k] || ((mem.find((m) => norm(m.email) === norm(k)) || {}).name) || o[norm(k)] || (k.includes('@') ? k.split('@')[0] : k)) });
+    const full = {}; r.forEach((x) => [x.tech_email, x.created_by, x.done_by, x.picked_by].concat(x.techs || []).filter(Boolean).forEach((e) => { full[e] = nm[e]; })); techs.forEach((t) => { full[t.email] = nm[t.email]; });
+    // 🔧 mine: may this person work on it (the take-in right · theirs · not taken yet)
+    const mine = (x) => can(w, 'repair') || !x.tech_email || norm(x.tech_email) === norm(me);
+    res.json({ success: true, repairs: r.map((x) => Object.assign(noCostRepair(w, x), { mine: mine(x), tech_name: x.tech_email ? nm[x.tech_email] : '' })), counts, types: (w.biz.repair_types && w.biz.repair_types.length ? w.biz.repair_types : DEF_REP),
+      techs: techs.map((x) => ({ email: x.email, name: x.name || nm[x.email] || '—' })), me: norm(me), names: full });
   });
   route('post', '/api/biz/repair-new', 'repair', async (req, res, w, me, b) => {
     if (!feats(w.biz).repair) return res.status(400).json({ success: false, msg: 'ម្ចាស់ហាងមិនទាន់បើកមុខងារជួសជុលទេ' });
@@ -1141,6 +1147,8 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     if (to === 'cancel') await pool.query('UPDATE biz_repairs SET tech_fee = 0 WHERE id = $1 AND NOT tech_paid', [r.id]);
     if (to === 'cancel') tellExt(w, me, extOf(r.works), '⚠️ ការជួសជុល #' + r.id + ' ' + r.model + ' ត្រូវបានបោះបង់។ ថ្លៃគ្រឿង + ឈ្នួលដែលអ្នកបានកត់ នៅតែជាលុយដែលហាងជំពាក់អ្នក។');
     if (to === 'done' && r.kind === 'customer') tellOwner(w, me, '✅ ជួសជុលរួច ' + r.model + (r.cust_name ? ' · ' + r.cust_name : ''));
+    if (to === 'repairing') tellOwner(w, me, '🔧 បានទទួលធ្វើ #' + r.id + ' ' + r.model);
+    if (to === 'repairing' && r.created_by && ![norm(me), norm(w.biz.owner_email)].includes(norm(r.created_by))) sendNotice(norm(me), r.created_by, '🏪 ' + w.biz.name + '\n🔧 ទូរសព្ទ #' + r.id + ' ' + r.model + ' មានជាងទទួលធ្វើហើយ').catch(() => {});
     res.json({ success: true, repair: noCostRepair(w, r) });
   });
   route('post', '/api/biz/repair-pick', 'repair', async (req, res, w, me, b) => {         // 📦 the customer took the phone and paid what was left
@@ -1176,6 +1184,18 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
   });
   // 🛠 a repair done on it: what, and what it cost (paid from a wallet, or not: e.g. our own technician / parts we had)
   //    shop phone → the cost goes into the phone's real cost · customer phone → it is an expense of the repair
+  // 🔔 a notice about repair #id was tapped: which of my shops is it in?
+  app.get('/api/biz/repair-find', async (req, res) => {
+    const me = req.authEmail; if (!me) return res.status(401).json({ success: false });
+    try {
+      await ensure();
+      const r = (await pool.query('SELECT biz_id FROM biz_repairs WHERE id = $1', [parseInt(req.query.id, 10)])).rows[0];
+      if (!r) return res.json({ success: false });
+      const w = await who(me, r.biz_id);
+      if (!w.biz || w.biz.id !== r.biz_id || !(can(w, 'repair') || can(w, 'tech'))) return res.json({ success: false });
+      res.json({ success: true, bizId: r.biz_id });
+    } catch (e) { res.status(500).json({ success: false }); }
+  });
   // 🔁 change the technician of a phone (not finished yet): both are told
   route('post', '/api/biz/repair-assign', 'repair', async (req, res, w, me, b) => {
     const r = (await pool.query("SELECT * FROM biz_repairs WHERE id = $1 AND biz_id = $2 AND status IN ('waiting', 'repairing')", [parseInt(b.id, 10), w.biz.id])).rows[0];

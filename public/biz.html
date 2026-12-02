@@ -1310,6 +1310,10 @@ function repairNew() {
     });
   });
 }
+// 🔔 open one repair by its number (from a notice, or after taking it)
+function openRepair(id) {
+  api('/api/biz/repairs?f=all').then(function (m) { var y = (m.repairs || []).filter(function (z) { return z.id === id; })[0]; if (y) repairDetail(y, m); else toast(T('រកទូរសព្ទនេះមិនឃើញ', 'Phone not found'), false); });
+}
 function repairDetail(x, meta) {
   var N = meta.names || {};
   sheet('🛠 ' + x.model + ' · #' + x.id, function (body, close) {
@@ -1319,7 +1323,7 @@ function repairDetail(x, meta) {
       (x.kind === 'customer' ? line(T('អតិថិជន', 'Customer'), esc((x.cust_name || '—') + (x.cust_phone ? ' · ' + x.cust_phone : ''))) + line(T('តម្លៃ', 'Price'), fmt(x.price, x.cur)) + line(T('បានបង់/កក់', 'Paid / deposit'), fmt(x.paid, x.cur)) + line(T('នៅសល់', 'Left to pay'), fmt(Math.max(0, x.price - x.paid), x.cur))
         : '') +
       (x.imei ? line('IMEI', esc(x.imei)) : '') + line(T('ទទួល', 'Taken in'), day(x.created_at) + ' · ' + esc(N[x.created_by] || '')) +
-      line('🔧 ' + T('ជាង', 'Technician'), x.tech_email ? esc(N[x.tech_email] || '') : '⏳ ' + ((x.techs || []).length ? (x.techs || []).map(function (e) { return esc(N[e] || ''); }).join(' / ') : T('ជាងណាក៏បាន', 'any technician'))) + (x.done_at ? line('✅ ' + T('រួច', 'Done'), day(x.done_at) + ' · ' + esc(N[x.done_by] || '')) : '') +
+      line('🔧 ' + T('ជាង', 'Technician'), x.tech_email ? esc(x.tech_name || N[x.tech_email] || '') : '⏳ ' + ((x.techs || []).length ? (x.techs || []).map(function (e) { return esc(N[e] || ''); }).join(' / ') : T('ជាងណាក៏បាន', 'any technician'))) + (x.done_at ? line('✅ ' + T('រួច', 'Done'), day(x.done_at) + ' · ' + esc(N[x.done_by] || '')) : '') +
       (x.picked_at ? line('📦 ' + T('យក', 'Collected'), day(x.picked_at) + ' · ' + esc(N[x.picked_by] || '')) : '') + (x.note ? '<div class="muted">📝 ' + esc(x.note) + '</div>' : '');
     // 🛠 what was repaired, each with its cost → the phone's real cost (shop phone) or the repair's profit (customer phone)
     var works = x.works || [], wsum = works.reduce(function (s, k) { return s + Number(k.amount || 0); }, 0);
@@ -1328,11 +1332,13 @@ function repairDetail(x, meta) {
       var base = x.base_cost != null ? Number(x.base_cost) : Number(x.cost) - wsum;
       body.innerHTML += line(T('📦 ថ្លៃដើមមុនជួសជុល', '📦 Cost before repair'), fmt(base, x.cur)) + line('<b>' + T('✅ ថ្លៃដើមពិតនៃទូរសព្ទ', '✅ Real cost of the phone') + '</b>', '<span style="color:#0f766e">' + fmt(x.cost, x.cur) + '</span>');
     } else if (x.kind !== 'internal' && works.length && Number(x.price)) body.innerHTML += line('<b>' + T('💹 ចំណេញពីការជួសជុល', '💹 Profit on this repair') + '</b>', fmt(Number(x.price) - Number(x.cost), x.cur));
-    async function to(st2, extra) { var r = await api('/api/biz/repair-status', Object.assign({ id: x.id, to: st2 }, extra || {})); if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); close(); toast('✅', true); draw(); }
-    var mine = can('repair') || !x.tech_email || x.tech_email === meta.me;
+    async function to(st2, extra) { var r = await api('/api/biz/repair-status', Object.assign({ id: x.id, to: st2 }, extra || {})); if (!r.success) return toast(r.msg || T('មិនបាន', 'Failed'), false); close(); toast(st2 === 'repairing' ? T('✅ អ្នកបានទទួលធ្វើ · ឥឡូវកត់ការជួសជុលបាន', '✅ It is yours · now record the repairs') : '✅', true); draw();
+      if (st2 === 'repairing') openRepair(x.id); }
+    var mine = x.mine != null ? x.mine : (can('repair') || !x.tech_email || x.tech_email === meta.me);
+    var tName = x.tech_name || N[x.tech_email] || '';
     if (mine && (can('tech') || can('repair')) && ['waiting', 'repairing', 'done'].indexOf(x.status) >= 0) { var bw = el('button', 'btn g', T('➕ កត់ការជួសជុល (អ្វី · ថ្លៃ)', '➕ Record repairs (what · cost)')); bw.onclick = function () { close(); workSheet(x, meta); }; body.appendChild(bw); }
     // 🔧 a technician: only theirs, or offered to them and not taken yet
-    if (!mine) body.appendChild(el('div', 'banner', '🔧 ' + esc(N[x.tech_email] || '') + T(' កំពុងធ្វើទូរសព្ទនេះ', ' is working on this phone')));
+    if (!mine) body.appendChild(el('div', 'banner', '🔧 ' + esc(tName) + T(' កំពុងធ្វើទូរសព្ទនេះ', ' is working on this phone')));
     if (can('repair') && (meta.techs || []).length && (x.status === 'waiting' || x.status === 'repairing')) {   // 🔁 change the technician
       body.appendChild(el('label', '', T('🔁 ប្ដូរជាង', '🔁 Change technician')));
       body.appendChild(chooser(el('div'), [['', '👥 ' + T('ជាងណាក៏បាន', 'Any')]].concat(meta.techs.map(function (t) { return [t.email, '🔧 ' + (t.name || '—')]; })), x.tech_email || '', async function (v) {
@@ -1612,7 +1618,13 @@ async function load() {
   if (st.tab === 'stock' && st.ext) st.tab = 'home';
   draw();
 }
-load();
+// 🔔 opened from a notice: biz.html?repair=12 → that shop, the 🛠 page, that phone
+(async function () {
+  var rid = 0; try { rid = parseInt(new URLSearchParams(location.search).get('repair'), 10) || 0; } catch (e) {}
+  if (rid) { var f = await api('/api/biz/repair-find?id=' + rid); if (f.success && f.bizId) { st.bizId = f.bizId; try { localStorage.setItem('cf_biz_branch', String(f.bizId)); } catch (e) {} st.tab = 'repair'; } }
+  await load();
+  if (rid && st.biz && st.tab === 'repair') openRepair(rid);
+})();
 })();
 </script>
 </body>
