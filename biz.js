@@ -1072,12 +1072,13 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     if (!to) return res.status(400).json({ success: false });
     if (to === 'cancel' ? !can(w, 'repair') : !(can(w, 'tech') || can(w, 'repair'))) return res.status(403).json({ success: false, error: 'perm', msg: 'អ្នកមិនមានសិទ្ធិធ្វើការនេះទេ' });
     const from = { repairing: ['waiting'], done: ['waiting', 'repairing'], cancel: ['waiting', 'repairing', 'done'], waiting: ['repairing', 'done'] }[to];
-    const r = (await pool.query(`UPDATE biz_repairs SET status = $1,
-        started_at = CASE WHEN $1 = 'repairing' THEN NOW() ELSE started_at END,
-        tech_email = CASE WHEN $1 IN ('repairing', 'done') AND tech_email IS NULL THEN $2 ELSE tech_email END,
-        done_at = CASE WHEN $1 = 'done' THEN NOW() ELSE done_at END, done_by = CASE WHEN $1 = 'done' THEN $2 ELSE done_by END,
-        cost = CASE WHEN $1 = 'done' AND $6::numeric IS NOT NULL THEN cost + $6::numeric ELSE cost END,
-        note = CASE WHEN $5 <> '' THEN LEFT(note || ' · ' || $5, 300) ELSE note END
+    // (every $n typed: Postgres refused text vs varchar for the same $n — «✅ repaired» failed)
+    const r = (await pool.query(`UPDATE biz_repairs SET status = $1::text,
+        started_at = CASE WHEN $1::text = 'repairing' THEN NOW() ELSE started_at END,
+        tech_email = CASE WHEN $1::text IN ('repairing', 'done') AND tech_email IS NULL THEN $2::text ELSE tech_email END,
+        done_at = CASE WHEN $1::text = 'done' THEN NOW() ELSE done_at END, done_by = CASE WHEN $1::text = 'done' THEN $2::text ELSE done_by END,
+        cost = CASE WHEN $1::text = 'done' AND $6::numeric IS NOT NULL THEN cost + $6::numeric ELSE cost END,
+        note = CASE WHEN $5::text <> '' THEN LEFT(note || ' · ' || $5::text, 300) ELSE note END
       WHERE id = $3 AND biz_id = $4 AND status = ANY($7::text[]) RETURNING *`,
       [to, norm(me), parseInt(b.id, 10), w.biz.id, clip(b.note, 200), b.parts != null && b.parts !== '' && !isNaN(money(b.parts)) ? money(b.parts) : null, from])).rows[0];
     if (!r) return res.status(400).json({ success: false, msg: 'ស្ថានភាពបានប្ដូររួចហើយ' });
