@@ -1297,7 +1297,7 @@ function repairPage(a) {
         '<div class="sb">' + esc(s[1]) + ' · ' + day(x.created_at) + ' · #' + x.id + '</div></div>' +
         (x.kind === 'customer' && Number(x.price) ? '<div class="a"><b>' + fmt(x.price, x.cur) + '</b></div>' : ''));
       row.onclick = function () { repairDetail(x, r); }; box.appendChild(row);
-      if (x.status === 'waiting' && !x.tech_email && can('tech') && x.mine !== false) {   // 🔧 take it right from the list
+      if (x.status === 'waiting' && !x.tech_email && st.role === 'staff' && st.perms.indexOf('tech') >= 0 && x.mine !== false) {   // 🔧 take it right from the list (technicians only — not the owner / the front desk)
         var tk = el('button', 'btn', T('🔧 ទទួលធ្វើទូរសព្ទនេះ', '🔧 Take this phone')); tk.style.cssText = 'margin:-4px 0 12px;padding:10px';
         tk.onclick = async function (e) { e.stopPropagation(); tk.disabled = true; var rr = await api('/api/biz/repair-status', { id: x.id, to: 'repairing' }); tk.disabled = false;
           if (!rr.success) return toast(rr.msg || T('មិនបាន', 'Failed'), false); toast(T('✅ អ្នកបានទទួលធ្វើ · ឥឡូវកត់ការជួសជុលបាន', '✅ It is yours · now record the repairs'), true); draw(); openRepair(x.id); };
@@ -1668,6 +1668,9 @@ async function load() {
   if (rid) { var f = await api('/api/biz/repair-find?id=' + rid); if (f.success && f.bizId) { st.bizId = f.bizId; try { localStorage.setItem('cf_biz_branch', String(f.bizId)); } catch (e) {} st.tab = 'repair'; } }
   await load();
   if (TECH_URL && !rid && st.biz && !(st.role === 'staff' && can('tech')) && (st.techShops || []).length) { setBranch(st.techShops[0].id); return; }
+  // 📱 "Shop management" card = MY OWN shop: my shop if I have one, else the form to open one (never the shop I only work in)
+  var OWN = false; try { OWN = new URLSearchParams(location.search).get('own') === '1'; } catch (e) {}
+  if (OWN && st.biz && st.role === 'staff') { var mine = (st.others || []).filter(function (x) { return x.own; })[0]; if (mine) { setBranch(mine.id); return; } st.makeOwn = true; draw(); return; }
   if (rid && st.biz && (st.tab === 'repair' || techMode())) openRepair(rid);
 })();
 })();
