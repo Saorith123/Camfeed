@@ -1228,6 +1228,15 @@ async function pawnDetail(id) {
       return '<div class="muted" style="padding:4px 0">' + day(x.at) + ' · ' + (x.kind === 'redeem' ? T('🔓 លស់ ', '🔓 redeemed ') : T('💵 ការប្រាក់ ', '💵 interest ')) + fmt(x.amount, p.cur) + (x.days_added ? ' · +' + x.days_added + T(' ថ្ងៃ → ', ' days → ') + dmy(x.due_after) : '') + ' · ' + esc(N[x.actor_email] || '') + '</div>'; }).join('');
     h += '<div class="muted" style="margin-top:6px">' + T('ទទួលដោយ ', 'Taken by ') + esc(N[p.created_by] || '—') + '</div>';
     body.innerHTML += h;
+    // ⚠️ an old mistake: a riel number on a $ pawn (6000 a day on $150…) — shown in red, one tap to correct (the owner)
+    if (p.status === 'open' && Number(p.rate) > Number(p.principal) * 0.1) {
+      var R = st.biz.rate || 4100, fix = p.cur === 'usd' ? Math.round(Number(p.rate) / R * 100) / 100 : Math.round(Number(p.rate) * R / 100) * 100;
+      var wb = el('div', 'banner e', '⚠️ ' + T('ការប្រាក់មួយថ្ងៃ ', 'Interest a day ') + fmt(p.rate, p.cur) + T(' ខុសហើយ (ធំជាងប្រាក់ដើម ', ' is wrong (more than the loan ') + fmt(p.principal, p.cur) + ')។ ' + T('ប្រហែលជាដាក់ ', 'It was probably ') + fmt(p.rate, p.cur === 'usd' ? 'khr' : 'usd') + T(' = ', ' = ') + fmt(fix, p.cur) + '។');
+      wb.style.marginBottom = '10px'; var top = body.firstChild; body.insertBefore(wb, top);
+      if (st.role === 'owner') { var fb = el('button', 'btn', T('✅ កែជា ', '✅ Correct to ') + fmt(fix, p.cur) + T(' មួយថ្ងៃ', ' a day')); fb.style.marginBottom = '10px'; body.insertBefore(fb, top);
+        fb.onclick = function () { api('/api/biz/pawn-rate', { pawnId: p.id, rate: fix }).then(function (x) { if (!x.success) return toast(x.msg || T('មិនបាន', 'Failed'), false); close(); toast(T('✅ បានកែការប្រាក់', '✅ Interest corrected'), true); load(); pawnDetail(p.id); }); }; }
+      else body.insertBefore(el('div', 'muted', T('សូមប្រាប់ម្ចាស់ហាងឲ្យកែ។', 'Please ask the owner to correct it.')), top);
+    }
     if (p.status !== 'open') return;
     var wl = el('div'); body.appendChild(el('label', '', T('លុយចូលកាបូប', 'Money into'))); chooser(wl, [['cash', WAL.cash], ['bank', WAL.bank]], 'cash'); body.appendChild(wl);
     // 💵 pay interest → the due day moves on
