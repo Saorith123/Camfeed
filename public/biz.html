@@ -270,17 +270,20 @@ function sellSheet() {
       var wcBox = el('div');
       function setAmount() { var c = wc.c.get(), q = p.track_imei ? (chosen.length || qty) : qty; sv(amount, q ? conv(Number(p.price) * q, p.cur, c) : ''); }
       if (p.track_imei) {
-        form.appendChild(el('label', '', T('ជ្រើស IMEI គ្រឿងដែលលក់', 'Choose the IMEI sold')));
+        var bL = el('label', '', T('ជ្រើស IMEI គ្រឿងដែលលក់', 'Choose the IMEI sold')); form.appendChild(bL);
         var box = el('div', 'imeis', '…'); form.appendChild(box);
         var u = await api('/api/biz/units?productId=' + p.id); box.textContent = '';
         (u.imeis || []).forEach(function (im) { var l = el('label', '', '<input type="checkbox" value="' + esc(im) + '"> ' + esc(im)); l.querySelector('input').onchange = function () { chosen = [].map.call(box.querySelectorAll('input:checked'), function (x) { return x.value; }); setAmount(); }; box.appendChild(l); });
-        if (!(u.imeis || []).length) box.appendChild(el('div', 'muted', T('គ្មាន IMEI ក្នុងស្តុក', 'No IMEI in stock')));
+        var noList = !(u.imeis || []).length;
+        if (noList && u.noImei > 0) { bL.remove(); box.remove(); }          // no IMEI written for any piece: just how many (no IMEI words)
+        else if (noList) box.appendChild(el('div', 'muted', T('គ្មាន IMEI ក្នុងស្តុក', 'No IMEI in stock')));
         if (u.noImei > 0) {   // pieces put in without an IMEI: sold by number
-          form.appendChild(el('label', '', T('ឬលក់គ្រឿងគ្មាន IMEI (នៅសល់ ', 'or sell pieces without IMEI (left ') + u.noImei + ')'));
+          form.appendChild(el('label', '', noList ? T('📦 ចំនួនលក់ (នៅសល់ ', '📦 How many (left ') + u.noImei + ')' : T('ឬលក់គ្រឿងដែលមិនបានកត់ IMEI (នៅសល់ ', 'or sell pieces with no IMEI written (left ') + u.noImei + ')'));
           var s2 = el('div', 'stp'), m2 = el('button', '', '−'), n2 = el('input'), p2 = el('button', '', '+'); n2.type = 'number'; n2.value = 0; m2.type = p2.type = 'button';
           var set2 = function (v) { qty = Math.max(0, Math.min(u.noImei, v)); n2.value = qty; if (qty) { chosen = []; [].forEach.call(box.querySelectorAll('input:checked'), function (x) { x.checked = false; }); } setAmount(); };
           m2.onclick = function () { set2(qty - 1); }; p2.onclick = function () { set2(qty + 1); }; n2.oninput = function () { set2(parseInt(n2.value, 10) || 0); };
           s2.appendChild(m2); s2.appendChild(n2); s2.appendChild(p2); form.appendChild(s2); qty = 0;
+          if (noList) { qty = 1; n2.value = 1; }                              // only pieces by number: 1 to start, like other goods
           box.addEventListener('change', function () { if (chosen.length) { qty = 0; n2.value = 0; } });
         } else qty = 0;
       } else {
