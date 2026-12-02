@@ -1102,7 +1102,10 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9, $10, $11, $12) RETURNING *`,
       [w.biz.id, clip(b.cust_name, 80), clip(b.cust_phone, 30), model, String(b.imei || '').replace(/\D/g, '').slice(0, 20), clip(b.problem, 300), price, cur, deposit, tech ? tech.email : null, clip(b.note, 300), norm(me)])).rows[0];
     if (ok.length) await pool.query('UPDATE biz_repairs SET techs = $1::jsonb WHERE id = $2', [JSON.stringify(ok), r.id]);
-    ok.forEach((e) => { if (e !== norm(me)) sendNotice(norm(me), e, '🏪 ' + w.biz.name + '\n🛠 ' + (ok.length === 1 ? 'ទូរសព្ទថ្មីសម្រាប់អ្នក' : 'ទូរសព្ទថ្មី (ជាងណាទទួលធ្វើមុនក៏បាន)') + ' · #' + r.id + ' ' + model).catch(() => {}); });
+    // 🔔 the technicians are told: the ticked ones — or, none ticked, every technician of the shop
+    const tell = ok.length ? ok : (await pool.query("SELECT email FROM biz_members WHERE biz_id = $1 AND perms ? 'tech'", [w.biz.id])).rows.map((x) => x.email);
+    const what = clip(b.problem, 120);
+    tell.forEach((e) => { if (e !== norm(me)) sendNotice(norm(me), e, '🏪 ' + w.biz.name + '\n🛠 ' + (ok.length === 1 ? 'ទូរសព្ទថ្មីសម្រាប់អ្នក' : 'ទូរសព្ទថ្មី · ជាងណាទទួលធ្វើមុនក៏បាន') + ' · #' + r.id + ' ' + model + (what ? ' · ' + what : '')).catch(() => {}); });
     if (deposit > 0) await addTx(w, me, { kind: 'repair', wallet: WALLETS.includes(b.wallet) ? b.wallet : 'cash', cur, amount: deposit, note: 'កក់ជួសជុល #' + r.id + ' ' + model });
     res.json({ success: true, repair: noCostRepair(w, r) });
   });
