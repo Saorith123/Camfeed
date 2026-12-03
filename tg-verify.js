@@ -65,7 +65,16 @@ module.exports = function ({ app, pool, baseUrl }) {
   setTimeout(() => { ensure().then(hook).catch((e) => console.error('[tg-verify] start:', e.message)); }, 25 * 1000);
 
   const send = (chat_id, text, extra) => api('sendMessage', Object.assign({ chat_id, text, disable_web_page_preview: true }, extra || {}));
-  const shareKb = { keyboard: [[{ text: '📱 ចែករំលែកលេខទូរស័ព្ទ / Share my phone number', request_contact: true }]], resize_keyboard: true, one_time_keyboard: true };
+  // (362) the button stays shown under the chat (not folded away), and the writing box itself says to tap it
+  const shareKb = { keyboard: [[{ text: '📱 ចែករំលែកលេខទូរស័ព្ទ (ចុចទីនេះ)', request_contact: true }]], resize_keyboard: true, one_time_keyboard: false, is_persistent: true,
+    input_field_placeholder: '👇 ចុច «📱 ចែករំលែកលេខទូរស័ព្ទ» ខាងក្រោម' };
+  // (362) many did not see the button (it is where one types) and sent /start again and again: plain steps, and the button again
+  const HOWTO = '📱 របៀបបញ្ជាក់លេខ (ងាយណាស់ មិនចាំបាច់វាយអ្វីទេ)៖\n\n'
+    + '1️⃣ ចុចប៊ូតុងឈ្មោះ «📱 ចែករំលែកលេខទូរស័ព្ទ» នៅខាងក្រោមបំផុតនៃអេក្រង់ (ត្រង់កន្លែងវាយអក្សរ)\n'
+    + '2️⃣ មានផ្ទាំងលោតឡើង → ចុច «OK» ឬ «Share» / «ចែករំលែក»\n'
+    + '3️⃣ រួចហើយ! ត្រឡប់ទៅ CamFeed វិញ\n\n'
+    + '👇👇👇\n\n'
+    + 'How to confirm: 1) tap the button at the very bottom of the screen, 2) tap OK / Share, 3) go back to CamFeed.';
   const noKb = { remove_keyboard: true };
   const digits = (s) => String(s || '').replace(/\D/g, '');
 
@@ -84,7 +93,7 @@ module.exports = function ({ app, pool, baseUrl }) {
         const r = (await pool.query(`UPDATE phone_tg_requests SET chat_id = $2 WHERE token = $1 AND status = 'wait'
           AND created_at > NOW() - INTERVAL '${WAIT_MINUTES} minutes' RETURNING phone`, [st[1], chat])).rows[0];
         if (!r) { await send(chat, '❌ តំណនេះផុតកំណត់ហើយ។ សូមត្រឡប់ទៅ CamFeed ហើយចុច "បញ្ជាក់តាម Telegram" ម្ដងទៀត។\n\nThis link has expired. Please go back to CamFeed and try again.', { reply_markup: noKb }); return; }
-        await send(chat, '👋 សូមស្វាគមន៍មកកាន់ CamFeed!\n\nដើម្បីបញ្ជាក់លេខទូរស័ព្ទរបស់អ្នក សូមចុចប៊ូតុង 📱 ខាងក្រោម។\n\nTo confirm your phone number, tap the 📱 button below.', { reply_markup: shareKb });
+        await send(chat, '👋 សូមស្វាគមន៍មកកាន់ CamFeed!\n\n' + HOWTO, { reply_markup: shareKb });
         return;
       }
 
@@ -107,6 +116,14 @@ module.exports = function ({ app, pool, baseUrl }) {
         return;
       }
 
+      // (362) anything else while a CamFeed request is waiting (/start again, the number typed by hand, a word…): the steps + the button again
+      const wt = (await pool.query(`SELECT 1 FROM phone_tg_requests WHERE chat_id = $1 AND status = 'wait'
+        AND created_at > NOW() - INTERVAL '${WAIT_MINUTES} minutes' LIMIT 1`, [chat])).rows[0];
+      if (wt) {
+        const typedNo = digits(m.text).length >= 8;
+        await send(chat, (typedNo ? '✋ មិនចាំបាច់វាយលេខទេ។ ' : '✋ ') + 'សូមចុចប៊ូតុង «📱 ចែករំលែកលេខទូរស័ព្ទ» នៅខាងក្រោមបំផុតនៃអេក្រង់ 👇\n\n' + HOWTO, { reply_markup: shareKb });
+        return;
+      }
       // anything else
       await send(chat, '📱 Bot នេះប្រើសម្រាប់តែបញ្ជាក់លេខទូរស័ព្ទ ពេលចុះឈ្មោះ CamFeed ប៉ុណ្ណោះ។ សូមចាប់ផ្ដើមពី camfeedkh.com ឬកម្មវិធី CamFeed។\n\nThis bot only confirms phone numbers for CamFeed sign-up. Please start in CamFeed.');
     } catch (e) { console.error('[tg-verify] hook:', e.message); }

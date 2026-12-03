@@ -180,7 +180,7 @@
                 <button type="button" class="wizard-back-btn" onclick="showLoginForm()">
                     <span>←</span> <span id="btnBackToLogin">Back</span>
                 </button>
-                <span style="font-size: 12px; color: #65676b; font-weight: 600;">Step 1 / 2</span>
+                <span id="stepOne" style="font-size: 12px; color: #65676b; font-weight: 600;">Step 1 / 2</span>
             </div>
 
             <h3 id="regTitle" style="margin-top: 0; color: #1c1e21; text-align: center; margin-bottom: 4px;">Sign Up</h3>
@@ -636,6 +636,7 @@
             contactTg: '💬 Contact admin on Telegram @Camfeed',
                 phoneResetNote: 'Enter the phone number you registered. For a number outside Cambodia, start with + and your country code (for example +66 81 234 5678).',
                 phoneHint: 'Phone number: choose your country below, or start with + and your country code (for example +66 81 234 5678).',
+                phoneHintTg: '⚠️ This number MUST be the number of the Telegram account on THIS phone.\n\nHow it works:\n1. Type your Telegram number and fill in the form\n2. Tap Next → tap "📱 Open Telegram"\n3. In Telegram, tap the button at the very bottom "📱 Share my phone number", then OK\n4. Come back to CamFeed — done',
                 descPhone: (m) => `We sent a 6-digit code to your Telegram (${m}). Open Telegram and enter the code below.`
             },
             km: {
@@ -656,6 +657,7 @@
             contactTg: '💬 ទាក់ទង admin តាម Telegram @Camfeed',
                 phoneResetNote: 'បញ្ចូលលេខទូរស័ព្ទដែលអ្នកបានចុះឈ្មោះ។ បើលេខនៅក្រៅកម្ពុជា សូមចាប់ផ្តើមដោយ + និងលេខកូដប្រទេស (ឧ. +66 81 234 5678)។',
                 phoneHint: 'លេខទូរស័ព្ទ៖ ជ្រើសរើសប្រទេសខាងក្រោម ឬចាប់ផ្តើមដោយ + និងលេខកូដប្រទេស (ឧ. +66 81 234 5678)។',
+                phoneHintTg: '⚠️ លេខនេះ ត្រូវតែដូចលេខ Telegram របស់អ្នក ដែលកំពុងប្រើក្នុងទូរស័ព្ទនេះ។\n\nរបៀបចុះឈ្មោះ៖\n1. វាយលេខ Telegram របស់អ្នក ហើយបំពេញព័ត៌មានផ្សេងៗ\n2. ចុច «បន្ទាប់» → ចុច «📱 បើក Telegram»\n3. ក្នុង Telegram ចុចប៊ូតុងខាងក្រោមបំផុត «📱 ចែករំលែកលេខទូរស័ព្ទ» រួចចុច OK\n4. ត្រឡប់មក CamFeed វិញ — រួចរាល់',
                 descPhone: (m) => `យើងបានផ្ញើលេខកូដ 6 ខ្ទង់ទៅ Telegram របស់អ្នក (${m})។ សូមបើក Telegram រួចបញ្ចូលលេខកូដខាងក្រោម។`
             }
         };
@@ -1097,8 +1099,8 @@
         let tgVisible = function () {};
         async function tgVerifyFlow(o) {   // o = { phone, country, purpose, turnstileToken, msg (element), onDone(phoneToken) }
             const km = (localStorage.getItem('camfeed_lang') || 'km') === 'km';
-            const T = km ? { title: 'បញ្ជាក់លេខទូរស័ព្ទតាម Telegram', desc: (p) => 'លេខ ' + p + '\n\n1. ចុចប៊ូតុងខាងក្រោម ដើម្បីបើក Telegram\n2. ក្នុង Telegram ចុច "📱 ចែករំលែកលេខទូរស័ព្ទ"\n3. ត្រឡប់មកទីនេះវិញ', open: '📱 បើក Telegram', wait: '⏳ កំពុងរង់ចាំការបញ្ជាក់ពី Telegram…', cancel: 'បោះបង់', expired: 'សំណើនេះផុតកំណត់ហើយ។ សូមសាកម្ដងទៀត។', net: 'មានបញ្ហាបណ្ដាញ។ សូមសាកម្ដងទៀត។' }
-                           : { title: 'Confirm your number in Telegram', desc: (p) => 'Number ' + p + '\n\n1. Tap the button below to open Telegram\n2. In Telegram, tap "📱 Share my phone number"\n3. Come back here', open: '📱 Open Telegram', wait: '⏳ Waiting for Telegram…', cancel: 'Cancel', expired: 'This request has expired. Please try again.', net: 'Network problem. Please try again.' };
+            const T = km ? { title: 'បញ្ជាក់លេខទូរស័ព្ទតាម Telegram', desc: (p) => 'លេខ ' + p + '\n⚠️ ត្រូវតែជាលេខ Telegram ក្នុងទូរស័ព្ទនេះ\n\n1. ចុចប៊ូតុង «📱 បើក Telegram» ខាងក្រោម\n2. ក្នុង Telegram ចុចប៊ូតុងខាងក្រោមបំផុតនៃអេក្រង់ «📱 ចែករំលែកលេខទូរស័ព្ទ»\n3. មានផ្ទាំងលោតឡើង → ចុច OK ឬ Share\n4. ត្រឡប់មកទីនេះវិញ — វាបញ្ជាក់ដោយខ្លួនឯង', open: '📱 បើក Telegram', wait: '⏳ កំពុងរង់ចាំការបញ្ជាក់ពី Telegram…', cancel: 'បោះបង់', expired: 'សំណើនេះផុតកំណត់ហើយ។ សូមសាកម្ដងទៀត។', net: 'មានបញ្ហាបណ្ដាញ។ សូមសាកម្ដងទៀត។' }
+                           : { title: 'Confirm your number in Telegram', desc: (p) => 'Number ' + p + '\n⚠️ It must be the Telegram number on this phone\n\n1. Tap "📱 Open Telegram" below\n2. In Telegram, tap the button at the very bottom "📱 Share my phone number"\n3. A box appears → tap OK or Share\n4. Come back here — it confirms by itself', open: '📱 Open Telegram', wait: '⏳ Waiting for Telegram…', cancel: 'Cancel', expired: 'This request has expired. Please try again.', net: 'Network problem. Please try again.' };
             let data;
             try {
                 const res = await fetch('/api/phone/tg-start', { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -1176,12 +1178,22 @@
                 reg.setAttribute('autocomplete', identityMode === 'phone' ? 'tel' : 'email');
             }
             updateDialPrefix();
+            // (364) words that stayed English on the Khmer form
+            { const k = lang === 'km';
+              const s1 = document.getElementById('stepOne'); if (s1) s1.textContent = k ? 'ជំហាន 1 / 2' : 'Step 1 / 2';
+              const pw2 = document.getElementById('regPassword2'); if (pw2) pw2.placeholder = k ? 'បញ្ជាក់ពាក្យសម្ងាត់' : 'Confirm password';
+              const first = (id, km, en) => { const el = document.getElementById(id); if (el && el.options[0]) el.options[0].text = k ? km : en; };
+              first('dobDay', 'ថ្ងៃ', 'Day'); first('dobMonth', 'ខែ', 'Month'); first('dobYear', 'ឆ្នាំ', 'Year'); first('country', 'ជ្រើសរើសប្រទេស', 'Select Country');
+              const MK = ['មករា', 'កុម្ភៈ', 'មីនា', 'មេសា', 'ឧសភា', 'មិថុនា', 'កក្កដា', 'សីហា', 'កញ្ញា', 'តុលា', 'វិច្ឆិកា', 'ធ្នូ'], ME = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+              const mo = document.getElementById('dobMonth'); if (mo) for (const o of mo.options) { const n = parseInt(o.value, 10); if (n >= 1 && n <= 12) o.text = (k ? MK : ME)[n - 1]; } }
             const hint = document.getElementById('regPhoneHint');
             if (hint) {
                 const show = identityMode === 'phone';
                 hint.classList.toggle('hidden', !show);
                 hint.classList.toggle('warn', show && !authOptions.phone);
-                hint.innerText = show ? (authOptions.phone ? v.phoneHint : v.phoneSoon) : '';
+                hint.innerText = show ? (authOptions.phone ? (authOptions.phoneVia === 'telegram' && v.phoneHintTg ? v.phoneHintTg : v.phoneHint) : v.phoneSoon) : '';
+                hint.style.whiteSpace = 'pre-line';
+                hint.classList.toggle('warn', show && (!authOptions.phone || authOptions.phoneVia === 'telegram'));   // (364) the Telegram rule stands out
                 addTelegramLink(hint, show && !authOptions.phone, v.contactTg);
             }
             // forgot-password form
