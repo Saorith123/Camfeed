@@ -361,14 +361,20 @@ async function loadList() {
   drawRooms(); drawMyFol();
   loadExtras();
 }
-var kindList = [];
+var kindList = [], coverUrls = {};
 function kindOf(id) { for (var i = 0; i < kindList.length; i++) if (kindList[i].id === id) return kindList[i]; return null; }
 // 🖼 a room in the list: its picture (the owner's camera / cover / profile photo), kind, people, title, the owner with Level · VIP · Star
 function roomCard(r) {
   var o = r.owner || {}, b = r.badges || {}, c = el('div', 'rc');
   var cv = el('img', 'cv'); cv.alt = ''; cv.loading = 'lazy';
-  cv.src = r.cover_v ? '/api/party/rooms/' + r.id + '/cover?v=' + r.cover_v : pic(o.profile_pic);
+  cv.src = pic(o.profile_pic);
   cv.onerror = function () { this.onerror = null; this.src = pic(o.profile_pic); };
+  // the room's picture needs the login (fetch carries it; a plain <img src> would not): kept per version
+  if (r.cover_v) {
+    var ck = r.id + ':' + r.cover_v;
+    if (coverUrls[ck]) cv.src = coverUrls[ck];
+    else fetch('/api/party/rooms/' + r.id + '/cover?v=' + r.cover_v).then(function (x) { return x.ok ? x.blob() : null; }).then(function (bl) { if (!bl) return; coverUrls[ck] = URL.createObjectURL(bl); cv.src = coverUrls[ck]; }).catch(function () {});
+  }
   c.appendChild(cv); c.appendChild(el('div', 'shade'));
   var k = kindOf(r.kind), video = r.mode === 'video' || r.cams > 0;
   c.appendChild(el('span', 'kt', (video ? '🎥 ' : '🎙️ ') + (k ? k.e + ' ' + (lang === 'en' ? k.en : k.km) : '')));

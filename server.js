@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 360;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 361;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
 // Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
@@ -65,7 +65,7 @@ app.use(security.securityHeaders);                 // no framing, no sniffing, C
 // small bodies everywhere (an attacker can not push megabytes into every route); posts may carry a video thumbnail
 const jsonSmall = express.json({ limit: '1mb' });
 const jsonLarge = express.json({ limit: '6mb' });
-app.use((req, res, next) => (/^\/api\/(posts|videos)(\/|$)/.test(req.path) || req.path === '/api/stars/apply' || /^\/api\/party\/rooms\/\d+\/board$/.test(req.path) ? jsonLarge : jsonSmall)(req, res, next));   // 🖼️ a Party Room picture   // ⭐ a Star application carries 2 photos
+app.use((req, res, next) => (/^\/api\/(posts|videos)(\/|$)/.test(req.path) || req.path === '/api/stars/apply' || req.path === '/api/speech/km' || /^\/api\/party\/rooms\/\d+\/board$/.test(req.path) ? jsonLarge : jsonSmall)(req, res, next));   // 🖼️ a Party Room picture   // ⭐ a Star application carries 2 photos
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 // Typed logins and codes are cleaned before any route reads them: Khmer digits (០-៩) -> 0-9, invisible characters that Khmer keyboards
@@ -2886,6 +2886,7 @@ const appConfig = require('./app-config');
 const feedMix = require('./feed-mix');
 const audience = require('./audience');
 appConfig.install({ app, pool, adminGate: (req, res) => adminGate(req, res), audit: (...a) => audit(...a) });
+require('./speech')({ app, pool, appCfg: appConfig, superAdmins: SUPER_ADMIN_EMAILS });   // 🎙️ speak → Khmer text (Gemini)
 require('./badges').install({ app, pool, adminGate: (req, res) => adminGate(req, res), audit: (...a) => audit(...a) });   // 🎖 Level / VIP / Star badges (Admin › 🎖 Badges)
 const chatFiles = require('./chat-files')({ app, pool });   // 📎 files in chat
 const stars = require('./stars')({ app, pool, adminGate: (req, res) => adminGate(req, res), audit: (...a) => audit(...a),

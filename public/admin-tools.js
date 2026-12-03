@@ -3132,6 +3132,13 @@
       var fVidMax = field('🎥 Cameras on at the same time in one Party Room', p.videoMax === undefined ? 4 : p.videoMax, '0 = no cameras · 1–12 (each camera uses more of the video server)');
       var fKinds = el('textarea', { class: 'at-in', rows: '6', style: 'width:100%;font-family:inherit' }); fKinds.value = (p.kinds || []).map(function (k) { return k.id + ' | ' + k.e + ' | ' + k.km + ' | ' + k.en; }).join('\n'); fKinds.disabled = !sup;
       box.appendChild(el('div', { style: 'font-weight:700;margin:6px 0 2px', text: '🏷 Party Room kinds (one a line: id | emoji | Khmer | English — keep the id the same when you change the words)' })); box.appendChild(fKinds);
+      var sp = c.speech || {};
+      box.appendChild(el('div', { style: 'font-weight:700;margin:10px 0 2px', text: '🎙️ Speak → Khmer text (posts, comments, chat)' }));
+      var fSpWho = el('select', { class: 'at-in', style: 'width:auto' }); [['off', 'Off'], ['team', 'Only Admins + the people below (testing)'], ['all', 'Everybody']].forEach(function (o) { var op = el('option', { value: o[0], text: o[1] }); if ((sp.who || 'team') === o[0]) op.selected = true; fSpWho.appendChild(op); }); fSpWho.disabled = !sup; box.appendChild(fSpWho);
+      var fSpTeam = field('🎙️ Testers (e-mails, comma)', (sp.team || []).join(', '), 'they can use it while it is "testing"');
+      var fSpDay = field('🎙️ Uses a day per person', sp.perDay == null ? 30 : sp.perDay, '0–1000 (each use costs a little Gemini credit)');
+      var fSpSec = field('🎙️ Longest voice (seconds)', sp.maxSec == null ? 60 : sp.maxSec, '5–120');
+      var fSpWords = field('🎙️ CamFeed words to write exactly', (sp.words || []).join(', '), 'names of things people say (comma)');
       var fAway = field('🚪 The owner may step out of the room (helpers keep it going) for up to (hours)', p.ownerAwayHours === undefined ? 6 : p.ownerAwayHours, '0 = off (the room closes when the owner leaves) · 1–72');
       var fFeed = field('📰 Seen posts: "seen long ago" means more than (days)', (c.feed || {}).reshowDays, 'after "all caught up" the feed goes on with posts of people you follow and older ones; seen longer ago (up to these days) come first · 1–365');
       var fl = c.files || {};
@@ -3164,6 +3171,7 @@
           party: { metMinutes: Number(fMetM.value), metDays: Number(fMetD.value), followNotifyMinutes: Number(fNote.value), challengeMinOthers: Number(fMin.value), ownerAwayHours: Number(fAway.value), videoMax: Number(fVidMax.value), kinds: String(fKinds.value || '').split('\n').map(function (l) { var x = l.split('|').map(function (t) { return t.trim(); }); return x.length >= 4 ? { id: x[0], e: x[1], km: x[2], en: x[3] } : null; }).filter(Boolean) },
           feed: { reshowDays: Number(fFeed.value), mix: (function () { var m = {}; Object.keys(mxF).forEach(function (k) { m[k] = Number(mxF[k].value); }); m.freshHours = Number(fFreshH.value); m.trendMin = Number(fTrendMin.value); return m; })() },
           people: { randomPct: Number(fPplRnd.value) },
+          speech: { who: fSpWho.value, team: String(fSpTeam.value || '').split(/[\s,]+/).filter(Boolean), perDay: Number(fSpDay.value), maxSec: Number(fSpSec.value), words: String(fSpWords.value || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean) },
           files: { maxMB: Number(fMax.value), perDay: Number(fDay.value), blocked: String(fBlk.value || '').split(/[\s,]+/).filter(function (t) { return t !== ''; }) } } });
       } }));
       bar.appendChild(el('button', { class: 'btn-sm', style: 'background:#e4e6eb', text: '↩️ Back to the original settings', onclick: function () { if (confirm('Put every setting on this page back to the original?')) call({ action: 'reset' }); } }));

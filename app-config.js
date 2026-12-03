@@ -51,6 +51,8 @@ const DEFAULTS = {
     kinds: [{ id: 'chat', e: '💬', km: 'និយាយលេង', en: 'Chat' }, { id: 'sing', e: '🎤', km: 'ច្រៀង', en: 'Sing' }, { id: 'friends', e: '💞', km: 'រកមិត្ត', en: 'Make friends' },
       { id: 'game', e: '🎮', km: 'ហ្គេម', en: 'Games' }, { id: 'learn', e: '📚', km: 'ចែករំលែកចំណេះដឹង', en: 'Learn & share' }] },
   watchHistoryDays: 90,
+  // 🎙️ speak → Khmer text: who (off / team = Admins + these e-mails / all), uses a day, longest voice (s), CamFeed's own words
+  speech: { who: 'team', team: [], perDay: 30, maxSec: 60, words: ['CamFeed', 'Party Room', 'Story', 'Live', 'iPhone', 'Samsung', 'Facebook', 'TikTok', 'Telegram', 'ABA', 'ACLEDA', 'Wing'] },
   feed: { reshowDays: 7, oldMax: 3, mix: { friends: 25, follow: 20, trending: 20, interest: 15, fresh: 10, discover: 10, freshHours: 24, trendMin: 3 } },
   people: { randomPct: 15 },   // "people you may know": this share of the list is chosen by chance (to meet new people)
   // 📣 a message shown to everyone when the app opens (e.g. "we are testing ads today"); every: once | day | open
@@ -131,6 +133,14 @@ function clean(raw) {
     for (const k of ['androidUrl', 'iosUrl']) if (u[k] !== undefined) o.update[k] = url(u[k]);
     for (const k of ['note_km', 'note_en']) if (u[k] !== undefined) o.update[k] = txt(u[k], 400);
   }
+  if (r.speech && typeof r.speech === 'object') {
+    const p = r.speech; o.speech = {};
+    if (p.who !== undefined) o.speech.who = ['off', 'team', 'all'].includes(p.who) ? p.who : 'team';
+    if (Array.isArray(p.team)) o.speech.team = p.team.map((x) => txt(x, 120).toLowerCase()).filter((x) => x.includes('@') || /^\d{6,20}$/.test(x)).slice(0, 200);
+    if (p.perDay !== undefined) o.speech.perDay = num(p.perDay, 0, 1000, 30);
+    if (p.maxSec !== undefined) o.speech.maxSec = num(p.maxSec, 5, 120, 60);
+    if (Array.isArray(p.words)) o.speech.words = p.words.map((x) => txt(x, 40)).filter(Boolean).slice(0, 200);
+  }
   if (r.party && typeof r.party === 'object') {
     const p = r.party; o.party = {};
     if (p.metMinutes !== undefined) o.party.metMinutes = num(p.metMinutes, 1, 600, 10);
@@ -157,6 +167,7 @@ function merge(saved) {
   if (s.features) Object.assign(c.features, s.features);
   if (s.reportReasons) Object.assign(c.reportReasons, s.reportReasons);
   if (s.party) Object.assign(c.party, s.party);
+  if (s.speech) Object.assign(c.speech, s.speech);
   if (s.files) Object.assign(c.files, s.files);
   if (s.feed) { const m = Object.assign({}, c.feed.mix, s.feed.mix || {}); Object.assign(c.feed, s.feed); c.feed.mix = m; }
   if (s.people) Object.assign(c.people, s.people);
