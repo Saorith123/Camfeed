@@ -3,7 +3,7 @@
 // The person checks the text before sending. Shown only to the people CamFeed turned it on for (Admin › App features).
 (function () {
   'use strict';
-  var BOXES = /^(postContent|commentSheetInput|modalPostCommentInput-\d+|commentInput-\d+|messageTextInput|editPostContentTextarea)$/;
+  var BOXES = /^(postContent|commentSheetInput|modalPostCommentInput-\d+|commentInput-\d+|messageTextInput|editPostContentTextarea|chatIn)$/;
   var km = function () { try { return (localStorage.getItem('camfeed_lang') || 'km') !== 'en'; } catch (e) { return true; } };
   var T = function (k, e) { return km() ? k : e; };
   var allowed = null, maxSec = 60, target = null, hideT = null;
