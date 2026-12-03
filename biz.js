@@ -1016,7 +1016,8 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     // 💸 what the customer really paid (a discount when they ask) — in one wallet, or part cash part bank
     const want = b.received != null && b.received !== '' ? money(b.received) : p.total;
     const ps = payParts(b, want), got = partsSum(ps);
-    if (isNaN(got) || got < 0 || got > p.total + 0.01) return res.status(400).json({ success: false, msg: 'ចំនួនលុយមិនត្រឹមត្រូវ' });
+    if (isNaN(got) || got < 0) return res.status(400).json({ success: false, msg: 'ចំនួនលុយមិនត្រឹមត្រូវ' });
+    if (got > p.total + 0.01) return res.status(400).json({ success: false, msg: 'លុយដែលដាក់ ' + fmt(got, p.cur) + ' លើសចំនួនត្រូវបង់ ' + fmt(p.total, p.cur) + ' (លើស ' + fmt(Math.round((got - p.total) * 100) / 100, p.cur) + ')។ សូមដាក់មិនឲ្យលើស ' + fmt(p.total, p.cur) + '។' });
     const disc = Math.max(0, Math.round((p.total - got) * 100) / 100);
     if (!discOk(w, disc, p.total)) return res.status(400).json({ success: false, msg: discMsg(w) });
     const lock = (await pool.query("UPDATE biz_pawns SET status = 'redeemed', closed_by = $1, closed_at = NOW() WHERE id = $2 AND status = 'open' RETURNING id", [norm(me), p0.id])).rows[0];

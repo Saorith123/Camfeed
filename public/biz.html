@@ -1250,7 +1250,7 @@ async function pawnDetail(id) {
     // 🔓 redeem: what the customer really pays (a discount when they ask) · one wallet or split
     body.appendChild(el('label', '', T('🔓 លស់ · ទទួលពិតប្រាកដ (', '🔓 Redeem · really received (') + (p.cur === 'usd' ? '$' : '៛') + ')'));
     var ra = mon(); sv(ra, p.total); body.appendChild(ra); var rh = el('div', 'muted'); body.appendChild(rh);
-    function rHint() { var d = p.total - (nv(ra) || 0); rh.innerHTML = T('ត្រូវបង់ ', 'Due ') + fmt(p.total, p.cur) + (d > 0.004 ? ' · 💸 ' + T('បញ្ចុះ ', 'discount ') + '<b>' + fmt(d, p.cur) + '</b>' + (st.role !== 'owner' && st.biz.disc_pct ? T(' (ដែន ', ' (limit ') + st.biz.disc_pct + '%)' : '') : ''); rb.textContent = T('🔓 លស់ · ទទួល ', '🔓 Redeem · take ') + fmt(nv(ra) || 0, p.cur); }
+    function rHint() { var d = p.total - (nv(ra) || 0); rb.disabled = d < -0.004; if (d < -0.004) { rh.innerHTML = T('ត្រូវបង់ ', 'Due ') + fmt(p.total, p.cur) + ' · <b style="color:#d93025">⚠️ ' + T('លើស ', 'more by ') + fmt(-d, p.cur) + T(' — សូមដាក់មិនឲ្យលើស ', ' — please enter at most ') + fmt(p.total, p.cur) + '</b>'; rb.textContent = T('🔓 លស់ · ទទួល ', '🔓 Redeem · take ') + fmt(nv(ra) || 0, p.cur); return; } rh.innerHTML = T('ត្រូវបង់ ', 'Due ') + fmt(p.total, p.cur) + (d > 0.004 ? ' · 💸 ' + T('បញ្ចុះ ', 'discount ') + '<b>' + fmt(d, p.cur) + '</b>' + (st.role !== 'owner' && st.biz.disc_pct ? T(' (ដែន ', ' (limit ') + st.biz.disc_pct + '%)' : '') : ''); rb.textContent = T('🔓 លស់ · ទទួល ', '🔓 Redeem · take ') + fmt(nv(ra) || 0, p.cur); }
     ra.addEventListener('input', rHint);
     var spR = splitUI(body, ra, rHint);
     var rb = el('button', 'btn', T('🔓 លស់ · ទទួល ', '🔓 Redeem · take ') + fmt(p.total, p.cur)); body.appendChild(rb); rHint();
