@@ -766,6 +766,8 @@ $('moreBtn').onclick = function () {
     if (canManage() || isOwner()) opt(t('coverSet'), function () { $('coverFile').click(); });
     opt(t('copy'), async function () { var u = location.origin + '/party.html?room=' + roomId; if (st && st.room && st.room.privacy === 'private') { var lk = await api('/api/party/rooms/' + roomId + '/link', {}); if (!lk.success) { toast(lk.error || t('net')); return; } u = lk.url; } (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(function () { toast(t('copied')); }).catch(function () { prompt('', u); }); });
     if (st && st.room && st.room.music) opt(musicOff ? t('musicOn') : t('musicOff'), function () { musicOff = !musicOff; music(st); });
+    if (isOwner() && st && st.room) { var toV = st.room.mode !== 'video'; opt(toV ? HM.toVideo : HM.toVoice, async function () {   // (373) one tap: 🎙 ⇄ 🎥
+      var x = await api('/api/party/rooms/' + roomId + '/settings', { mode: toV ? 'video' : 'voice' }); if (x.success) { toast(toV ? HM.nowVideo : HM.nowVoice); poll(); } else toast(x.error || t('net')); }); }
     if (st && st.room && st.room.home && st.room.home.no) opt('🏠 ' + HM.page, function () { homePage(st.room.home.no); });
     if (isOwner()) opt(HM.edit, async function () { var d = await api('/api/party/home/me'); if (d.success) homeEdit(d); else toast(d.error || t('net')); });
     if (isOwner()) opt(t('settings'), settingsSheet);
@@ -806,13 +808,13 @@ function settingsSheet() {
 }
 
 // 🏠 (369) the room's own page (like the big live apps): number, name, cover, notice, owner, followers — open or closed
-var HM_EN = { page: 'Room page', id: 'Room ID {0}', enter: '🚪 Go in ({0} people)', closed: '💤 The room is closed now', last: 'Last open {0}',
+var HM_EN = { toVideo: '🎥 Change to a video room', toVoice: '🎙️ Change to a voice room', nowVideo: '🎥 Now a video room', nowVoice: '🎙️ Now a voice room', page: 'Room page', id: 'Room ID {0}', enter: '🚪 Go in ({0} people)', closed: '💤 The room is closed now', last: 'Last open {0}',
     follow: '➕ Follow the room', following: '❤️ Following ({0})', owner: 'Owner', edit: '✏️ Edit my room', open: '🎙️ Open my room', notice: '📌 Notice',
     eTitle: 'My room', name: 'Room name', noticeL: 'Notice (people see it at the top of the room)', noticeH: 'e.g. Be kind · Singing every night at 8',
     cover: 'Room picture (in the room list)', pick: '🖼 Choose a picture', del: '🗑 Remove', bgL: 'Background', bgNone: 'Purple (plain)', helpers: '🤝 Helpers of my room (they help every time they come in)',
     helpersHint: 'To add one: in your room, tap the person → 🤝 Save as my room\'s helper', save: '💾 Save', saved: '✅ Saved', myRoom: 'My room',
     helperSave: '🤝 Save as my room\'s helper', helperSaved: '✅ Saved — they help every time they come in', profile: '👤 Owner\'s profile', remove: 'Remove' };
-var HM_KM = { page: 'ទំព័របន្ទប់', id: 'លេខបន្ទប់ {0}', enter: '🚪 ចូលបន្ទប់ ({0} នាក់)', closed: '💤 បន្ទប់កំពុងបិទ', last: 'បើកចុងក្រោយ {0}',
+var HM_KM = { toVideo: '🎥 ប្ដូរជាបន្ទប់វីដេអូ', toVoice: '🎙️ ប្ដូរជាបន្ទប់សំឡេង', nowVideo: '🎥 ឥឡូវជាបន្ទប់វីដេអូ', nowVoice: '🎙️ ឥឡូវជាបន្ទប់សំឡេង', page: 'ទំព័របន្ទប់', id: 'លេខបន្ទប់ {0}', enter: '🚪 ចូលបន្ទប់ ({0} នាក់)', closed: '💤 បន្ទប់កំពុងបិទ', last: 'បើកចុងក្រោយ {0}',
     follow: '➕ តាមដានបន្ទប់', following: '❤️ កំពុងតាមដាន ({0})', owner: 'ម្ចាស់បន្ទប់', edit: '✏️ កែបន្ទប់ខ្ញុំ', open: '🎙️ បើកបន្ទប់ខ្ញុំ', notice: '📌 សេចក្ដីប្រកាស',
     eTitle: 'បន្ទប់ខ្ញុំ', name: 'ឈ្មោះបន្ទប់', noticeL: 'សេចក្ដីប្រកាស (អ្នកចូលឃើញនៅខាងលើបន្ទប់)', noticeH: 'ឧ. និយាយដោយសុភាព · ច្រៀងរៀងរាល់យប់ម៉ោង 8',
     cover: 'រូបបន្ទប់ (បង្ហាញក្នុងបញ្ជីបន្ទប់)', pick: '🖼 ជ្រើសរូប', del: '🗑 ដករូបចេញ', bgL: 'ផ្ទៃខាងក្រោយ', bgNone: 'ពណ៌ស្វាយ (ធម្មតា)', helpers: '🤝 ជំនួយការបន្ទប់ខ្ញុំ (ជួយរៀងរាល់ពេលចូល)',

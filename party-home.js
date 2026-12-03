@@ -19,6 +19,17 @@ module.exports = function installPartyHome({ app, pool, adminGate, audit }) {
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
     await pool.query(`CREATE TABLE IF NOT EXISTS party_bgs (id SERIAL PRIMARY KEY, name TEXT NOT NULL DEFAULT '', mime TEXT NOT NULL, data BYTEA NOT NULL,
       sort INTEGER NOT NULL DEFAULT 0, is_on BOOLEAN NOT NULL DEFAULT TRUE, is_default BOOLEAN NOT NULL DEFAULT FALSE, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`);
+    // (373) 🛕 the first time: CamFeed's own Angkor Wat background (small temple at the top) is put in as the ⭐ default.
+    // Only once — if Admin later removes it, it does not come back.
+    const seeded = (await pool.query("SELECT 1 FROM creator_settings WHERE key = 'party_bgs:seeded'").catch(() => ({ rows: [{}] }))).rows.length;
+    if (!seeded) {
+      try {
+        const buf = require('fs').readFileSync(require('path').join(__dirname, 'public', 'party-bg', 'angkor-top.jpg'));
+        const any = (await pool.query('SELECT 1 FROM party_bgs LIMIT 1')).rows.length;
+        await pool.query('INSERT INTO party_bgs (name, mime, data, sort, is_default) VALUES ($1, $2, $3, 0, $4)', ['អង្គរវត្ត', 'image/jpeg', buf, !any]);
+      } catch (e) { console.error('[party-home] seed:', e.message); }
+      await pool.query("INSERT INTO creator_settings (key, value) VALUES ('party_bgs:seeded', '1') ON CONFLICT (key) DO NOTHING").catch(() => {});
+    }
   })().catch((e) => { ready = null; throw e; }));
   setTimeout(() => ensure().catch((e) => console.error('[party-home] schema:', e.message)), 4000);
 
