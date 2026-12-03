@@ -3118,7 +3118,7 @@
       box.textContent = '';
       var sup = !!d.isSuperAdmin;
       box.appendChild(el('div', { style: 'font-weight:800;font-size:16px', text: '🖼 Room backgrounds (' + d.bgs.length + ') · 🏠 rooms: ' + d.homes }));
-      box.appendChild(el('div', { style: 'color:#65676b;font-size:12.5px;margin:4px 0 10px', text: 'A tall picture 1080 × 1920 px (phone screen), JPG or WebP, at most 500 KB (best under 300 KB). The app darkens it a little so the seats and words stay clear. ⭐ = the default (rooms that did not choose). Room owners choose in "Edit my room". No picture = the purple background.' }));
+      box.appendChild(el('div', { style: 'color:#65676b;font-size:12.5px;margin:4px 0 10px', text: 'A tall picture 1080 × 1920 px (phone screen), JPG or WebP, at most 500 KB (best under 300 KB). The app darkens it a little (keep it calm and dark, with the picture — e.g. a small Angkor Wat — near the TOP; the seats and chat cover the middle and bottom). ⭐ = the default (rooms that did not choose). Room owners choose in "Edit my room". No picture = the purple background.' }));
       var g = el('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px' });
       d.bgs.forEach(function (b) {
         var c = el('div', { style: 'border:1px solid #e4e6eb;border-radius:12px;overflow:hidden;background:#fafafa;opacity:' + (b.is_on ? 1 : .5) });

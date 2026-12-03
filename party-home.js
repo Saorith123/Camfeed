@@ -56,7 +56,11 @@ module.exports = function installPartyHome({ app, pool, adminGate, audit }) {
   // for party.js
   const api = {
     // what the room shows: number, name, notice, background (also before the owner ever saved anything)
-    async info(owner) { const h = await homeOf(owner).catch(() => null); if (!h) return null; return h._none ? { no: 0, name: '', notice: '', cover_v: 0, bg: h._bg } : pub(h); },
+    async info(owner) {
+      let h = await homeOf(owner).catch(() => null); if (!h) return null;
+      if (h._none) { await ensureHome(owner).catch(() => {}); h = await homeOf(owner).catch(() => null); if (!h || h._none) return null; }   // every room gets its number
+      return pub(h);
+    },
     async infoMany(owners) {
       const out = new Map(); const list = [...new Set(owners.map(norm))].filter(Boolean); if (!list.length) return out;
       await ensure();

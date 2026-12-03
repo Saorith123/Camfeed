@@ -327,6 +327,8 @@ var DEFAULT_PIC = 'logo-icon.png';
 function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 function pic(u) { u = String(u || ''); return /^(https:\/\/|\/)/.test(u) ? u : DEFAULT_PIC; }
 function img(u, cls) { var i = el('img', cls); i.src = pic(u); i.alt = ''; i.onerror = function () { this.onerror = null; this.src = DEFAULT_PIC; }; return i; }
+// (370) the owner's seat has no number (👑); the guests' seats are 1, 2, 3… (12 seats = owner + 11)
+function seatNo(i) { return i === 0 ? '👑' : String(i); }
 function nm(p) { return ((p && p.first_name || '') + ' ' + (p && p.last_name || '')).trim() || 'CamFeed'; }
 async function api(path, body) {
   try {
@@ -503,7 +505,7 @@ function askInvite(s) {
   var k = (inv.by_name || '') + '|' + inv.seat;
   if (k === invAsked) return;
   invAsked = k;
-  var vidOk = !!(s.room && s.room.video && s.room.video.on && s.room.video.max > 0);
+  var vidOk = !!(s.room && s.room.mode === 'video' && s.room.video && s.room.video.on && s.room.video.max > 0);
   new Promise(function (ok) {
     sheet(function (sh) {
       sh.appendChild(el('h3', '', tf('inviteQ', [inv.by_name || ''])));
@@ -579,13 +581,13 @@ function seatsGrid(s) {
   for (var i = 0; i < n; i++) (function (i) {
     var p = (s.people || []).find(function (x) { return x.seat === i; });
     var c = el('div', 'vt'); c.style.aspectRatio = '1 / 1';
-    if (!p) { c.className = 'vt free'; c.textContent = locked.indexOf(i) >= 0 ? '🔒' : '🪑'; c.appendChild(el('span', 'no', String(i + 1))); c.onclick = function () { seatTap(i, locked.indexOf(i) >= 0); }; box.appendChild(c); return; }
+    if (!p) { c.className = 'vt free'; c.textContent = locked.indexOf(i) >= 0 ? '🔒' : '🪑'; c.appendChild(el('span', 'no', seatNo(i))); c.onclick = function () { seatTap(i, locked.indexOf(i) >= 0); }; box.appendChild(c); return; }
     c.dataset.id = p.email;
     if (speaking.has(p.email)) c.className = 'vt talk'; else if (p.role === 'owner') c.className = 'vt host';
     var tr = p.cam && (p.email === meId || !audioOnly) ? videoOf(p.email) : null;
     if (tr) { var v = vidFor(tr); keep.add(tr); if (p.email === meId) v.style.transform = 'scaleX(-1)'; c.appendChild(v); v.play && v.play().catch(function () {}); }
     else c.appendChild(img(p.profile_pic, 'fc'));
-    c.appendChild(el('span', 'no', p.role === 'owner' ? '👑' : p.role === 'helper' ? '⭐' : String(i + 1)));
+    c.appendChild(el('span', 'no', p.role === 'owner' ? '👑' : p.role === 'helper' ? '⭐' : seatNo(i)));
     var bt = el('div', 'bt'), bn = el('span', '', nm(p));
     if (p.level && window.CfBadges) { var lt = el('span'); lt.style.cssText = 'flex:none;display:inline-flex;margin-right:3px;transform:scale(.85);transform-origin:left center'; lt.innerHTML = CfBadges.lvChip(p.level); bt.appendChild(lt); }   // (367) small, before the name — not over the face var ns1 = window.CfBadges ? CfBadges.nameStyle(p) : ''; if (ns1) bn.setAttribute('style', ns1); else if (p.vip) bn.style.color = '#fde047'; bt.appendChild(bn);
     if (window.CfBadges && (p.vip || p.star)) { var ic = el('span', 'cfb'); ic.innerHTML = (p.vip ? CfBadges.vip(CfBadges.vipTier(p), 14, true) : '') + (p.star ? CfBadges.star(CfBadges.starTier(p), 14, true) : ''); bt.appendChild(ic); }
@@ -599,7 +601,7 @@ function seatsGrid(s) {
 function seats(s) {
   var box = $('seats');
   var vid = (s.room && s.room.video) || {};
-  if (vid.on && ((s.room && s.room.mode === 'video') || (s.people || []).some(function (p) { return p.cam && p.seat != null; }))) { seatsGrid(s); return; }
+  if (vid.on && s.room && s.room.mode === 'video') { seatsGrid(s); return; }   // (372) 🎥 video room: the grid always · 🎙 voice room: the round seats, no camera
   box.className = 'seats'; box.style.gridTemplateColumns = '';
   box.textContent = '';
   var n = (s.room && s.room.seats) || 8, locked = (s.room && s.room.locked_seats) || [];
@@ -618,7 +620,7 @@ function seats(s) {
       if (p.muted || p.on_phone) ring.appendChild(el('span', 'badge', p.on_phone ? '📞' : '🔇'));
     } else ring.appendChild(el('div', 'free', locked.indexOf(i) >= 0 ? '🔒' : '+'));
     c.appendChild(ring);
-    var nmE = el('div', 'nm', p ? nm(p) + (p.email === meId ? ' ' + t('you') : '') : String(i + 1));
+    var nmE = el('div', 'nm', p ? nm(p) + (p.email === meId ? ' ' + t('you') : '') : seatNo(i));
     if (p && p.vip) { var ns0 = window.CfBadges ? CfBadges.nameStyle(p) : ''; if (ns0) nmE.setAttribute('style', ns0); else nmE.style.color = '#fde047'; }
     c.appendChild(nmE);
     if (p && (p.level || p.vip || p.star)) { var cb0 = el('div'); cb0.style.cssText = 'display:flex;justify-content:center;margin-top:2px'; cb0.innerHTML = (window.CfBadges ? CfBadges.chips(p) : ''); c.appendChild(cb0); }
@@ -648,7 +650,7 @@ function controls(s) {
   mic.className = 'circ ' + (me.muted || myMicOff ? 'off' : 'on'); mic.textContent = me.muted || myMicOff ? '🔇' : '🎤';
   mic.title = myMicOff ? t('micOn') : t('micOff');
   var cb = $('camBtn'), vid = (s.room && s.room.video) || {};
-  cb.style.display = seated && vid.on && vid.max > 0 ? '' : 'none';
+  cb.style.display = seated && vid.on && vid.max > 0 && s.room && s.room.mode === 'video' ? '' : 'none';
   cb.className = 'circ ' + (me.cam && camOn ? 'on' : 'off'); cb.title = me.cam && camOn ? t('camOff') : t('camOn');
   var h = $('handBtn'); h.style.display = seated ? 'none' : ''; h.className = 'circ' + (me.hand ? ' on' : ''); h.title = me.hand ? t('handDown') : t('hand');
 }
@@ -689,7 +691,7 @@ async function seatTap(i, locked) {
   if (i === 0) return;
   if (locked) { toast(t('locked')); return; }
   if (me.role === 'owner') return;
-  if (me.seat != null) { if (!(await ask(tf('move', [i + 1])))) return; }
+  if (me.seat != null) { if (!(await ask(tf('move', [seatNo(i)])))) return; }
   else if (!(st.room && st.room.free_seats) && !canManage()) { toast(t('askHand')); return; }
   var r = await api('/api/party/rooms/' + roomId + '/seat', { seat: i });
   if (!r.success) { toast(r.message === 'locked' ? t('locked') : (r.error || t('net'))); return; }
@@ -760,7 +762,7 @@ $('followBtn').onclick = async function () {
 $('moreBtn').onclick = function () {
   sheet(function (s) {
     function opt(text, fn, red) { var b = el('button', 'opt' + (red ? ' red' : ''), text); b.onclick = function () { closeSheet(); fn(); }; s.appendChild(b); }
-    if (st && st.room && st.room.video && st.room.video.on) opt(audioOnly ? t('showVideo') : t('audioOnly'), function () { setAudioOnly(!audioOnly); });
+    if (st && st.room && st.room.mode === 'video' && st.room.video && st.room.video.on) opt(audioOnly ? t('showVideo') : t('audioOnly'), function () { setAudioOnly(!audioOnly); });
     if (canManage() || isOwner()) opt(t('coverSet'), function () { $('coverFile').click(); });
     opt(t('copy'), async function () { var u = location.origin + '/party.html?room=' + roomId; if (st && st.room && st.room.privacy === 'private') { var lk = await api('/api/party/rooms/' + roomId + '/link', {}); if (!lk.success) { toast(lk.error || t('net')); return; } u = lk.url; } (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(function () { toast(t('copied')); }).catch(function () { prompt('', u); }); });
     if (st && st.room && st.room.music) opt(musicOff ? t('musicOn') : t('musicOff'), function () { musicOff = !musicOff; music(st); });
@@ -904,7 +906,7 @@ async function homeEdit(d) {
 var bgNow = null;
 function homeLook(room) {
   var hm = room.home || {};
-  if (bgNow !== (hm.bg || '')) { bgNow = hm.bg || ''; var R = $('room'); if (bgNow) { R.style.backgroundImage = 'linear-gradient(rgba(10,6,25,.55),rgba(10,6,25,.8)),url(' + bgNow + ')'; R.style.backgroundSize = 'cover'; R.style.backgroundPosition = 'center'; } else { R.style.backgroundImage = ''; } }
+  if (bgNow !== (hm.bg || '')) { bgNow = hm.bg || ''; var R = $('room'); if (bgNow) { R.style.backgroundImage = 'linear-gradient(rgba(10,6,25,.25),rgba(10,6,25,.45)),url(' + bgNow + ')'; R.style.backgroundSize = 'cover'; R.style.backgroundPosition = 'center'; } else { R.style.backgroundImage = ''; } }
   var nb = $('notice');
   if (!nb) { nb = el('div'); nb.id = 'notice'; nb.style.cssText = 'display:none;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:8px 10px;font-size:13.5px;white-space:pre-wrap;margin:6px 0;cursor:pointer'; $('chat').parentNode.insertBefore(nb, $('chat')); nb.onclick = function () { if (hm.no) homePage(hm.no); }; }
   nb.style.display = hm.notice ? '' : 'none'; nb.textContent = hm.notice ? '📌 ' + hm.notice : '';
