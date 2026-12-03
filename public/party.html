@@ -56,6 +56,15 @@
         .seat .nm { font-size: 12px; margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .95; }
         .seat .badge { position: absolute; right: 2px; bottom: 0; font-size: 14px; background: #1e1b4b; border-radius: 50%; width: 22px; height: 22px; line-height: 22px; }
         .seat .crown { position: absolute; left: 2px; top: -2px; font-size: 15px; }
+        .seats.vgrid { display: grid; gap: 4px; }
+        .vt { position: relative; border-radius: 10px; overflow: hidden; cursor: pointer; background: linear-gradient(135deg, #3b0764, #1e1b4b); border: 1px solid rgba(255,255,255,.12); }
+        .vt.talk { border: 2.5px solid #22d3ee; }
+        .vt.free { background: rgba(255,255,255,.08); display: flex; align-items: center; justify-content: center; font-size: 26px; color: rgba(255,255,255,.55); }
+        .vt video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+        .vt .fc { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); width: 54%; aspect-ratio: 1; border-radius: 50%; object-fit: cover; }
+        .vt .no { position: absolute; left: 6px; top: 4px; font-size: 12px; font-weight: 800; text-shadow: 0 1px 3px #000; }
+        .vt .bt { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 6px 4px; background: linear-gradient(transparent, rgba(0,0,0,.55)); font-size: 12px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .vt .mo { position: absolute; right: 5px; bottom: 4px; font-size: 12px; }
         .stage { display: none; gap: 6px; margin: 4px 0 2px; }
         .stage.on { display: grid; }
         .stage .tile { position: relative; aspect-ratio: 3 / 4; background: #0f0b2e; border-radius: 12px; overflow: hidden; cursor: pointer; }
@@ -480,8 +489,42 @@ $('boardFile').onchange = function () {
   im.src = u;
 };
 function personById(id) { return (st && st.people || []).find(function (p) { return p.email === id; }); }
+var vidEls = new Map();   // one <video> per camera, kept between redraws (no flicker)
+function vidFor(tr) {
+  var v = vidEls.get(tr);
+  if (!v) { v = tr.attach(); v.muted = true; v.playsInline = true; vidEls.set(tr, v); }
+  return v;
+}
+function seatsGrid(s) {
+  var box = $('seats');
+  var n = (s.room && s.room.seats) || 8, locked = (s.room && s.room.locked_seats) || [];
+  var cols = n <= 4 ? 2 : (n <= 9 ? 3 : 4);
+  box.className = 'seats vgrid'; box.style.gridTemplateColumns = 'repeat(' + cols + ', 1fr)';
+  var keep = new Set();
+  box.textContent = '';
+  for (var i = 0; i < n; i++) (function (i) {
+    var p = (s.people || []).find(function (x) { return x.seat === i; });
+    var c = el('div', 'vt'); c.style.aspectRatio = cols === 2 ? '5 / 4' : '1 / 1';
+    if (!p) { c.className = 'vt free'; c.textContent = locked.indexOf(i) >= 0 ? '🔒' : '+'; c.appendChild(el('span', 'no', String(i + 1))); c.onclick = function () { seatTap(i, locked.indexOf(i) >= 0); }; box.appendChild(c); return; }
+    c.dataset.id = p.email;
+    if (speaking.has(p.email)) c.className = 'vt talk';
+    var tr = p.cam && (p.email === meId || !audioOnly) ? videoOf(p.email) : null;
+    if (tr) { var v = vidFor(tr); keep.add(tr); if (p.email === meId) v.style.transform = 'scaleX(-1)'; c.appendChild(v); v.play && v.play().catch(function () {}); }
+    else c.appendChild(img(p.profile_pic, 'fc'));
+    c.appendChild(el('span', 'no', p.role === 'owner' ? '👑' : p.role === 'helper' ? '⭐' : String(i + 1)));
+    var bt = el('div', 'bt', nm(p) + (p.level ? '  Lv.' + p.level : '')); if (p.vip) bt.style.color = '#fde047'; c.appendChild(bt);
+    if (p.muted || p.on_phone) c.appendChild(el('span', 'mo', p.on_phone ? '📞' : '🔇'));
+    c.onclick = function () { personMenu(p); };
+    box.appendChild(c);
+  })(i);
+  vidEls.forEach(function (v, tr) { if (!keep.has(tr)) { try { tr.detach(v); } catch (e) {} vidEls.delete(tr); } });
+}
 function seats(s) {
-  var box = $('seats'); box.textContent = '';
+  var box = $('seats');
+  var vid = (s.room && s.room.video) || {};
+  if (vid.on && (s.people || []).some(function (p) { return p.cam && p.seat != null; })) { seatsGrid(s); return; }
+  box.className = 'seats'; box.style.gridTemplateColumns = '';
+  box.textContent = '';
   var n = (s.room && s.room.seats) || 8, locked = (s.room && s.room.locked_seats) || [];
   for (var i = 0; i < n; i++) (function (i) {
     var p = (s.people || []).find(function (x) { return x.seat === i; });
@@ -1368,7 +1411,7 @@ function flyFx(m) {
   var layer = $('fxLayer'); if (!layer) return;
   var emo = m.kind === 'gift' ? (m.gift && m.gift.emoji || '🎁') : (m.fx && m.fx.emoji || m.text || '✨');
   var target = m.kind === 'emote' ? m.email : (m.to_email || m.email);
-  var seat = document.querySelector('#seats .seat[data-id="' + (window.CSS && CSS.escape ? CSS.escape(target || '') : target) + '"]');
+  var seat = document.querySelector('#seats [data-id="' + (window.CSS && CSS.escape ? CSS.escape(target || '') : target) + '"]');
   var e = el('div', 'fly' + (m.kind === 'gift' ? ' big' : ''), emo);
   if (seat) { var r = seat.getBoundingClientRect(), rr = $('room').getBoundingClientRect(); e.style.left = (r.left - rr.left + r.width / 2) + 'px'; e.style.top = (r.top - rr.top + 30) + 'px'; }
   else { e.style.left = '50%'; e.style.top = '40%'; }
@@ -1384,13 +1427,13 @@ async function voice(live) {
   $('lkAudio').textContent = '';
   var room = new LK.Room({ adaptiveStream: true, dynacast: true });
   lk = room;
-  room.on(LK.RoomEvent.TrackSubscribed, function (track) { if (track.kind === 'audio') { var a = track.attach(); $('lkAudio').appendChild(a); } else if (st) stage(st); });
-  room.on(LK.RoomEvent.TrackUnsubscribed, function (track) { track.detach().forEach(function (x) { x.remove(); }); if (track.kind === 'video' && st) stage(st); });
+  room.on(LK.RoomEvent.TrackSubscribed, function (track) { if (track.kind === 'audio') { var a = track.attach(); $('lkAudio').appendChild(a); } else if (st) { stage(st); seats(st); } });
+  room.on(LK.RoomEvent.TrackUnsubscribed, function (track) { track.detach().forEach(function (x) { x.remove(); }); if (track.kind === 'video' && st) { stage(st); seats(st); } });
   room.on(LK.RoomEvent.TrackPublished, function (pub) { if (pub.kind === 'video' && audioOnly) { try { pub.setSubscribed(false); } catch (e) {} } });
-  room.on(LK.RoomEvent.TrackMuted, function () { if (st) stage(st); });
-  room.on(LK.RoomEvent.TrackUnmuted, function () { if (st) stage(st); });
-  room.on(LK.RoomEvent.LocalTrackPublished, function () { if (st) stage(st); });
-  room.on(LK.RoomEvent.LocalTrackUnpublished, function () { if (st) stage(st); });
+  room.on(LK.RoomEvent.TrackMuted, function () { if (st) { stage(st); seats(st); } });
+  room.on(LK.RoomEvent.TrackUnmuted, function () { if (st) { stage(st); seats(st); } });
+  room.on(LK.RoomEvent.LocalTrackPublished, function () { if (st) { stage(st); seats(st); } });
+  room.on(LK.RoomEvent.LocalTrackUnpublished, function () { if (st) { stage(st); seats(st); } });
   room.on(LK.RoomEvent.ActiveSpeakersChanged, function (sp) { speaking = new Set(sp.map(function (p) { return p.identity; })); if (st) seats(st); });
   room.on(LK.RoomEvent.AudioPlaybackStatusChanged, function () { if (!room.canPlaybackAudio) askSound(room); });
   try {
@@ -1430,34 +1473,18 @@ function videoOf(id) {
   part.videoTrackPublications.forEach(function (x) { if (x.track && !x.isMuted && (!x.source || x.source === 'camera')) pub = x; });
   return pub && pub.track;
 }
-var stageKey = '';
 function stage(s) {
   var box = $('stage');
-  var cams = (s.people || []).filter(function (p) { return p.cam && p.seat != null; }).sort(function (a, b) { return a.seat - b.seat; });
-  if (!cams.length) { box.className = 'stage'; box.textContent = ''; stageKey = ''; return; }
-  var showList = cams.filter(function (p) { return !audioOnly || p.email === meId; });
-  var key = (audioOnly ? 'a' : 'v') + cams.map(function (p) { var tr = videoOf(p.email); return p.email + (tr ? tr.sid || 'y' : 'n') + (speaking.has(p.email) ? 's' : ''); }).join('|');
-  if (key === stageKey) return;
-  stageKey = key;
-  box.className = 'stage on';
-  box.style.gridTemplateColumns = 'repeat(' + Math.min(4, Math.max(2, showList.length)) + ', 1fr)';
-  box.querySelectorAll('video').forEach(function (v) { try { v.srcObject = null; } catch (e) {} });
-  box.textContent = '';
-  showList.forEach(function (p) {
-    var tile = el('div', 'tile' + (speaking.has(p.email) ? ' talk' : '')), tr = videoOf(p.email);
-    if (tr) { var v = tr.attach(); v.muted = true; v.playsInline = true; if (p.email === meId) v.style.transform = 'scaleX(-1)'; tile.appendChild(v); }
-    else tile.appendChild(img(p.profile_pic));
-    tile.appendChild(el('div', 'tn', (p.role === 'owner' ? '👑 ' : '') + nm(p)));
-    tile.onclick = function () { personMenu(p); };
-    box.appendChild(tile);
-  });
-  if (audioOnly && cams.length > showList.length) { var a = el('div', 'audonly', tf('camsHidden', [cams.length - showList.length])); a.onclick = function () { setAudioOnly(false); }; box.appendChild(a); }
+  var n = audioOnly ? (s.people || []).filter(function (p) { return p.cam && p.seat != null && p.email !== meId; }).length : 0;
+  if (!n) { box.className = 'stage'; box.textContent = ''; return; }
+  box.className = 'stage on'; box.style.gridTemplateColumns = '1fr'; box.textContent = '';
+  var a = el('div', 'audonly', tf('camsHidden', [n])); a.onclick = function () { setAudioOnly(false); }; box.appendChild(a);
 }
 function setAudioOnly(on) {
   audioOnly = on;
   try { localStorage.setItem('party_audio_only', on ? '1' : '0'); } catch (e) {}
   if (lk) lk.remoteParticipants.forEach(function (x) { x.videoTrackPublications.forEach(function (pub) { try { pub.setSubscribed(!on); } catch (e) {} }); });
-  stageKey = ''; if (st) stage(st);
+  if (st) { stage(st); seats(st); }
 }
 async function camApply(on) {
   if (!lk) return false;
