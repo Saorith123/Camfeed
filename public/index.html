@@ -98,6 +98,25 @@
         .preview-cover-container { position: relative; width: 100%; height: 120px; margin: 0 auto 10px auto; border-radius: 6px; overflow: hidden; background: #ccc; display: none; }
         .preview-cover { width: 100%; height: 100%; object-fit: cover; }
 
+        /* 👤 the photo step: a small preview of the profile (cover + round photo + name) */
+        .pp-title { font-weight: 800; font-size: 15px; color: #1c1e21; margin: 4px 0 8px; }
+        .pp { background: #fff; border: 1px solid #e4e6eb; border-radius: 14px; overflow: hidden; padding-bottom: 14px; text-align: center; }
+        .pp-cover { position: relative; aspect-ratio: 2.7 / 1; background: linear-gradient(135deg, #e7f0ff, #f3e8ff); cursor: pointer; overflow: hidden; }
+        .pp-cover-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+        .pp-cover-img[src=""] { display: none; }
+        .pp-cover-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 34px 12px 52px; font-size: 12.5px; color: #65676b; }
+        .pp-cover-x { display: none; }
+        .pp-cover-x .remove-media-btn { top: 8px; left: 8px; right: auto; }
+        .pp-cover-btn { position: absolute; right: 8px; top: 8px; display: inline-flex; align-items: center; gap: 4px; background: rgba(255,255,255,.92); color: #050505; font-size: 12.5px; font-weight: 700; border-radius: 16px; padding: 6px 11px; cursor: pointer; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+        .pp-avatar { position: relative; width: 104px; height: 104px; margin: -52px auto 0; }
+        .pp-avatar-img { width: 104px; height: 104px; border-radius: 50%; object-fit: cover; border: 4px solid #fff; background: #dfe3ea; box-shadow: 0 2px 10px rgba(0,0,0,.18); cursor: pointer; }
+        .pp-cam { position: absolute; right: 2px; bottom: 4px; width: 34px; height: 34px; border-radius: 50%; border: 2px solid #fff; background: #e4e6eb; font-size: 16px; cursor: pointer; display: flex; align-items: center; justify-content: center; padding: 0; }
+        .pp-avatar-x { top: 0; right: 0; }
+        .pp-name { font-weight: 800; font-size: 18px; color: #1c1e21; margin-top: 6px; min-height: 22px; padding: 0 12px; }
+        .pp-sub { display: none; }
+        .pp-pill { display: inline-flex; align-items: center; gap: 4px; margin-top: 10px; padding: 8px 16px; border-radius: 18px; background: #e7f3ff; color: #1877f2; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+        .pp-pill:hover { background: #dbeafe; }
+        .pp-hint { font-size: 12.5px; color: #65676b; text-align: center; margin: 10px 0 0; }
         .file-upload-label { display: inline-block; padding: 6px 14px; background: #e4e6eb; color: #050505; font-size: 13px; font-weight: bold; border-radius: 6px; cursor: pointer; margin-top: 5px; }
         .file-upload-label:hover { background: #d8dadf; }
 
@@ -314,7 +333,7 @@
                 <button type="button" class="wizard-back-btn" onclick="backToStep1()">
                     <span>←</span> <span id="btnBackToStep1">ត្រឡប់ក្រោយ (Back)</span>
                 </button>
-                <span style="font-size: 12px; color: #65676b; font-weight: 600;">Step 2 / 2</span>
+                <span id="stepTwo" style="font-size: 12px; color: #65676b; font-weight: 600;">Step 2 / 2</span>
             </div>
 
             <h3 id="welcomeTitle" style="margin-top: 4px; color: #1877f2; text-align: center;">សូមស្វាគមន៍មកកាន់ CamFeed!</h3>
@@ -324,30 +343,25 @@
             <div class="divider"></div>
             
             <form onsubmit="event.preventDefault(); finalizeRegistration();">
-                <label id="lblProfilePic" style="font-weight: bold; margin-bottom: 5px;">Profile Picture</label>
-                <div class="upload-section">
-                    <div class="preview-avatar-container">
-                        <img id="avatarPreviewImg" class="preview-avatar" src="data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Crect width=%22100%22 height=%22100%22 fill=%22%23dfe3ea%22/%3E%3Ccircle cx=%2250%22 cy=%2238%22 r=%2218%22 fill=%22%23aab1bd%22/%3E%3Cellipse cx=%2250%22 cy=%2286%22 rx=%2232%22 ry=%2226%22 fill=%22%23aab1bd%22/%3E%3C/svg%3E">
-                        <button type="button" id="removeAvatarBtn" class="remove-media-btn hidden" onclick="removeAvatarImage()" title="Remove">×</button>
+                <!-- 👤 a small preview of the profile: the cover on top, the round photo over it, the name under it (like the real profile) -->
+                <div id="lblCoverPic" class="pp-title">Your photos</div>
+                <div class="pp">
+                    <div class="pp-cover" id="coverBox" onclick="if (event.target === this || event.target.id === 'coverPlaceholderText') document.getElementById('regCoverFile').click()">
+                        <img id="coverPreviewImg" class="pp-cover-img" src="" alt="">
+                        <div id="coverPlaceholderText" class="pp-cover-empty">No cover photo chosen</div>
+                        <div id="previewCoverContainer" class="pp-cover-x"><button type="button" class="remove-media-btn" onclick="removeCoverImage()" title="×">×</button></div>
+                        <label class="pp-cover-btn" id="coverUploadLabel">🖼️ Choose Cover Photo <input type="file" id="regCoverFile" accept="image/*" class="hidden" onchange="previewCover(event)"></label>
                     </div>
-                    <label class="file-upload-label" id="avatarUploadLabel">
-                        📁 Choose Profile Photo
-                        <input type="file" id="regProfileFile" accept="image/*" class="hidden" onchange="previewAvatar(event)">
-                    </label>
-                </div>
-
-                <label id="lblCoverPic" style="font-weight: bold; margin-top: 15px; margin-bottom: 5px;">Cover Photo</label>
-                <div class="upload-section">
-                    <div id="previewCoverContainer" class="preview-cover-container">
-                        <img id="coverPreviewImg" class="preview-cover" src="">
-                        <button type="button" class="remove-media-btn" onclick="removeCoverImage()" title="Remove">×</button>
+                    <div class="pp-avatar">
+                        <img id="avatarPreviewImg" class="pp-avatar-img" src="data:image/svg+xml;utf8,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Crect width=%22100%22 height=%22100%22 fill=%22%23dfe3ea%22/%3E%3Ccircle cx=%2250%22 cy=%2238%22 r=%2218%22 fill=%22%23aab1bd%22/%3E%3Cellipse cx=%2250%22 cy=%2286%22 rx=%2232%22 ry=%2226%22 fill=%22%23aab1bd%22/%3E%3C/svg%3E" alt="" onclick="document.getElementById('regProfileFile').click()">
+                        <button type="button" class="pp-cam" onclick="document.getElementById('regProfileFile').click()" aria-label="📷">📷</button>
+                        <button type="button" id="removeAvatarBtn" class="remove-media-btn pp-avatar-x hidden" onclick="removeAvatarImage()" title="×">×</button>
                     </div>
-                    <div id="coverPlaceholderText" style="font-size: 13px; color: #65676b; margin-bottom: 6px;">No cover photo chosen</div>
-                    <label class="file-upload-label" id="coverUploadLabel">
-                        🖼️ Choose Cover Photo
-                        <input type="file" id="regCoverFile" accept="image/*" class="hidden" onchange="previewCover(event)">
-                    </label>
+                    <div class="pp-name" id="ppName"></div>
+                    <label id="lblProfilePic" class="pp-sub">Profile Picture</label>
+                    <label class="pp-pill" id="avatarUploadLabel">📁 Choose Profile Photo <input type="file" id="regProfileFile" accept="image/*" class="hidden" onchange="previewAvatar(event)"></label>
                 </div>
+                <p class="pp-hint" id="ppHint"></p>
 
                 <button type="submit" class="btn-primary" style="margin-top: 20px;" id="btnFinishReg">Get Started & Finish</button>
             </form>
@@ -422,8 +436,8 @@
                 optCustom: "Custom", lblCountry: "Country", btnNextStep: "Next", haveAccText: "Already have an account?",
                 welcomeTitle: "Welcome to CamFeed!",
                 welcomeDesc: "CamFeed is an amazing community platform designed to help you connect with friends, family, and share your daily life stories with the world.",
-                lblProfilePic: "Profile Picture", lblCoverPic: "Cover Photo", btnFinishReg: "Get Started & Finish",
-                chooseProfile: "📁 Choose Profile Photo", chooseCover: "🖼️ Choose Cover Photo", noCover: "No cover photo chosen",
+                lblProfilePic: "Profile picture", lblCoverPic: "Your profile photos", btnFinishReg: "Get started", stepTwo: "Step 2 / 2", ppHint: "You can skip this and add photos later in your profile.",
+                chooseProfile: "📷 Choose a profile photo", chooseCover: "🖼️ Cover photo", noCover: "Tap to add a cover photo",
                 backBtn: "Back"
             },
             km: {
@@ -436,8 +450,8 @@
                 optCustom: "ផ្សេងៗ", lblCountry: "ប្រទេស", btnNextStep: "បន្ទាប់", haveAccText: "មានគណនីរួចហើយ?",
                 welcomeTitle: "សូមស្វាគមន៍មកកាន់ CamFeed!",
                 welcomeDesc: "CamFeed គឺជាកន្លែងជួបជុំសហគមន៍ដ៏អស្ចារ្យ ដែលជួយឱ្យអ្នកភ្ជាប់ទំនាក់ទំនងជាមួយមិត្តភក្តិ គ្រួសារ និងចែករំលែករឿងរ៉ាវជីវិតប្រចាំថ្ងៃរបស់អ្នកជាមួយពិភពលោក។",
-                lblProfilePic: "រូបភាពប្រវត្តិរូប (Profile Picture)", lblCoverPic: "រូបភាពគម្រប (Cover Photo)", btnFinishReg: "ចាប់ផ្តើមប្រើប្រាស់",
-                chooseProfile: "📁 ជ្រើសរើសរូបប្រវត្តិរូប", chooseCover: "🖼️ ជ្រើសរើសរូបគម្រប", noCover: "មិនទាន់បានជ្រើសរើសរូបគម្របទេ",
+                lblProfilePic: "រូបប្រូហ្វាល", lblCoverPic: "រូបរបស់អ្នក", btnFinishReg: "ចាប់ផ្តើមប្រើប្រាស់", stepTwo: "ជំហាន 2 / 2", ppHint: "អាចរំលងបាន ហើយដាក់រូបនៅពេលក្រោយក្នុងទំព័ររបស់អ្នក។",
+                chooseProfile: "📷 ជ្រើសរូបប្រូហ្វាល", chooseCover: "🖼️ រូបគម្រប", noCover: "ចុចដើម្បីដាក់រូបគម្រប",
                 backBtn: "ត្រឡប់ក្រោយ"
             }
         };
@@ -483,6 +497,8 @@
             document.getElementById('lblProfilePic').innerText = t.lblProfilePic;
             document.getElementById('lblCoverPic').innerText = t.lblCoverPic;
             document.getElementById('btnFinishReg').innerText = t.btnFinishReg;
+            document.getElementById('stepTwo').innerText = t.stepTwo;
+            document.getElementById('ppHint').innerText = t.ppHint;
             
             document.getElementById('avatarUploadLabel').childNodes[0].nodeValue = t.chooseProfile + " ";
             document.getElementById('coverUploadLabel').childNodes[0].nodeValue = t.chooseCover + " ";
@@ -1207,6 +1223,7 @@
             document.getElementById('registerCard').classList.add('hidden');
             document.getElementById('verifyEmailCard').classList.add('hidden');
             document.getElementById('welcomeWizardCard').classList.remove('hidden');
+            document.getElementById('ppName').textContent = ((firstName || '') + ' ' + (lastName || '')).trim();
             history.pushState({ step: 'register2' }, '');
         }
 
@@ -1239,7 +1256,7 @@
                 document.getElementById('coverPlaceholderText').style.display = 'none';
                 
                 const lang = localStorage.getItem('camfeed_lang') || 'km';
-                document.getElementById('coverUploadLabel').childNodes[0].nodeValue = (lang === 'km' ? "🖼️ ផ្លាស់ប្តូររូបគម្រប" : "🖼️ Change Cover Photo") + " ";
+                document.getElementById('coverUploadLabel').childNodes[0].nodeValue = (lang === 'km' ? "🖼️ ប្ដូររូបគម្រប" : "🖼️ Change cover") + " ";
             });
         }
 
@@ -1247,7 +1264,7 @@
             document.getElementById('regCoverFile').value = ''; croppedCoverFile = null;
             document.getElementById('coverPreviewImg').src = '';
             document.getElementById('previewCoverContainer').style.display = 'none';
-            document.getElementById('coverPlaceholderText').style.display = 'block';
+            document.getElementById('coverPlaceholderText').style.display = '';
             
             const lang = localStorage.getItem('camfeed_lang') || 'km';
             document.getElementById('coverPlaceholderText').innerText = texts[lang].noCover;
