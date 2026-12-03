@@ -2,14 +2,14 @@
    Everything shown comes from the server as TEXT (never inserted as HTML). Uses the page's currentUser / savedAdminKey. */
 (function () {
   'use strict';
-  var TABS = [['inbox', '🔔 Inbox'], ['overview', '📊 Overview'], ['umanage', '👥 Users'], ['chats', '💬 Chats'], ['content', '📝 Content'], ['audit', '🧾 Activity Log'], ['live', '🔴 Live'], ['sounds', '🎵 Sounds'], ['ads', '📢 Ads'], ['party', '🎉 Party Room'], ['coins', '💎 Diamonds & Gifts'], ['stars', '⭐ Stars'], ['challenges', '🎯 Challenges'], ['system', '⚙️ System'], ['appcfg', '🧩 App features & lists'], ['perms', '👮 Admins & rights'], ['copyright', '©️ Copyright'], ['views', '🔍 Views check'], ['keywords', '🏷️ AI Keywords'], ['verify', '✔ Official accounts'], ['shops', '🛍 Shops'], ['biz', '📱 Shop management'], ['playtest', '🧪 Play testers']];
+  var TABS = [['inbox', '🔔 Inbox'], ['overview', '📊 Overview'], ['umanage', '👥 Users'], ['chats', '💬 Chats'], ['content', '📝 Content'], ['audit', '🧾 Activity Log'], ['live', '🔴 Live'], ['sounds', '🎵 Sounds'], ['ads', '📢 Ads'], ['party', '🎉 Party Room'], ['coins', '💎 Diamonds & Gifts'], ['stars', '⭐ Stars'], ['badges', '🎖 Badges'], ['challenges', '🎯 Challenges'], ['system', '⚙️ System'], ['appcfg', '🧩 App features & lists'], ['perms', '👮 Admins & rights'], ['copyright', '©️ Copyright'], ['views', '🔍 Views check'], ['keywords', '🏷️ AI Keywords'], ['verify', '✔ Official accounts'], ['shops', '🛍 Shops'], ['biz', '📱 Shop management'], ['playtest', '🧪 Play testers']];
   // the menu, in groups (left side on a computer, on top on a phone)
   var GROUPS = [
     ['🏠 Start', ['inbox', 'overview', 'audit']],
     ['👥 People', ['umanage', 'users', 'accounts', 'verify', 'chats']],
     ['🛡️ Content & safety', ['reports', 'copyright', 'content', 'keywords', 'posts', 'live']],
     ['💰 Money', ['monetization', 'views', 'coins', 'ads', 'shops', 'biz']],
-    ['🎉 Fun', ['party', 'challenges', 'stars', 'sounds']],
+    ['🎉 Fun', ['party', 'challenges', 'stars', 'badges', 'sounds']],
     ['⚙️ Settings', ['system', 'appcfg', 'perms', 'playtest']],
   ];
 
@@ -1747,6 +1747,8 @@
         var acts = !su ? [el('button', { class: 'btn-sm', text: '📊 Days', onclick: function () { showDays(x); } })] : [
           el('button', { class: 'btn-sm', text: '📊 Days', onclick: function () { showDays(x); } }),
           x.status !== 'star' && x.status !== 'rejected' ? el('button', { class: 'btn-sm btn-blue', text: '⭐ Star', onclick: function () { call({ action: 'status', user: x.user_email, status: 'star' }); } }) : '',
+          x.status === 'star' || x.status === 'trial' ? el('select', { class: 'at-in', style: 'width:auto', title: 'Star tier (earned)', onchange: function () { call({ action: 'tier', user: x.user_email, tier: this.value }); } },
+            ['1 Rising', '2 Popular', '3 Elite', '4 Royal', '5 Legend'].map(function (n, i) { var o = el('option', { value: String(i + 1), text: '⭐ ' + n }); if ((x.star_tier || 1) === i + 1) o.selected = true; return o; })) : '',
           x.status === 'star' || x.status === 'trial' ? el('button', { class: 'btn-sm', text: '⚠️ Warn', onclick: function () { var r = prompt('Warning (the person sees it):'); if (r) call({ action: 'status', user: x.user_email, status: 'warn', note: r }); } }) : '',
           x.status === 'star' || x.status === 'trial' ? el('button', { class: 'btn-sm', text: '⏸ Pause', onclick: function () { var r = prompt('Why paused (the person sees it):'); if (r !== null) call({ action: 'status', user: x.user_email, status: 'paused', note: r }); } }) : '',
           x.status !== 'removed' && x.status !== 'rejected' ? el('button', { class: 'btn-sm', text: '🗑 Remove', onclick: function () { var r = prompt('Why removed (the person sees it):'); if (r !== null && confirm('Remove ' + nm(x) + ' from Stars?')) call({ action: 'status', user: x.user_email, status: 'removed', note: r }); } }) : ''];
@@ -3051,6 +3053,41 @@
     });
   }
   // ---------- 🧩 App features & lists: turn parts of the app on or off and change lists, without a new app ----------
+  // ---------- 🎖 Badges: Level ranges, VIP tiers (+ price / days), Star tiers — colours, shapes, names (no new app needed) ----------
+  function badgesAdmin(body) {
+    var box = el('div', { class: 'at-card' }); body.appendChild(box);
+    function withLib(fn) { if (window.CfBadges) return fn(); var sc = document.createElement('script'); sc.src = 'cf-badges.js'; sc.onload = fn; document.head.appendChild(sc); }
+    function call(extra) { return adm('/api/admin/badges', extra || {}).then(function (x) { if (x && x.success) withLib(function () { draw(x); }); else { box.textContent = ''; box.appendChild(empty((x && x.error) || 'Could not load.')); } }); }
+    function draw(d) {
+      box.textContent = '';
+      CfBadges.set(d.config);
+      var sup = !!d.isSuperAdmin, c = d.config;
+      box.appendChild(el('div', { style: 'font-weight:800;font-size:16px', text: '🎖 Badges (Level · VIP · Star)' }));
+      box.appendChild(el('div', { style: 'color:#65676b;font-size:13px;margin:4px 0 10px', text: 'Three separate systems. Level is earned by activity, VIP is bought (6 tiers), Star is earned (set the tier in ⭐ Stars). The app and the website draw every badge from these settings. Colours are #rrggbb. Level shapes: round / shield / hex / wings / crown / legend. VIP deco: none / laurel / facet / crown / bigcrown / legend. anim: none / aura. VIP price 0 = the VIP price in 💎 Diamonds × 1, 2, 4, 8, 15, 30; days 0 = the same days.' }));
+      var prev = el('div', { style: 'display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:#1e1b4b;border-radius:12px;padding:12px;margin-bottom:10px' });
+      c.level.forEach(function (t) { var s0 = el('span'); s0.innerHTML = CfBadges.level(t.to, 44) + CfBadges.lvChip(t.to); prev.appendChild(s0); });
+      c.vip.forEach(function (t, i) { var s1 = el('span'); s1.innerHTML = CfBadges.vip(i + 1, 44) + CfBadges.vipChip(i + 1); prev.appendChild(s1); });
+      c.star.forEach(function (t, i) { var s2 = el('span'); s2.innerHTML = CfBadges.star(i + 1, 44) + CfBadges.starChip(i + 1); prev.appendChild(s2); });
+      box.appendChild(prev);
+      var areas = {};
+      [['level', '🏅 Level ranges'], ['vip', '👑 VIP tiers (6)'], ['star', '⭐ Star tiers (5)']].forEach(function (k) {
+        box.appendChild(el('div', { style: 'font-weight:700;margin:8px 0 2px', text: k[1] }));
+        var t = el('textarea', { class: 'at-in', rows: '10', style: 'width:100%;font-family:ui-monospace,Menlo,monospace;font-size:12px' });
+        t.value = JSON.stringify(c[k[0]], null, 1); t.disabled = !sup; areas[k[0]] = t; box.appendChild(t);
+      });
+      if (!sup) return;
+      var bar = el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;margin-top:10px' });
+      bar.appendChild(el('button', { class: 'btn-sm btn-blue', text: '💾 Save', onclick: function () {
+        var cfg = {};
+        try { Object.keys(areas).forEach(function (k) { cfg[k] = JSON.parse(areas[k].value); }); } catch (e) { alert('A list is not written right: ' + e.message); return; }
+        call({ action: 'save', config: cfg });
+      } }));
+      bar.appendChild(el('button', { class: 'btn-sm', style: 'background:#e4e6eb', text: '↩️ Back to the original badges', onclick: function () { if (confirm('Put every badge back to the original?')) call({ action: 'reset' }); } }));
+      box.appendChild(bar);
+    }
+    call({ action: 'list' });
+  }
+
   function appConfigAdmin(body) {
     var box = el('div', { class: 'at-card' }); body.appendChild(box);
     var FEAT = [['partyRoom', '🎉 Party Room'], ['partyVideo', '🎥 Cameras in Party Room (people on a seat)'], ['challenge', '🎯 Challenge button'], ['wallet', '💰 My wallet (in the menu)'], ['coins', '💎 Diamonds button (Party Room)'],
@@ -3093,6 +3130,8 @@
       var fNote = field('🔔 Tell room followers again after (minutes)', p.followNotifyMinutes, '0 = every time the room opens');
       var fMin = field('🎯 Room minutes count when at least N other people are in the room', p.challengeMinOthers, '0 = count even alone');
       var fVidMax = field('🎥 Cameras on at the same time in one Party Room', p.videoMax === undefined ? 4 : p.videoMax, '0 = no cameras · 1–12 (each camera uses more of the video server)');
+      var fKinds = el('textarea', { class: 'at-in', rows: '6', style: 'width:100%;font-family:inherit' }); fKinds.value = (p.kinds || []).map(function (k) { return k.id + ' | ' + k.e + ' | ' + k.km + ' | ' + k.en; }).join('\n'); fKinds.disabled = !sup;
+      box.appendChild(el('div', { style: 'font-weight:700;margin:6px 0 2px', text: '🏷 Party Room kinds (one a line: id | emoji | Khmer | English — keep the id the same when you change the words)' })); box.appendChild(fKinds);
       var fAway = field('🚪 The owner may step out of the room (helpers keep it going) for up to (hours)', p.ownerAwayHours === undefined ? 6 : p.ownerAwayHours, '0 = off (the room closes when the owner leaves) · 1–72');
       var fFeed = field('📰 Seen posts: "seen long ago" means more than (days)', (c.feed || {}).reshowDays, 'after "all caught up" the feed goes on with posts of people you follow and older ones; seen longer ago (up to these days) come first · 1–365');
       var fl = c.files || {};
@@ -3122,7 +3161,7 @@
         var f = {}; Object.keys(feats).forEach(function (k) { f[k] = feats[k].checked; });
         var rr = {}; Object.keys(areas).forEach(function (k) { var l = reasonsOf(k); if (l.length) rr[k] = l; });
         call({ action: 'save', config: { features: f, reportReasons: rr, chatTtlHours: numList(fTtl.value), giftCounts: numList(fGift.value), storySoundSeconds: Number(fSnd.value), camRotFix: Number(fRot.value), watchHistoryDays: Number(fWatch.value), liteRamMb: Number(fLite.value),
-          party: { metMinutes: Number(fMetM.value), metDays: Number(fMetD.value), followNotifyMinutes: Number(fNote.value), challengeMinOthers: Number(fMin.value), ownerAwayHours: Number(fAway.value), videoMax: Number(fVidMax.value) },
+          party: { metMinutes: Number(fMetM.value), metDays: Number(fMetD.value), followNotifyMinutes: Number(fNote.value), challengeMinOthers: Number(fMin.value), ownerAwayHours: Number(fAway.value), videoMax: Number(fVidMax.value), kinds: String(fKinds.value || '').split('\n').map(function (l) { var x = l.split('|').map(function (t) { return t.trim(); }); return x.length >= 4 ? { id: x[0], e: x[1], km: x[2], en: x[3] } : null; }).filter(Boolean) },
           feed: { reshowDays: Number(fFeed.value), mix: (function () { var m = {}; Object.keys(mxF).forEach(function (k) { m[k] = Number(mxF[k].value); }); m.freshHours = Number(fFreshH.value); m.trendMin = Number(fTrendMin.value); return m; })() },
           people: { randomPct: Number(fPplRnd.value) },
           files: { maxMB: Number(fMax.value), perDay: Number(fDay.value), blocked: String(fBlk.value || '').split(/[\s,]+/).filter(function (t) { return t !== ''; }) } } });
@@ -3171,7 +3210,7 @@
 
   // ---------- wiring ----------
   window.onAdminTab = function (tab) {
-    if (tab === 'inbox') loadInbox(); else if (tab === 'overview') loadOverview(); else if (tab === 'umanage') { if (!document.getElementById('uQuery')) buildUsers(); } else if (tab === 'content') { if (!document.getElementById('cQuery')) buildContent(); } else if (tab === 'audit') loadAudit(true); else if (tab === 'system') loadSystem(); else if (tab === 'monetization') loadMonetizationAdmin(); else if (tab === 'ads') loadAdsAdmin(); else if (tab === 'live') loadLiveAdmin(); else if (tab === 'sounds') loadSoundsAdmin(); else if (tab === 'party') { var pp = document.getElementById('panel-party'); pp.textContent = ''; partyAdmin(pp); } else if (tab === 'coins') { var pc = document.getElementById('panel-coins'); pc.textContent = ''; coinsAdmin(pc); } else if (tab === 'stars') { var ps = document.getElementById('panel-stars'); ps.textContent = ''; starsAdmin(ps); } else if (tab === 'challenges') { var pg = document.getElementById('panel-challenges'); pg.textContent = ''; challengesAdmin(pg); } else if (tab === 'appcfg') { var pa = document.getElementById('panel-appcfg'); pa.textContent = ''; appConfigAdmin(pa); } else if (tab === 'perms') { var pp2 = document.getElementById('panel-perms'); pp2.textContent = ''; permsAdmin(pp2); } else if (tab === 'reports') { chatReportsAdmin(); } else if (tab === 'copyright') { var pcr = document.getElementById('panel-copyright'); pcr.textContent = ''; copyrightAdmin(pcr); } else if (tab === 'views') { var pvw = document.getElementById('panel-views'); pvw.textContent = ''; viewsAdmin(pvw); } else if (tab === 'chats') { if (!document.getElementById('chatQ')) loadChatsAdmin(); } else if (tab === 'keywords') { var pkw = document.getElementById('panel-keywords'); pkw.textContent = ''; keywordsAdmin(pkw); } else if (tab === 'verify') { var pvf = document.getElementById('panel-verify'); pvf.textContent = ''; verifyAdmin(pvf); } else if (tab === 'shops') { var psh = document.getElementById('panel-shops'); psh.textContent = ''; shopsAdmin(psh); } else if (tab === 'biz') { var pbz = document.getElementById('panel-biz'); pbz.textContent = ''; bizAdmin(pbz); } else if (tab === 'playtest') { var ppt = document.getElementById('panel-playtest'); ppt.textContent = ''; playtestAdmin(ppt); }
+    if (tab === 'inbox') loadInbox(); else if (tab === 'overview') loadOverview(); else if (tab === 'umanage') { if (!document.getElementById('uQuery')) buildUsers(); } else if (tab === 'content') { if (!document.getElementById('cQuery')) buildContent(); } else if (tab === 'audit') loadAudit(true); else if (tab === 'system') loadSystem(); else if (tab === 'monetization') loadMonetizationAdmin(); else if (tab === 'ads') loadAdsAdmin(); else if (tab === 'live') loadLiveAdmin(); else if (tab === 'sounds') loadSoundsAdmin(); else if (tab === 'party') { var pp = document.getElementById('panel-party'); pp.textContent = ''; partyAdmin(pp); } else if (tab === 'coins') { var pc = document.getElementById('panel-coins'); pc.textContent = ''; coinsAdmin(pc); } else if (tab === 'stars') { var ps = document.getElementById('panel-stars'); ps.textContent = ''; starsAdmin(ps); } else if (tab === 'badges') { var pbd = document.getElementById('panel-badges'); pbd.textContent = ''; badgesAdmin(pbd); } else if (tab === 'challenges') { var pg = document.getElementById('panel-challenges'); pg.textContent = ''; challengesAdmin(pg); } else if (tab === 'appcfg') { var pa = document.getElementById('panel-appcfg'); pa.textContent = ''; appConfigAdmin(pa); } else if (tab === 'perms') { var pp2 = document.getElementById('panel-perms'); pp2.textContent = ''; permsAdmin(pp2); } else if (tab === 'reports') { chatReportsAdmin(); } else if (tab === 'copyright') { var pcr = document.getElementById('panel-copyright'); pcr.textContent = ''; copyrightAdmin(pcr); } else if (tab === 'views') { var pvw = document.getElementById('panel-views'); pvw.textContent = ''; viewsAdmin(pvw); } else if (tab === 'chats') { if (!document.getElementById('chatQ')) loadChatsAdmin(); } else if (tab === 'keywords') { var pkw = document.getElementById('panel-keywords'); pkw.textContent = ''; keywordsAdmin(pkw); } else if (tab === 'verify') { var pvf = document.getElementById('panel-verify'); pvf.textContent = ''; verifyAdmin(pvf); } else if (tab === 'shops') { var psh = document.getElementById('panel-shops'); psh.textContent = ''; shopsAdmin(psh); } else if (tab === 'biz') { var pbz = document.getElementById('panel-biz'); pbz.textContent = ''; bizAdmin(pbz); } else if (tab === 'playtest') { var ppt = document.getElementById('panel-playtest'); ppt.textContent = ''; playtestAdmin(ppt); }
   };
   window.onAdminUnlocked = function () {
     switchAdminTab('inbox');

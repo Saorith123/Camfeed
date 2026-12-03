@@ -3,6 +3,7 @@
 <head>
 <style id="camgem">/* 💎 CamFeed's own diamond: only the 💎 sign uses it */@font-face{font-family:'Battambang';src:url('/fonts/CamGem.ttf') format('truetype');unicode-range:U+1F48E}@font-face{font-family:'Plus Jakarta Sans';src:url('/fonts/CamGem.ttf') format('truetype');unicode-range:U+1F48E}@font-face{font-family:'CamGem';src:url('/fonts/CamGem.ttf') format('truetype');unicode-range:U+1F48E}</style>
     <script src="auth-client.js"></script>
+    <script src="cf-badges.js"></script>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <meta name="theme-color" content="#1e1b4b">
@@ -56,9 +57,10 @@
         .seat .nm { font-size: 12px; margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .95; }
         .seat .badge { position: absolute; right: 2px; bottom: 0; font-size: 14px; background: #1e1b4b; border-radius: 50%; width: 22px; height: 22px; line-height: 22px; }
         .seat .crown { position: absolute; left: 2px; top: -2px; font-size: 15px; }
-        .seats.vgrid { display: grid; gap: 4px; }
-        .vt { position: relative; border-radius: 10px; overflow: hidden; cursor: pointer; background: linear-gradient(135deg, #3b0764, #1e1b4b); border: 1px solid rgba(255,255,255,.12); }
+        .seats.vgrid { display: grid; gap: 1px; margin: 0 -12px; }
+        .vt { position: relative; border-radius: 2px; overflow: hidden; cursor: pointer; background: linear-gradient(135deg, #3b0764, #1e1b4b); border: 1px solid rgba(255,255,255,.12); }
         .vt.talk { border: 2.5px solid #22d3ee; }
+        .vt.host { border: 2.5px solid #f5c542; }
         .vt.free { background: rgba(255,255,255,.08); display: flex; align-items: center; justify-content: center; font-size: 26px; color: rgba(255,255,255,.55); }
         .vt video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
         .vt .fc { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); width: 54%; aspect-ratio: 1; border-radius: 50%; object-fit: cover; }
@@ -110,7 +112,33 @@
         .chal.dot::after, .bb.dot::after { content: ''; position: absolute; right: -2px; top: -2px; width: 11px; height: 11px; border-radius: 50%; background: #ef4444; border: 2px solid #fff; }
         .banner { flex-direction: column; align-items: stretch; }
         .brow { display: flex; gap: 14px; align-items: center; }
-        .bgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+        .bgrid { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+        .bgrid::-webkit-scrollbar { display: none; }
+        .banner.slim { padding: 8px; border-radius: 14px; }
+        .banner.slim .brow { display: none; }
+        .banner.slim .bb { flex: 0 0 auto; flex-direction: row; gap: 5px; padding: 6px 11px; border-radius: 14px; }
+        .banner.slim .bb .bi { font-size: 16px; }
+        .banner.slim .bb .bl { font-size: 12.5px; }
+        .banner.slim .cal { width: 20px; height: 21px; } .banner.slim .cal i { font-size: 6px; line-height: 7px; } .banner.slim .cal b { font-size: 10.5px; }
+        .fab { position: fixed; right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 20; border: none; border-radius: 26px; padding: 13px 20px; font-weight: 800; font-size: 15px; color: #fff; background: linear-gradient(135deg, #7c3aed, #ec4899); box-shadow: 0 6px 18px rgba(124,58,237,.4); cursor: pointer; }
+        .kinds { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+        .kinds::-webkit-scrollbar { display: none; }
+        .kinds button { flex: 0 0 auto; border: 1px solid #e4e6eb; background: #fff; border-radius: 16px; padding: 6px 12px; font-size: 13px; font-weight: 700; color: #4b5563; cursor: pointer; }
+        .kinds button.on { border-color: #7c3aed; background: #f3e8ff; color: #6d28d9; }
+        .rgrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+        .rc { position: relative; aspect-ratio: 3 / 4; border-radius: 14px; overflow: hidden; cursor: pointer; background: #312e81; color: #fff; }
+        .rc > img.cv { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+        .rc .shade { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.35) 0, transparent 26%, transparent 52%, rgba(0,0,0,.72) 100%); }
+        .rc .kt { position: absolute; left: 7px; top: 7px; background: rgba(0,0,0,.45); border-radius: 10px; padding: 2px 8px; font-size: 11.5px; font-weight: 700; max-width: 62%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .rc .pp { position: absolute; right: 7px; top: 7px; background: rgba(0,0,0,.45); border-radius: 10px; padding: 2px 8px; font-size: 11.5px; font-weight: 700; }
+        .rc .bt2 { position: absolute; left: 8px; right: 8px; bottom: 7px; display: grid; gap: 3px; min-width: 0; }
+        .rc .ti { font-weight: 800; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 3px rgba(0,0,0,.6); }
+        .rc .ow { display: flex; align-items: center; gap: 4px; font-size: 11.5px; min-width: 0; }
+        .rc .ow span.n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+        .rc .fc2 { display: flex; } .rc .fc2 img { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; border: 1.5px solid #fff; margin-left: -5px; } .rc .fc2 img:first-child { margin-left: 0; }
+        .rc.vipb { box-shadow: 0 0 0 2.5px var(--vipc, #f5c542) inset; }
+        .vt .lvtop { position: absolute; left: 50%; top: 2px; transform: translateX(-50%); line-height: 0; }
+        .vt .bt .cfb { margin-left: 3px; }
         .bgrid:empty { display: none; }
         .bb { position: relative; border: none; border-radius: 18px; background: rgba(255,255,255,.2); color: #fff; padding: 9px 4px; display: flex; flex-direction: column; align-items: center; gap: 3px; }
         .bb:hover { background: rgba(255,255,255,.28); }
@@ -120,7 +148,8 @@
         .cal i { font-style: normal; background: #ef4444; color: #fff; font-size: 8px; font-weight: 800; line-height: 10px; text-align: center; white-space: nowrap; overflow: hidden; }
         .cal b { flex: 1; color: #111827; font-size: 13.5px; font-weight: 900; display: flex; align-items: center; justify-content: center; }
         .ptabs { display: flex; gap: 6px; background: #fff; border-radius: 14px; padding: 4px; box-shadow: 0 1px 4px rgba(0,0,0,.07); }
-        .ptabs button { flex: 1; border: none; background: transparent; border-radius: 10px; padding: 9px 6px; font-weight: 700; font-size: 14px; color: #65676b; }
+        .ptabs button { flex: 1 0 auto; border: none; background: transparent; border-radius: 10px; padding: 9px 10px; font-weight: 700; font-size: 13.5px; color: #65676b; white-space: nowrap; }
+        .ptabs { overflow-x: auto; scrollbar-width: none; } .ptabs::-webkit-scrollbar { display: none; }
         .ptabs button.on { background: linear-gradient(135deg, #7c3aed, #ec4899); color: #fff; }
         .metbox { background: #fff; border-radius: 16px; padding: 12px 0 12px 12px; box-shadow: 0 1px 4px rgba(0,0,0,.07); }
         .metrow { display: flex; gap: 10px; overflow-x: auto; padding: 8px 12px 2px 0; }
@@ -201,7 +230,7 @@
 <body>
 <div class="top"><button class="back" id="backBtn">←</button><div class="title" id="tTitle">🎉 Party Room</div><button class="pill chal" id="chalBtn" style="display:none">🎯 Challenge</button><button class="pill" id="langBtn"></button></div>
 <div class="wrap" id="list">
-    <div class="banner">
+    <div class="banner slim">
         <div class="brow"><div style="font-size:40px">🎙️</div>
         <div style="flex:1"><b id="tBan1"></b><span id="tBan2" style="font-size:13.5px;opacity:.9"></span></div>
         <button class="big white" id="createBtn"></button></div>
@@ -210,9 +239,11 @@
     <div class="msg" id="msg"></div>
     <button class="big" id="mineBtn" style="display:none"></button>
     <div id="myFol"></div>
-    <div class="ptabs" id="ptabs"><button class="on"></button><button></button></div>
+    <div class="ptabs" id="ptabs"><button class="on"></button><button></button><button></button><button></button></div>
+    <div class="kinds" id="kinds"></div>
     <div id="met"></div>
     <div id="rooms"></div>
+    <button class="fab" id="fabBtn"></button>
 </div>
 
 <div id="room">
@@ -247,6 +278,7 @@
     </div>
     <div id="fxLayer"></div>
     <div id="lkAudio" style="display:none"></div>
+    <input type="file" id="coverFile" accept="image/*" style="display:none">
     <audio id="music" loop preload="auto"></audio>
 </div>
 
@@ -264,7 +296,7 @@ var T = {
     notReady: 'Party Room មកដល់ឆាប់ៗ', people: '{0} នាក់', friends: '👥 មិត្តភក្តិ', friendTag: 'មិត្ត', starTag: '⭐ តារា', followedTag: '❤️ តាមដាន', net: 'បណ្ដាញមានបញ្ហា សូមព្យាយាមម្ដងទៀត',
     newRoom: 'បើកបន្ទប់ថ្មី', rTitle: 'ឈ្មោះបន្ទប់', rTitleHint: 'ឧ. និយាយលេងពេលល្ងាច', who: 'អ្នកណាចូលបាន', pub: '🌍 គ្រប់គ្នា', fr: '👥 តែមិត្តភក្តិ', seatsN: 'ចំនួនកៅអីនិយាយ', open: 'បើកបន្ទប់',
     leave: 'ចេញ', close: 'បិទបន្ទប់', closeQ: 'បិទបន្ទប់នេះ? អ្នកទាំងអស់នឹងចេញ។', leaveQ: 'ចេញពីបន្ទប់?', follow: '+ តាមដាន', following: '❤️ {0}', listeners: 'អ្នកស្ដាប់ ({0})',
-    chatHint: 'និយាយអ្វីមួយ...', joined: '👋 {0} បានចូលបន្ទប់', said: '{0}', gift: '🎁 {0} ផ្ញើ {1} ×{2} ទៅ {3}', music: '🎵 {0} ចាក់ចម្រៀង "{1}"', followed: '❤️ {0} បានតាមដានបន្ទប់', boardPut: '🖼️ {0} បានដាក់រូប', inviteNo: '🙅 {0} មិនទាន់ចង់ឡើងកៅអីទេ', inviteQ: '🎤 {0} អញ្ជើញអ្នកឡើងកៅអី។ ទទួលទេ?', inviteGone: 'ការអញ្ជើញផុតពេលហើយ', boardReportQ: 'រាយការណ៍រូបនេះទៅ CamFeed?', boardWait: 'សូមរង់ចាំ ១០ វិនាទី ទើបដាក់រូបម្ដងទៀត', boardOff: 'ម្ចាស់បន្ទប់បានបិទការដាក់រូប',
+    chatHint: 'និយាយអ្វីមួយ...', joined: '👋 {0} បានចូលបន្ទប់', said: '{0}', gift: '🎁 {0} ផ្ញើ {1} ×{2} ទៅ {3}', music: '🎵 {0} ចាក់ចម្រៀង "{1}"', followed: '❤️ {0} បានតាមដានបន្ទប់', boardPut: '🖼️ {0} បានដាក់រូប', inviteNo: '🙅 {0} មិនទាន់ចង់ឡើងកៅអីទេ', inviteQ: '🎤 {0} អញ្ជើញអ្នកឡើងកៅអី។ ទទួលទេ?', joinVideo: '🎥 ចូលជាវីដេអូ', vipRow: '{0} ថ្ងៃ · 💎 {1}', vipAdd: 'បន្ថែមថ្ងៃ', vipGet: 'ទិញ', vipHigher: 'អ្នកមាន VIP ថ្នាក់ខ្ពស់ជាងនេះរួចហើយ', vipUpQ: 'ប្ដូរទៅថ្នាក់ខ្ពស់ {0} ថ្ងៃ ដោយ 💎 {1}? ថ្ងៃដែលនៅសល់នៃថ្នាក់ចាស់មិនបូកបន្ថែមទេ។', joinAudio: '🎙️ ចូលតែសំឡេង', notNow: 'មិនទាន់ទេ', camFullJoin: 'កាមេរ៉ាពេញហើយ — អ្នកចូលតែសំឡេងសិន', tabPop: '🔥 ពេញនិយម', tabVid: '🎥 វីដេអូ', tabVoice: '🎙️ សំឡេង', kindAll: 'ទាំងអស់', kindL: 'ប្រភេទបន្ទប់', modeL: 'បន្ទប់វីដេអូ ឬសំឡេង', modeVoice: '🎙️ សំឡេង', modeVideo: '🎥 វីដេអូ', coverSet: '🖼 ដាក់រូបបន្ទប់ (បង្ហាញក្នុងបញ្ជី)', coverOk: 'បានដាក់រូបបន្ទប់', noneKind: 'មិនទាន់មានបន្ទប់ប្រភេទនេះទេ', inviteGone: 'ការអញ្ជើញផុតពេលហើយ', boardReportQ: 'រាយការណ៍រូបនេះទៅ CamFeed?', boardWait: 'សូមរង់ចាំ ១០ វិនាទី ទើបដាក់រូបម្ដងទៀត', boardOff: 'ម្ចាស់បន្ទប់បានបិទការដាក់រូប',
     fx: '{0} {1}', fxTo: '{0} {1} → {2}', ended: 'បន្ទប់នេះបានបិទហើយ', privRoom: '🔐 បន្ទប់នេះជា Private ចូលបានតែអ្នកដែលត្រូវបានអញ្ជើញ', privOn: '🔐 បន្ទប់នេះជា Private ហើយ — ចូលបានតែអ្នកដែលត្រូវបានអញ្ជើញ', linkReset: '🔗 តំណបន្ទប់ត្រូវបានប្ដូរថ្មី', privLocked: '🔐 អ្នកមិនទាន់អាចបើកបន្ទប់ Private បានទេ (សូមប្រើកម្មវិធី CamFeed)', openRules: 'អ្នកមិនទាន់អាចបើកបន្ទប់បានទេ', removed: 'អ្នកត្រូវបានឲ្យចេញពីបន្ទប់នេះ', outNow: 'អ្នកបានចេញពីបន្ទប់', hand: '✋ លើកដៃ', handDown: '✋ ដាក់ដៃចុះ',
     handWait: 'បានលើកដៃ — រង់ចាំម្ចាស់បន្ទប់អញ្ជើញ', sit: 'អង្គុយលើកៅអីនេះ', move: 'ប្ដូរទៅកៅអីលេខ {0}?', standUp: '⬇️ ចុះពីកៅអី', micOn: '🎤 បើកមីក្រូហ្វូន', micOff: '🔇 បិទមីក្រូហ្វូន', micDenied: 'សូមអនុញ្ញាតមីក្រូហ្វូនក្នុង browser', camOn: '📷 បើកកាមេរ៉ា', camOff: '📷 បិទកាមេរ៉ា', camDenied: 'សូមអនុញ្ញាតកាមេរ៉ាក្នុង browser', camFull: 'កាមេរ៉ាក្នុងបន្ទប់នេះពេញហើយ ({0})', camBlocked: 'ម្ចាស់បន្ទប់បានបិទកាមេរ៉ារបស់អ្នក', camSit: 'អង្គុយលើកៅអីសិន ទើបបើកកាមេរ៉ាបាន', camOffBy: '📷 បិទកាមេរ៉ារបស់អ្នកនេះ', camAllow: '📷 អនុញ្ញាតឲ្យបើកកាមេរ៉ាវិញ', audioOnly: '🎧 ស្ដាប់តែសំឡេង (សន្សំអ៊ីនធឺណិត)', showVideo: '🎥 មើលវីដេអូវិញ', camsHidden: '🎥 កាមេរ៉ាកំពុងបើក {0} · ចុចដើម្បីមើល',
     hostMuted: 'ម្ចាស់បន្ទប់បានបិទសំឡេងអ្នក', locked: '🔒 កៅអីនេះត្រូវបានចាក់សោ', askHand: 'លើកដៃ ✋ ហើយរង់ចាំម្ចាស់បន្ទប់អញ្ជើញ', profile: '👤 មើល Profile', sendGift: '🎁 ផ្ញើកាដូ', invite: '⬆️ អញ្ជើញឡើងកៅអី',
@@ -277,7 +309,7 @@ var T = {
     notReady: 'Party Room is coming soon', people: '{0} people', friends: '👥 Friends', friendTag: 'Friend', starTag: '⭐ Star', followedTag: '❤️ Following', net: 'Network problem, please try again',
     newRoom: 'Open a new room', rTitle: 'Room name', rTitleHint: 'e.g. Evening chat', who: 'Who can come in', pub: '🌍 Everybody', fr: '👥 Friends only', seatsN: 'Speaking seats', open: 'Open the room',
     leave: 'Leave', close: 'Close room', closeQ: 'Close this room? Everybody will leave.', leaveQ: 'Leave the room?', follow: '+ Follow', following: '❤️ {0}', listeners: 'Listening ({0})',
-    chatHint: 'Say something...', joined: '👋 {0} came in', said: '{0}', gift: '🎁 {0} sent {1} ×{2} to {3}', music: '🎵 {0} plays "{1}"', followed: '❤️ {0} followed the room', boardPut: '🖼️ {0} put a picture', inviteNo: '🙅 {0} does not want a seat now', inviteQ: '🎤 {0} invites you to a seat. Accept?', inviteGone: 'The invitation has expired', boardReportQ: 'Report this picture to CamFeed?', boardWait: 'Please wait 10 seconds before the next picture', boardOff: 'The room owner turned pictures off',
+    chatHint: 'Say something...', joined: '👋 {0} came in', said: '{0}', gift: '🎁 {0} sent {1} ×{2} to {3}', music: '🎵 {0} plays "{1}"', followed: '❤️ {0} followed the room', boardPut: '🖼️ {0} put a picture', inviteNo: '🙅 {0} does not want a seat now', inviteQ: '🎤 {0} invites you to a seat. Accept?', joinVideo: '🎥 Join with video', vipRow: '{0} days · 💎 {1}', vipAdd: 'Add days', vipGet: 'Buy', vipHigher: 'You already have a higher VIP', vipUpQ: 'Move up to this tier for {0} days for 💎 {1}? Days left of the old tier are not added.', joinAudio: '🎙️ Join with voice only', notNow: 'Not now', camFullJoin: 'All camera places are taken — you joined with voice', tabPop: '🔥 Popular', tabVid: '🎥 Video', tabVoice: '🎙️ Voice', kindAll: 'All', kindL: 'Kind of room', modeL: 'Video or voice room', modeVoice: '🎙️ Voice', modeVideo: '🎥 Video', coverSet: '🖼 Room picture (shown in the list)', coverOk: 'Room picture set', noneKind: 'No room of this kind yet', inviteGone: 'The invitation has expired', boardReportQ: 'Report this picture to CamFeed?', boardWait: 'Please wait 10 seconds before the next picture', boardOff: 'The room owner turned pictures off',
     fx: '{0} {1}', fxTo: '{0} {1} → {2}', ended: 'This room has ended', privRoom: '🔐 This room is private. Only invited people can enter.', privOn: '🔐 This room is private now — only invited people can enter', linkReset: '🔗 The room link was changed', privLocked: '🔐 You can not open private rooms yet (please use the CamFeed app)', openRules: 'You can not open a room yet', removed: 'You were removed from this room', outNow: 'You left the room', hand: '✋ Raise hand', handDown: '✋ Lower hand',
     handWait: 'Hand raised — wait for the owner to invite you', sit: 'Sit on this seat', move: 'Move to seat {0}?', standUp: '⬇️ Leave the seat', micOn: '🎤 Turn the mic on', micOff: '🔇 Turn the mic off', micDenied: 'Please allow the microphone in your browser', camOn: '📷 Turn the camera on', camOff: '📷 Turn the camera off', camDenied: 'Please allow the camera in your browser', camFull: 'All camera places in this room are taken ({0})', camBlocked: 'The room owner turned your camera off', camSit: 'Sit on a seat first to turn on the camera', camOffBy: '📷 Turn this person\'s camera off', camAllow: '📷 Let them turn the camera on again', audioOnly: '🎧 Sound only (saves data)', showVideo: '🎥 Watch the video again', camsHidden: '🎥 {0} camera(s) on · tap to watch',
     hostMuted: 'The room owner muted you', locked: '🔒 This seat is locked', askHand: 'Raise your hand ✋ and wait for the owner to invite you', profile: '👤 See profile', sendGift: '🎁 Send a gift', invite: '⬆️ Invite to a seat',
@@ -316,12 +348,12 @@ var meId = (currentUser && (currentUser.email || currentUser.id)) || null;   // 
 
 // ------------------------------------------------------------------ the list of rooms
 function texts() {
-  $('tBan1').textContent = t('ban1'); $('tBan2').textContent = t('ban2'); $('createBtn').textContent = t('create'); $('mineBtn').textContent = t('mine');
+  $('tBan1').textContent = t('ban1'); $('tBan2').textContent = t('ban2'); $('createBtn').textContent = t('create'); $('fabBtn').textContent = t('create'); $('mineBtn').textContent = t('mine');
   $('langBtn').textContent = t('lang'); $('chatIn').placeholder = t('chatHint'); $('leaveBtn').textContent = t('leave');
 }
 async function loadList() {
   var c = await api('/api/party/config'); cfg = c && c.success ? c : cfg;
-  if (cfg && cfg.ready === false) { $('rooms').textContent = ''; $('rooms').appendChild(el('div', 'empty', t('notReady'))); $('createBtn').style.display = 'none'; return; }
+  if (cfg && cfg.ready === false) { $('rooms').textContent = ''; $('rooms').appendChild(el('div', 'empty', t('notReady'))); $('createBtn').style.display = 'none'; $('fabBtn').style.display = 'none'; return; }
   var d = await api('/api/party/rooms');
   lastRooms = d;
   $('mineBtn').style.display = d.success && d.current ? 'block' : 'none';
@@ -329,22 +361,38 @@ async function loadList() {
   drawRooms(); drawMyFol();
   loadExtras();
 }
+var kindList = [];
+function kindOf(id) { for (var i = 0; i < kindList.length; i++) if (kindList[i].id === id) return kindList[i]; return null; }
+// 🖼 a room in the list: its picture (the owner's camera / cover / profile photo), kind, people, title, the owner with Level · VIP · Star
 function roomCard(r) {
-    var c = el('div', 'card'); c.style.marginBottom = '10px';
-    c.appendChild(img(r.owner && r.owner.profile_pic, 'av'));
-    var mid = el('div'); mid.style.flex = '1'; mid.style.minWidth = '0';
-    var tt = el('div', 'rt', r.title || nm(r.owner));
-    if (r.star) { var s1 = el('span', 'tag', t('starTag')); s1.style.background = '#fef3c7'; s1.style.color = '#92400e'; tt.appendChild(s1); }
-    if (r.followed) { var s2 = el('span', 'tag', t('followedTag')); s2.style.background = '#fce7f3'; s2.style.color = '#be185d'; tt.appendChild(s2); }
-    else if (r.friend) { var s3 = el('span', 'tag', t('friendTag')); s3.style.background = '#e0e7ff'; s3.style.color = '#3730a3'; tt.appendChild(s3); }
-    mid.appendChild(tt);
-    mid.appendChild(el('div', 'muted', nm(r.owner) + ' · ' + tf('people', [r.people || 0]) + (r.privacy === 'friends' ? ' · ' + t('friends') : '')));
-    if (r.faces && r.faces.length) { var f = el('div', 'faces'); r.faces.forEach(function (u) { f.appendChild(img(u)); }); mid.appendChild(f); }
-    c.appendChild(mid);
-    c.appendChild(el('div', '', '🎧'));
-    c.onclick = function () { join(r.id); };
-    return c;
+  var o = r.owner || {}, b = r.badges || {}, c = el('div', 'rc');
+  var cv = el('img', 'cv'); cv.alt = ''; cv.loading = 'lazy';
+  cv.src = r.cover_v ? '/api/party/rooms/' + r.id + '/cover?v=' + r.cover_v : pic(o.profile_pic);
+  cv.onerror = function () { this.onerror = null; this.src = pic(o.profile_pic); };
+  c.appendChild(cv); c.appendChild(el('div', 'shade'));
+  var k = kindOf(r.kind), video = r.mode === 'video' || r.cams > 0;
+  c.appendChild(el('span', 'kt', (video ? '🎥 ' : '🎙️ ') + (k ? k.e + ' ' + (lang === 'en' ? k.en : k.km) : '')));
+  c.appendChild(el('span', 'pp', '👥 ' + (r.people || 0)));
+  var bt = el('div', 'bt2');
+  var tag = r.followed ? '❤️ ' : (r.star ? '⭐ ' : (r.friend ? '👫 ' : ''));
+  bt.appendChild(el('div', 'ti', tag + ((r.title || '').trim() || tf('roomOf', [nm(o)])) + (r.music ? ' 🎵' : '')));
+  var ow = el('div', 'ow'); var on = el('span', 'n', nm(o)); var ns = window.CfBadges ? CfBadges.nameStyle(b) : ''; if (ns) on.setAttribute('style', ns); ow.appendChild(on);
+  if (window.CfBadges) { var ch = el('span'); ch.innerHTML = CfBadges.chips(b); ow.appendChild(ch); }
+  bt.appendChild(ow);
+  if (r.faces && r.faces.length) { var f = el('div', 'fc2'); r.faces.slice(0, 3).forEach(function (u) { f.appendChild(img(u)); }); bt.appendChild(f); }
+  c.appendChild(bt);
+  if (b.vip && window.CfBadges) { c.className = 'rc vipb'; var fr = (CfBadges.frame(b) || '').match(/#[0-9a-f]{6}/i); if (fr) c.style.setProperty('--vipc', fr[0]); }
+  c.onclick = function () { join(r.id); };
+  return c;
 }
+function modeKindRows(s, pick) {
+  s.appendChild(el('label', '', t('modeL')));
+  var mc = el('div', 'chips'); [['voice', t('modeVoice')], ['video', t('modeVideo')]].forEach(function (o) { var b = el('button', 'chip' + (o[0] === pick.mode ? ' on' : ''), o[1]); b.onclick = function () { pick.mode = o[0]; Array.prototype.forEach.call(mc.children, function (x) { x.classList.remove('on'); }); b.classList.add('on'); }; mc.appendChild(b); }); s.appendChild(mc);
+  if (!kindList.length) return;
+  s.appendChild(el('label', '', t('kindL')));
+  var kc = el('div', 'chips'); kindList.forEach(function (k) { var b = el('button', 'chip' + (k.id === pick.kind ? ' on' : ''), k.e + ' ' + (lang === 'en' ? k.en : k.km)); b.onclick = function () { pick.kind = k.id; Array.prototype.forEach.call(kc.children, function (x) { x.classList.remove('on'); }); b.classList.add('on'); }; kc.appendChild(b); }); s.appendChild(kc);
+}
+$('fabBtn').onclick = function () { $('createBtn').onclick(); };
 $('createBtn').onclick = function () {
   var seats = (cfg && cfg.seatChoices) || [4, 8, 12], pickS = seats.indexOf(8) >= 0 ? 8 : seats[0], priv = 'public';
   sheet(function (s) {
@@ -355,11 +403,12 @@ $('createBtn').onclick = function () {
     var pc = el('div', 'chips'); [['public', t('pub')], ['friends', t('fr')]].forEach(function (o) { var b = el('button', 'chip' + (o[0] === priv ? ' on' : ''), o[1]); b.onclick = function () { priv = o[0]; Array.prototype.forEach.call(pc.children, function (x) { x.classList.remove('on'); }); b.classList.add('on'); }; pc.appendChild(b); }); s.appendChild(pc);
     s.appendChild(el('label', '', t('seatsN')));
     var sc = el('div', 'chips'); seats.forEach(function (n) { var b = el('button', 'chip' + (n === pickS ? ' on' : ''), String(n)); b.onclick = function () { pickS = n; Array.prototype.forEach.call(sc.children, function (x) { x.classList.remove('on'); }); b.classList.add('on'); }; sc.appendChild(b); }); s.appendChild(sc);
+    var mk = { mode: 'voice', kind: (kindList[0] || {}).id || 'chat' }; modeKindRows(s, mk);
     var ages = { min: null, max: null }; ageRow(s, ages);
     var go = el('button', 'big', t('open')); go.style.width = '100%'; go.style.marginTop = '16px';
     go.onclick = async function () {
       go.disabled = true;
-      var r = await api('/api/party/rooms', { title: inp.value.trim(), privacy: priv, seats: pickS, age_min: ages.min, age_max: ages.max });
+      var r = await api('/api/party/rooms', { title: inp.value.trim(), privacy: priv, seats: pickS, age_min: ages.min, age_max: ages.max, mode: mk.mode, kind: mk.kind });
       go.disabled = false;
       if (!r.success) { toast(errText(r)); return; }
       closeSheet(); enter(r.id, r);
@@ -445,8 +494,24 @@ function askInvite(s) {
   var k = (inv.by_name || '') + '|' + inv.seat;
   if (k === invAsked) return;
   invAsked = k;
-  ask(tf('inviteQ', [inv.by_name || ''])).then(function (yes) {
-    api('/api/party/rooms/' + roomId + '/invite-answer', { accept: !!yes }).then(function (r) { if (yes && !r.success) toast(r.error === 'expired' ? t('inviteGone') : (r.error || t('net'))); poll && poll(); });
+  var vidOk = !!(s.room && s.room.video && s.room.video.on && s.room.video.max > 0);
+  new Promise(function (ok) {
+    sheet(function (sh) {
+      sh.appendChild(el('h3', '', tf('inviteQ', [inv.by_name || ''])));
+      function b(text, val, cls) { var x = el('button', cls || 'big', text); x.style.width = '100%'; x.style.marginTop = '8px'; x.onclick = function () { closeSheet(); ok(val); }; sh.appendChild(x); }
+      if (vidOk) b(t('joinVideo'), 'video');
+      b(vidOk ? t('joinAudio') : t('yes'), 'audio', vidOk ? 'opt' : 'big');
+      var n = el('button', 'opt', t('notNow')); n.style.textAlign = 'center'; n.onclick = function () { closeSheet(); ok(null); }; sh.appendChild(n);
+    });
+  }).then(function (how) {
+    api('/api/party/rooms/' + roomId + '/invite-answer', { accept: !!how, video: how === 'video' }).then(async function (r) {
+      if (how && !r.success) { toast(r.error === 'expired' ? t('inviteGone') : (r.error || t('net'))); return; }
+      if (how === 'video') {
+        if (r.cam) { camOn = true; camAt = Date.now(); if (st.me) st.me.cam = true; ticketKey = 'true:false:true'; if (r.live) await voice(r.live); }
+        else if (r.camFull) toast(t('camFullJoin'));
+      }
+      poll && poll();
+    });
   });
 }
 // 🖼️ the picture board: one picture for everybody in the room (people on a seat / the owner put it)
@@ -504,15 +569,18 @@ function seatsGrid(s) {
   box.textContent = '';
   for (var i = 0; i < n; i++) (function (i) {
     var p = (s.people || []).find(function (x) { return x.seat === i; });
-    var c = el('div', 'vt'); c.style.aspectRatio = cols === 2 ? '5 / 4' : '1 / 1';
-    if (!p) { c.className = 'vt free'; c.textContent = locked.indexOf(i) >= 0 ? '🔒' : '+'; c.appendChild(el('span', 'no', String(i + 1))); c.onclick = function () { seatTap(i, locked.indexOf(i) >= 0); }; box.appendChild(c); return; }
+    var c = el('div', 'vt'); c.style.aspectRatio = '1 / 1';
+    if (!p) { c.className = 'vt free'; c.textContent = locked.indexOf(i) >= 0 ? '🔒' : '🪑'; c.appendChild(el('span', 'no', String(i + 1))); c.onclick = function () { seatTap(i, locked.indexOf(i) >= 0); }; box.appendChild(c); return; }
     c.dataset.id = p.email;
-    if (speaking.has(p.email)) c.className = 'vt talk';
+    if (speaking.has(p.email)) c.className = 'vt talk'; else if (p.role === 'owner') c.className = 'vt host';
     var tr = p.cam && (p.email === meId || !audioOnly) ? videoOf(p.email) : null;
     if (tr) { var v = vidFor(tr); keep.add(tr); if (p.email === meId) v.style.transform = 'scaleX(-1)'; c.appendChild(v); v.play && v.play().catch(function () {}); }
     else c.appendChild(img(p.profile_pic, 'fc'));
     c.appendChild(el('span', 'no', p.role === 'owner' ? '👑' : p.role === 'helper' ? '⭐' : String(i + 1)));
-    var bt = el('div', 'bt', nm(p) + (p.level ? '  Lv.' + p.level : '')); if (p.vip) bt.style.color = '#fde047'; c.appendChild(bt);
+    if (p.level && window.CfBadges) { var lt = el('span', 'lvtop'); lt.innerHTML = CfBadges.level(p.level, cols >= 4 ? 22 : 28); c.appendChild(lt); }
+    var bt = el('div', 'bt'), bn = el('span', '', nm(p)); var ns1 = window.CfBadges ? CfBadges.nameStyle(p) : ''; if (ns1) bn.setAttribute('style', ns1); else if (p.vip) bn.style.color = '#fde047'; bt.appendChild(bn);
+    if (window.CfBadges && (p.vip || p.star)) { var ic = el('span', 'cfb'); ic.innerHTML = (p.vip ? CfBadges.vip(CfBadges.vipTier(p), 14, true) : '') + (p.star ? CfBadges.star(CfBadges.starTier(p), 14, true) : ''); bt.appendChild(ic); }
+    c.appendChild(bt);
     if (p.muted || p.on_phone) c.appendChild(el('span', 'mo', p.on_phone ? '📞' : '🔇'));
     c.onclick = function () { personMenu(p); };
     box.appendChild(c);
@@ -522,7 +590,7 @@ function seatsGrid(s) {
 function seats(s) {
   var box = $('seats');
   var vid = (s.room && s.room.video) || {};
-  if (vid.on && (s.people || []).some(function (p) { return p.cam && p.seat != null; })) { seatsGrid(s); return; }
+  if (vid.on && ((s.room && s.room.mode === 'video') || (s.people || []).some(function (p) { return p.cam && p.seat != null; }))) { seatsGrid(s); return; }
   box.className = 'seats'; box.style.gridTemplateColumns = '';
   box.textContent = '';
   var n = (s.room && s.room.seats) || 8, locked = (s.room && s.room.locked_seats) || [];
@@ -531,7 +599,9 @@ function seats(s) {
     var c = el('div', 'seat' + (p && speaking.has(p.email) ? ' talk' : '')); c.dataset.id = p ? p.email : '';
     var ring = el('div', 'ring');
     if (p) {
-      var fr0 = p.frame || (p.vip ? { colors: ['#FDE047', '#F59E0B', '#FFF7CC'], anim: 'spin' } : null);
+      var fr0 = p.frame || null;
+      if (!fr0 && p.vip && window.CfBadges) { ring.style.background = CfBadges.frame(p); }
+      else if (!fr0 && p.vip) fr0 = { colors: ['#FDE047', '#F59E0B', '#FFF7CC'], anim: 'spin' };
       if (fr0) { var cs = (fr0.colors && fr0.colors.length) ? fr0.colors : ['#a855f7', '#ec4899']; ring.style.background = 'conic-gradient(' + cs.concat([cs[0]]).join(',') + ')'; if (fr0.emoji) ring.appendChild(el('span', 'fe', fr0.emoji)); }
       ring.appendChild(img(p.profile_pic));
       if (p.role === 'owner') c.appendChild(el('span', 'crown', '👑'));
@@ -540,9 +610,9 @@ function seats(s) {
     } else ring.appendChild(el('div', 'free', locked.indexOf(i) >= 0 ? '🔒' : '+'));
     c.appendChild(ring);
     var nmE = el('div', 'nm', p ? nm(p) + (p.email === meId ? ' ' + t('you') : '') : String(i + 1));
-    if (p && p.vip) nmE.style.color = '#fde047';
+    if (p && p.vip) { var ns0 = window.CfBadges ? CfBadges.nameStyle(p) : ''; if (ns0) nmE.setAttribute('style', ns0); else nmE.style.color = '#fde047'; }
     c.appendChild(nmE);
-    if (p && (p.level || p.vip)) c.appendChild(el('span', 'lv' + (p.vip ? ' vip' : ''), (p.vip ? '👑 ' : '') + 'Lv.' + (p.level || 1) + (p.star ? ' ⭐' : '')));
+    if (p && (p.level || p.vip || p.star)) { var cb0 = el('div'); cb0.style.cssText = 'display:flex;justify-content:center;margin-top:2px'; cb0.innerHTML = (window.CfBadges ? CfBadges.chips(p) : ''); c.appendChild(cb0); }
     c.onclick = function () { p ? personMenu(p) : seatTap(i, locked.indexOf(i) >= 0); };
     box.appendChild(c);
   })(i);
@@ -551,7 +621,7 @@ function listeners(s) {
   var l = (s.people || []).filter(function (p) { return p.seat == null; });
   $('tListen').textContent = tf('listeners', [l.length]);
   var box = $('listeners'); box.textContent = '';
-  l.forEach(function (p) { var b = el('div', 'p'); b.appendChild(img(p.profile_pic)); b.appendChild(el('span', '', (p.hand ? '✋ ' : '') + nm(p))); b.onclick = function () { personMenu(p); }; box.appendChild(b); });
+  l.forEach(function (p) { var b = el('div', 'p'); b.appendChild(img(p.profile_pic)); b.appendChild(el('span', '', (p.hand ? '✋ ' : '') + nm(p))); if (window.CfBadges && (p.level || p.vip || p.star)) { var cbx = el('span'); cbx.innerHTML = CfBadges.chips(p); b.appendChild(cbx); } b.onclick = function () { personMenu(p); }; box.appendChild(b); });
 }
 function handsBox(s) {
   var box = $('hands'); box.textContent = '';
@@ -589,7 +659,13 @@ function line(m) {
     else if (tx === 'private_on') d = el('div', 'line sys', t('privOn'));
     else if (tx === 'link_reset') d = el('div', 'line sys', t('linkReset'));
     else return;
-  } else { d = el('div', 'line'); d.appendChild(el('b', '', who + ': ')); d.appendChild(document.createTextNode(String(m.text || ''))); }
+  } else {
+    d = el('div', 'line');
+    var sp = (st && st.people || []).find(function (x) { return x.email === m.email; });
+    if (sp && window.CfBadges && (sp.level || sp.vip || sp.star)) { var cbl = el('span'); cbl.innerHTML = CfBadges.chips(sp) + ' '; d.appendChild(cbl); }
+    var wb = el('b', '', who + ': '); var ns2 = sp && window.CfBadges ? CfBadges.nameStyle(sp) : ''; if (ns2) wb.setAttribute('style', ns2); d.appendChild(wb);
+    d.appendChild(document.createTextNode(String(m.text || '')));
+  }
   if (fxReady && (m.kind === 'gift' || m.kind === 'action' || m.kind === 'emote')) flyFx(m);
   var box = $('chat'), body = $('rBody');
   var atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 80;
@@ -615,7 +691,7 @@ function personMenu(p) {
   var mine = p.email === meId, me = st.me || {};
   sheet(function (s) {
     var head = el('div'); head.style.cssText = 'display:flex;gap:12px;align-items:center;margin-bottom:6px';
-    head.appendChild(img(p.profile_pic, 'av')); var hn = el('div'); hn.appendChild(el('div', 'rt', nm(p))); if (p.level) hn.appendChild(el('div', 'muted', 'Lv.' + p.level + (p.vip ? ' · 👑 VIP' : ''))); head.appendChild(hn); s.appendChild(head);
+    head.appendChild(img(p.profile_pic, 'av')); var hn = el('div'); hn.appendChild(el('div', 'rt', nm(p))); if (window.CfBadges && (p.level || p.vip || p.star)) { var hb = el('div'); hb.innerHTML = CfBadges.chips(p); hn.appendChild(hb); } else if (p.level) hn.appendChild(el('div', 'muted', 'Lv.' + p.level + (p.vip ? ' · 👑 VIP' : ''))); head.appendChild(hn); s.appendChild(head);
     function opt(text, fn, red) { var b = el('button', 'opt' + (red ? ' red' : ''), text); b.onclick = function () { closeSheet(); fn(); }; s.appendChild(b); }
     opt(t('profile'), function () { location.href = 'profile.html?email=' + encodeURIComponent(p.email); });
     if (mine) {
@@ -675,6 +751,7 @@ $('moreBtn').onclick = function () {
   sheet(function (s) {
     function opt(text, fn, red) { var b = el('button', 'opt' + (red ? ' red' : ''), text); b.onclick = function () { closeSheet(); fn(); }; s.appendChild(b); }
     if (st && st.room && st.room.video && st.room.video.on) opt(audioOnly ? t('showVideo') : t('audioOnly'), function () { setAudioOnly(!audioOnly); });
+    if (canManage() || isOwner()) opt(t('coverSet'), function () { $('coverFile').click(); });
     opt(t('copy'), async function () { var u = location.origin + '/party.html?room=' + roomId; if (st && st.room && st.room.privacy === 'private') { var lk = await api('/api/party/rooms/' + roomId + '/link', {}); if (!lk.success) { toast(lk.error || t('net')); return; } u = lk.url; } (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(function () { toast(t('copied')); }).catch(function () { prompt('', u); }); });
     if (st && st.room && st.room.music) opt(musicOff ? t('musicOn') : t('musicOff'), function () { musicOff = !musicOff; music(st); });
     if (isOwner()) opt(t('settings'), settingsSheet);
@@ -706,9 +783,10 @@ function settingsSheet() {
     var pc = el('div', 'chips'); [['public', t('pub')], ['friends', t('fr')]].forEach(function (o) { var b = el('button', 'chip' + (o[0] === priv ? ' on' : ''), o[1]); b.onclick = function () { priv = o[0]; Array.prototype.forEach.call(pc.children, function (x) { x.classList.remove('on'); }); b.classList.add('on'); }; pc.appendChild(b); }); s.appendChild(pc);
     s.appendChild(el('label', '', t('seatsN')));
     var sc = el('div', 'chips'); ((cfg && cfg.seatChoices) || [4, 8, 12]).forEach(function (n) { var b = el('button', 'chip' + (n === seatsN ? ' on' : ''), String(n)); b.onclick = function () { seatsN = n; Array.prototype.forEach.call(sc.children, function (x) { x.classList.remove('on'); }); b.classList.add('on'); }; sc.appendChild(b); }); s.appendChild(sc);
+    var mk = { mode: r.mode || 'voice', kind: r.kind || 'chat' }; modeKindRows(s, mk);
     var lab = el('label'); lab.style.cssText = 'display:flex;gap:8px;align-items:center'; var cb = el('input'); cb.type = 'checkbox'; cb.checked = free; lab.appendChild(cb); lab.appendChild(el('span', '', t('freeSeats'))); s.appendChild(lab);
     var go = el('button', 'big', t('save')); go.style.width = '100%'; go.style.marginTop = '14px';
-    go.onclick = async function () { var x = await api('/api/party/rooms/' + roomId + '/settings', { title: inp.value.trim(), privacy: priv, seats: seatsN, free_seats: cb.checked }); closeSheet(); toast(x.success ? t('saved') : (x.error || t('net'))); poll(); };
+    go.onclick = async function () { var x = await api('/api/party/rooms/' + roomId + '/settings', { title: inp.value.trim(), privacy: priv, seats: seatsN, free_seats: cb.checked, mode: mk.mode, kind: mk.kind }); closeSheet(); toast(x.success ? t('saved') : (x.error || t('net'))); poll(); };
     s.appendChild(go);
   });
 }
@@ -842,7 +920,7 @@ Object.assign(T.en, {
   banT: '🚫 Ban {0}', banD: 'This person can not enter your rooms, does not see them in the list, and is removed from your room followers.', banLong: 'How long', banWhy: 'Reason (optional)', banDone: '{0} is banned', bD: '{0} days', bH: '{0} h', bM: '{0} min',
   fxT: '😊 Effects', fxEmotes: '😊 Show on my seat', fxActions: '😘 Send to somebody on a seat', fxTo: 'To', fxSit: 'Sit on a seat first to show an effect', fxWait: 'Please wait {0} seconds', fxNoOne: 'Nobody else is on a seat', fxFree: 'Free'
 });
-var feats = {}, tab = 0, lastRooms = null, followedRooms = [], metPeople = [], extrasBusy = false;
+var feats = {}, tab = 0, kindPick = '', lastRooms = null, followedRooms = [], metPeople = [], extrasBusy = false;
 var feat = function (k) { return feats[k] !== false; };
 var fmtDate = function (d) { var x = new Date(d); return isNaN(x) ? '' : x.getDate() + '/' + (x.getMonth() + 1) + '/' + x.getFullYear(); };
 var fmtDT = function (d) { var x = new Date(d); return isNaN(x) ? '' : fmtDate(x) + ' ' + String(x.getHours()).padStart(2, '0') + ':' + String(x.getMinutes()).padStart(2, '0'); };
@@ -895,8 +973,14 @@ async function loadExtras() {
 }
 function drawTabs() {
   var b = $('ptabs').children;
-  b[0].textContent = t('tabAll'); b[1].textContent = t('tabFol') + (followedRooms.length ? ' (' + followedRooms.length + ')' : '');
-  b[0].classList.toggle('on', tab === 0); b[1].classList.toggle('on', tab === 1);
+  b[0].textContent = t('tabPop'); b[1].textContent = t('tabFol') + (followedRooms.length ? ' (' + followedRooms.length + ')' : ''); b[2].textContent = t('tabVid'); b[3].textContent = t('tabVoice');
+  for (var i = 0; i < 4; i++) b[i].classList.toggle('on', tab === i);
+  var kb = $('kinds'); kb.textContent = '';
+  if (tab === 1 || !kindList.length) return;
+  [{ id: '', e: '', km: t('kindAll'), en: t('kindAll') }].concat(kindList).forEach(function (k) {
+    var x = btnEl((k.e ? k.e + ' ' : '') + (lang === 'en' ? k.en : k.km), kindPick === k.id ? 'on' : '', function () { kindPick = k.id; drawTabs(); drawRooms(); });
+    kb.appendChild(x);
+  });
 }
 Array.prototype.forEach.call($('ptabs').children, function (b, i) { b.onclick = function () { tab = i; drawTabs(); drawMet(); drawRooms(); }; });
 function drawMyFol() {
@@ -941,13 +1025,23 @@ function drawRooms() {
   var box = $('rooms'); box.textContent = '';
   if (tab === 1) {
     if (!followedRooms.length) { box.appendChild(el('div', 'empty', t('folNone'))); return; }
-    followedRooms.forEach(function (r) { box.appendChild(r.open && r.id ? roomCard(Object.assign({}, r, { followed: true, faces: [] })) : closedCard(r)); });
+    var g1 = el('div', 'rgrid'), closed = [];
+    followedRooms.forEach(function (r) { if (r.open && r.id) g1.appendChild(roomCard(Object.assign({}, r, { followed: true, faces: [] }))); else closed.push(r); });
+    if (g1.children.length) box.appendChild(g1);
+    closed.forEach(function (r) { var cc = closedCard(r); cc.style.marginTop = '10px'; box.appendChild(cc); });
     return;
   }
   var d = lastRooms || {};
   if (!d.success) { box.appendChild(el('div', 'empty', d.error || t('net'))); return; }
   if (!d.rooms || !d.rooms.length) { box.appendChild(el('div', 'empty', t('none'))); return; }
-  d.rooms.forEach(function (r) { box.appendChild(roomCard(r)); });
+  var list = d.rooms.filter(function (r) {
+    var video = r.mode === 'video' || r.cams > 0;
+    if (tab === 2 && !video) return false;
+    if (tab === 3 && video) return false;
+    return !kindPick || r.kind === kindPick;
+  });
+  if (!list.length) { box.appendChild(el('div', 'empty', kindPick ? t('noneKind') : t('none'))); return; }
+  var g = el('div', 'rgrid'); list.forEach(function (r) { g.appendChild(roomCard(r)); }); box.appendChild(g);
 }
 function ageRow(s, vals) {
   var ch = (cfg && cfg.ageChoices) || { min: [13, 16, 18, 20, 25, 30, 40], max: [20, 25, 30, 35, 40, 50, 60] };
@@ -991,12 +1085,23 @@ function vipSheet() {
         var until = x.vipUntil ? new Date(x.vipUntil) : null, isVip = until && until > new Date(), price = x.vipPrice || 0, days = x.vipDays || 30;
         var c3 = el('div', 'dk gold'); c3.appendChild(el('b', '', '👑 ' + (isVip ? tf('vipUntil', [fmtDate(until)]) : tf('vipDays', [days]))));
         ['vp1', 'vp2', 'vp3', 'vp4', 'vp5'].forEach(function (k, j) { c3.appendChild(lineE(['👑', '✨', '🎺', '✋', '🛡️'][j], t(k))); });
-        c3.appendChild(btnEl(isVip ? tf('vipMore', [days, price]) : tf('vipBuy', [price]), 'big goldb', async function () {
-          if (bal < price) { closeSheet(); needCoins(bal, price); return; }
-          if (!(await ask(tf('vipBuyQ', [days, price])))) return;
-          var r = await api('/api/party/vip/buy', {});
-          if (r.success) { toast(t('vipOk')); vipSheet(); } else toast(r.code === 'coins' ? t('noCoins') : (r.error || t('net')));
-        }));
+        // 👑 6 tiers: the same tier = more days; a higher tier starts its own days; a lower one can not be bought while a higher is on
+        var myTier = isVip ? (x.vipTier || 1) : 0, tiers = (x.vipTiers && x.vipTiers.length) ? x.vipTiers : [{ tier: 1, price: price, days: days }];
+        tiers.forEach(function (tt) {
+          var n = tt.tier, tp = tt.price, td = tt.days, row = el('div', 'shd'); row.style.cssText = 'gap:8px;align-items:center;margin-top:8px;background:rgba(0,0,0,.18);border-radius:12px;padding:6px 8px';
+          var ic = el('span'); ic.innerHTML = window.CfBadges ? CfBadges.vip(n, 34) : '👑'; row.appendChild(ic);
+          var nm2 = el('div'); nm2.style.cssText = 'flex:1;min-width:0'; var nb = el('b', '', window.CfBadges ? CfBadges.tierName('vip', n, lang === 'en') : 'VIP ' + n);
+          if (window.CfBadges) nb.setAttribute('style', CfBadges.nameStyle({ vip: true, vip_tier: n })); nm2.appendChild(nb); nm2.appendChild(el('div', 'muted2', tf('vipRow', [td, tp]))); row.appendChild(nm2);
+          var lower = isVip && n < myTier, same = isVip && n === myTier;
+          var bb = btnEl(same ? t('vipAdd') : t('vipGet'), 'big goldb', async function () {
+            if (bal < tp) { closeSheet(); needCoins(bal, tp); return; }
+            if (!(await ask(tf(isVip && n > myTier ? 'vipUpQ' : 'vipBuyQ', [td, tp])))) return;
+            var r = await api('/api/party/vip/buy', { tier: n });
+            if (r.success) { toast(t('vipOk')); vipSheet(); } else toast(r.code === 'coins' ? t('noCoins') : r.code === 'higher' ? t('vipHigher') : (r.error || t('net')));
+          });
+          bb.style.cssText = 'width:auto;padding:8px 14px;margin:0'; if (lower) bb.disabled = true; row.appendChild(bb);
+          c3.appendChild(row);
+        });
         s.appendChild(c3);
       }
     });
@@ -1094,8 +1199,10 @@ function rankingPage() {
         r.appendChild(el('div', 'rkn', x.rank <= 3 ? ['🥇', '🥈', '🥉'][x.rank - 1] : String(x.rank)));
         r.appendChild(img(x.profile_pic, 'av'));
         var m = el('div'); m.style.cssText = 'flex:1;min-width:0';
-        var nmE = el('div', 'rt', nm(x)); if (x.vip) nmE.style.color = '#fde047'; m.appendChild(nmE);
-        m.appendChild(el('div', 'muted2', type === 'rooms' && x.title ? '🎉 ' + x.title : 'Lv.' + (x.level || 1) + (x.vip ? ' · 👑 VIP' : '')));
+        var nmE = el('div', 'rt', nm(x)); var ns3 = window.CfBadges ? CfBadges.nameStyle(x) : ''; if (ns3) nmE.setAttribute('style', ns3); else if (x.vip) nmE.style.color = '#fde047'; m.appendChild(nmE);
+        if (type === 'rooms' && x.title) m.appendChild(el('div', 'muted2', '🎉 ' + x.title));
+        else if (window.CfBadges) { var rb = el('div'); rb.innerHTML = CfBadges.chips(x); m.appendChild(rb); }
+        else m.appendChild(el('div', 'muted2', 'Lv.' + (x.level || 1) + (x.vip ? ' · 👑 VIP' : '')));
         r.appendChild(m); r.appendChild(el('b', 'gold', '💎 ' + (x.coins || 0)));
         r.onclick = function () { location.href = 'profile.html?email=' + encodeURIComponent(x.email); };
         list.appendChild(r);
@@ -1496,6 +1603,24 @@ async function camApply(on) {
     return false;
   }
 }
+// 🖼 the room's picture in the list: a chosen photo, or (owner, camera on) a small photo of the camera about every minute
+function shrinkTo(src, w, h, cb) {
+  var c = document.createElement('canvas'); c.width = w; c.height = h;
+  var sw = src.videoWidth || src.width, sh = src.videoHeight || src.height; if (!sw || !sh) return cb(null);
+  var k = Math.max(w / sw, h / sh), dw = sw * k, dh = sh * k;
+  try { c.getContext('2d').drawImage(src, (w - dw) / 2, (h - dh) / 2, dw, dh); cb(c.toDataURL('image/jpeg', 0.72)); } catch (e) { cb(null); }
+}
+$('coverFile').onchange = function () {
+  var f = this.files && this.files[0]; this.value = ''; if (!f) return;
+  var im = new Image(), u = URL.createObjectURL(f);
+  im.onload = function () { URL.revokeObjectURL(u); shrinkTo(im, 360, 480, function (data) { if (!data) return; api('/api/party/rooms/' + roomId + '/cover', { image: data, from: 'photo' }).then(function (r) { toast(r.success ? t('coverOk') : (r.error === 'wait' ? t('boardWait') : (r.error || t('net')))); }); }); };
+  im.src = u;
+};
+setInterval(function () {
+  if (!roomId || !camOn || !st || !st.me || st.me.role !== 'owner') return;
+  var tr = videoOf(meId), v = tr && vidEls.get(tr); if (!v || !v.videoWidth) return;
+  shrinkTo(v, 240, 320, function (data) { if (data) api('/api/party/rooms/' + roomId + '/cover', { image: data, from: 'camera' }); });
+}, 60000);
 // the server took my camera place away (I stood up / the owner turned it off): the camera goes off here too
 function camSync(s) {
   var me = s.me || {};
@@ -1529,7 +1654,8 @@ $('camBtn').onclick = async function () {
 $('langBtn').onclick = function () { lang = lang === 'en' ? 'km' : 'en'; try { localStorage.setItem('camfeed_lang', lang); } catch (e) {} texts(); drawBanner(); drawTabs(); drawMet(); drawMyFol(); if (st) apply(st); else loadList(); };
 $('backBtn').onclick = function () { if (roomId) { $('room').style.display === 'flex' && $('leaveBtn').click(); } else if (history.length > 1) history.back(); else location.href = 'feed.html'; };
 texts(); drawBanner(); drawTabs();
-api('/api/app-config').then(function (a) { feats = (a && a.config && a.config.features) || {}; drawBanner(); loadExtras(); });
+api('/api/app-config').then(function (a) { feats = (a && a.config && a.config.features) || {}; kindList = (a && a.config && a.config.party && a.config.party.kinds) || []; drawBanner(); drawTabs(); drawRooms(); loadExtras(); });
+api('/api/badges').then(function (b) { if (b && b.success && window.CfBadges) { CfBadges.set(b.config); if (st) apply(st); else drawRooms(); } });
 var q = new URLSearchParams(location.search).get('room');
 loadList().then(function () { if (q && /^\d+$/.test(q)) join(parseInt(q, 10)); });
 })();

@@ -46,7 +46,10 @@ const DEFAULTS = {
   //    look: 0 none · 1 natural · 2 sweet · 3 fresh · 4 fair · 5 old film · lips colour: 0 rose · 1 red · 2 coral · 3 berry
   camStyles: null,
   camRotFix: 0,       // 🎥 CamFeed's own camera: extra turn (0 / 90 / 180 / 270) if a phone shows the picture sideways
-  party: { metMinutes: 10, metDays: 30, followNotifyMinutes: 60, challengeMinOthers: 1, ownerAwayHours: 6, videoMax: 4 },
+  party: { metMinutes: 10, metDays: 30, followNotifyMinutes: 60, challengeMinOthers: 1, ownerAwayHours: 6, videoMax: 4,
+    // 🏷 what a room is about (the owner picks one; people filter the list by it). id stays the same; the words can change.
+    kinds: [{ id: 'chat', e: '💬', km: 'និយាយលេង', en: 'Chat' }, { id: 'sing', e: '🎤', km: 'ច្រៀង', en: 'Sing' }, { id: 'friends', e: '💞', km: 'រកមិត្ត', en: 'Make friends' },
+      { id: 'game', e: '🎮', km: 'ហ្គេម', en: 'Games' }, { id: 'learn', e: '📚', km: 'ចែករំលែកចំណេះដឹង', en: 'Learn & share' }] },
   watchHistoryDays: 90,
   feed: { reshowDays: 7, oldMax: 3, mix: { friends: 25, follow: 20, trending: 20, interest: 15, fresh: 10, discover: 10, freshHours: 24, trendMin: 3 } },
   people: { randomPct: 15 },   // "people you may know": this share of the list is chosen by chance (to meet new people)
@@ -136,6 +139,15 @@ function clean(raw) {
     if (p.challengeMinOthers !== undefined) o.party.challengeMinOthers = num(p.challengeMinOthers, 0, 50, 1);
     if (p.ownerAwayHours !== undefined) o.party.ownerAwayHours = num(p.ownerAwayHours, 0, 72, 6);
     if (p.videoMax !== undefined) o.party.videoMax = num(p.videoMax, 0, 12, 4);
+    if (Array.isArray(p.kinds)) {
+      const seen = new Set(), l = [];
+      for (const k of p.kinds.slice(0, 16)) {
+        const id = String((k && k.id) || '').trim().toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 16);
+        if (!id || seen.has(id)) continue; seen.add(id);
+        l.push({ id, e: txt(k.e, 8) || '🏷', km: txt(k.km, 40) || id, en: txt(k.en, 40) || id });
+      }
+      if (l.length) o.party.kinds = l;
+    }
   }
   return o;
 }

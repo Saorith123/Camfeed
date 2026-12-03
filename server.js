@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 357;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 359;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
 // Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
@@ -2335,6 +2335,8 @@ app.get('/api/user-profile', async (req, res) => {
         if (rs.has(String(u.email || email).toLowerCase())) { u.is_online = false; u.last_seen = null; }
       }
       if (!isSelf) for (const k of ['role', 'is_banned', 'name_changed_at', 'last_active', 'country', 'show_active_status']) delete u[k];   // internal details of other people
+      // 🎖 Level · VIP · Star (Party Room badges) on the profile
+      try { const be = String(u.email || email).toLowerCase(); const bd = (await coins.badgesOf([be])).get(be) || {}; u.badges = { level: bd.level || 0, vip: !!bd.vip, vip_tier: bd.vipTier || 0, star: !!bd.star, star_tier: bd.starTier || 0 }; } catch (e) { /* none */ }
       res.json({ success: true, user: u });
     } else {
       res.status(404).json({ success: false, error: 'User not found' });
@@ -2768,7 +2770,7 @@ function adminNeed(path, body) {
     live: 'live', sounds: 'sounds', ads: 'ads', 'ad-requests': 'ads',
     withdrawals: 'money', wallet: 'money', 'monetization-action': 'money', 'monetization-requests': 'money', 'monetization-rules': 'money',
     'creator-earning': 'money', 'creator-path': 'money', 'earn-report': 'money', 'earn-months': 'money', 'video-rating': 'money', 'creator-rate': 'money', referrals: 'money',
-    coins: 'coins', party: 'party', 'party-access': 'party', 'view-guard': 'money', challenges: 'challenges', stars: 'stars', 'app-config': 'system', copyright: 'content', keywords: 'content', 'tg-pay': 'money', 'ad-rules': 'ads', shops: 'ads', biz: 'ads', verify: 'users', 'ad-wallet': 'money', apk: 'system', playtest: 'system' })[first];
+    coins: 'coins', party: 'party', 'party-access': 'party', 'view-guard': 'money', challenges: 'challenges', stars: 'stars', badges: 'party', 'app-config': 'system', copyright: 'content', keywords: 'content', 'tg-pay': 'money', 'ad-rules': 'ads', shops: 'ads', biz: 'ads', verify: 'users', 'ad-wallet': 'money', apk: 'system', playtest: 'system' })[first];
   if (!sec) return null;
   const b = body || {}, act = String(b.action || '');
   const keys = Object.keys(b).filter((k) => !['adminEmail', 'adminKey', 'action'].includes(k));
@@ -2777,7 +2779,7 @@ function adminNeed(path, body) {
   const MONEY = /^(video-rating\/rate|video-rating\/category|earn-months\/approve|withdrawals\/decide|withdrawals\/reissue|wallet\/credit|referrals\/decide|ad-requests\/activate)/.test(p)
     || (sec === 'coins' && ['decide', 'adjust'].includes(act)) || (sec === 'stars' && act === 'bonus') || (sec === 'challenges' && act === 'pay') || (first === 'shops' && act === 'plan_decide') || (first === 'biz' && act === 'decide');
   if (MONEY) return { sec, level: 'approve' };
-  const single = ['coins', 'party', 'party-access', 'view-guard', 'challenges', 'stars', 'chat-reports', 'app-config', 'copyright', 'keywords', 'tg-pay', 'ad-rules', 'shops', 'biz', 'verify', 'ad-wallet', 'apk'].includes(first);
+  const single = ['coins', 'party', 'party-access', 'view-guard', 'challenges', 'stars', 'badges', 'chat-reports', 'app-config', 'copyright', 'keywords', 'tg-pay', 'ad-rules', 'shops', 'biz', 'verify', 'ad-wallet', 'apk'].includes(first);
   const read = single ? (['list', 'people', 'days', 'doc', 'search', 'detail', 'plans'].includes(act) || (first === 'keywords' && act === 'posts') || (!act && keys.every((k) => FILTER.includes(k))))
     : READ_PATHS.test(p) && (p !== 'system' || keys.length === 0) && (first !== 'sounds' || keys.length === 0) && (first !== 'live' || p !== 'live' || keys.length === 0);
   return { sec, level: read ? 'view' : 'edit' };
@@ -2884,6 +2886,7 @@ const appConfig = require('./app-config');
 const feedMix = require('./feed-mix');
 const audience = require('./audience');
 appConfig.install({ app, pool, adminGate: (req, res) => adminGate(req, res), audit: (...a) => audit(...a) });
+require('./badges').install({ app, pool, adminGate: (req, res) => adminGate(req, res), audit: (...a) => audit(...a) });   // 🎖 Level / VIP / Star badges (Admin › 🎖 Badges)
 const chatFiles = require('./chat-files')({ app, pool });   // 📎 files in chat
 const stars = require('./stars')({ app, pool, adminGate: (req, res) => adminGate(req, res), audit: (...a) => audit(...a),
   sendNotice: (from, to, text) => sendAdminNotice(from, to, text, 'admin_notice') });
@@ -2898,7 +2901,7 @@ const copyright = require('./copyright')({ app, pool, adminGate: (req, res) => a
 const party = require('./party')({ app, pool, publicIds, adminGate: (req, res) => adminGate(req, res), audit: (...a) => audit(...a), framesOf: (emails) => coins.framesOf(emails), badgesOf: (emails) => coins.badgesOf(emails), starsOf: (emails) => stars.starsOf(emails) });
 const viewGuard = require('./view-guard')({ app, pool, guardPost: (req, res, id) => visibility.guardPost(req, res, id), adminGate, audit, sendAdminNotice: (...a) => sendAdminNotice(...a) });   // 🔍 real views only (and the paid ones)
 const coins = require('./coins')({ app, pool, publicIds, adminGate: (req, res) => adminGate(req, res), audit: (...a) => audit(...a),
-  sendNotice: (from, to, text) => sendAdminNotice(from, to, text, 'admin_notice'), walletCents: (e) => walletCents(e), contentHoldDays: () => creatorRules().contentHoldDays, starShare: (e) => stars.starShare(e), starsOf: (e) => stars.starsOf(e),
+  sendNotice: (from, to, text) => sendAdminNotice(from, to, text, 'admin_notice'), walletCents: (e) => walletCents(e), contentHoldDays: () => creatorRules().contentHoldDays, starShare: (e) => stars.starShare(e), starsOf: (e) => stars.starsOf(e), starTiersOf: (e) => stars.starTiersOf(e),
   onTopup: (id, t) => pool.query('SELECT first_name, last_name FROM users WHERE LOWER(email) = LOWER($1)', [t.email]).then((r) => {
     const n = r.rows[0] ? ((r.rows[0].first_name || '') + ' ' + (r.rows[0].last_name || '')).trim() : '';
     return tgPay.ask('coin', id, ['💎 ទិញពេជ្រ C' + id + ' · $' + Number(t.usd).toFixed(2) + ' → ' + t.coins + ' ពេជ្រ', '👤 ' + (n || '—'), '🏦 ' + t.method + (t.ref ? ' · 🧾 ' + t.ref : ''), t.receipt && !security.safeUrl(t.receipt) ? '🖼️ ' + t.receipt : '']

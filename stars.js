@@ -19,6 +19,7 @@ module.exports = function installStars({ app, pool, adminGate, audit, sendNotice
         await pool.query(`CREATE TABLE IF NOT EXISTS party_stars (user_email TEXT PRIMARY KEY, status VARCHAR(12) NOT NULL DEFAULT 'pending',
           applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), decided_at TIMESTAMPTZ, decided_by TEXT, note TEXT, warnings INTEGER NOT NULL DEFAULT 0,
           trial_until TIMESTAMPTZ, real_name TEXT)`);
+        await pool.query('ALTER TABLE party_stars ADD COLUMN IF NOT EXISTS star_tier INTEGER NOT NULL DEFAULT 1');   // ⭐ 1 Rising … 5 Legend (CamFeed chooses)
         await pool.query('CREATE TABLE IF NOT EXISTS star_docs (user_email TEXT PRIMARY KEY, id_photo BYTEA, selfie BYTEA, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
         await pool.query('CREATE TABLE IF NOT EXISTS star_minutes (user_email TEXT NOT NULL, day DATE NOT NULL, minutes INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (user_email, day))');
         await pool.query(`CREATE TABLE IF NOT EXISTS star_bonus (id SERIAL PRIMARY KEY, user_email TEXT NOT NULL, month VARCHAR(7) NOT NULL, hours NUMERIC(8,1) NOT NULL, days INTEGER NOT NULL,
@@ -63,6 +64,15 @@ module.exports = function installStars({ app, pool, adminGate, audit, sendNotice
       const r = await pool.query('SELECT user_email FROM party_stars WHERE user_email = ANY($1) AND status = ANY($2)', [emails.map(norm), ACTIVE]);
       return new Set(r.rows.map((x) => x.user_email));
     } catch (e) { return new Set(); }
+  }
+
+  // ⭐ which Star tier each active star has (1 Rising · 2 Popular · 3 Elite · 4 Royal · 5 Legend)
+  async function starTiersOf(emails) {
+    try {
+      await ensure();
+      const r = await pool.query('SELECT user_email, star_tier FROM party_stars WHERE user_email = ANY($1) AND status = ANY($2)', [emails.map(norm), ACTIVE]);
+      return new Map(r.rows.map((x) => [x.user_email, Math.min(5, Math.max(1, Number(x.star_tier) || 1))]));
+    } catch (e) { return new Map(); }
   }
 
   // ---- counting the minutes (once a minute) ----
@@ -252,6 +262,15 @@ module.exports = function installStars({ app, pool, adminGate, audit, sendNotice
           await sendNotice(a.adminEmail, who, (to === 'warn' ? '⚠️ ការព្រមានពី CamFeed (តារា)៖ ' : to === 'paused' ? '⏸️ សិទ្ធិតារា CamFeed របស់អ្នកត្រូវបានផ្អាក។ ' : 'សិទ្ធិតារា CamFeed របស់អ្នកត្រូវបានដកចេញ។ ') + String(b.note || '')).catch(() => {});
         }
         audit(a.adminEmail, 'star-' + to, who, String(b.note || ''));
+      } else if (act === 'tier') {                              // ⭐ the Star tier (earned: CamFeed decides after checking the results)
+        if (!superOnly()) return;
+        const t = parseInt(b.tier, 10);
+        if (!(t >= 1 && t <= 5)) return res.status(400).json({ success: false, error: 'Tier must be 1 to 5.' });
+        const r = await pool.query('UPDATE party_stars SET star_tier = $2 WHERE user_email = $1 AND status = ANY($3) RETURNING star_tier', [who, t, ACTIVE]);
+        if (!r.rows.length) return res.status(409).json({ success: false, error: 'Only an active star can get a tier.' });
+        const KM = ['តារាកំពុងរះ', 'តារាពេញនិយម', 'តារាឆ្នើម', 'តារារាជ', 'តារារឿងព្រេង'];
+        await sendNotice(a.adminEmail, who, '⭐ អបអរសាទរ! ឋានៈតារារបស់អ្នកឥឡូវជា «' + KM[t - 1] + '»។').catch(() => {});
+        audit(a.adminEmail, 'star-tier', who, String(t));
       } else if (act === 'bonus') {                             // pay / cancel a month's bonus
         if (!superOnly()) return;
         const id = parseInt(b.id, 10) || 0, pay = b.pay === true;
@@ -278,5 +297,5 @@ module.exports = function installStars({ app, pool, adminGate, audit, sendNotice
     } catch (err) { console.error('[stars] admin:', err.message); if (!res.headersSent) res.status(500).json({ success: false, error: 'Could not load.' }); }
   });
 
-  return { starShare, starsOf, settings };
+  return { starShare, starsOf, starTiersOf, settings };
 };

@@ -5,12 +5,13 @@
 //    (Admin sets the %, start 50%) in the same wallet as the creator money; it can be withdrawn after a few days (Admin sets).
 //  * 1 coin = 1 US cent. Packs, the share, the waiting days, the payment details and every gift are set in the Admin panel.
 const wallets = require('./wallet-pockets');
-module.exports = function installCoins({ app, pool, adminGate, audit, sendNotice, publicIds, walletCents, contentHoldDays, starShare, starsOf, onTopup }) {
+module.exports = function installCoins({ app, pool, adminGate, audit, sendNotice, publicIds, walletCents, contentHoldDays, starShare, starsOf, starTiersOf, onTopup }) {
+  const badgeCfg = require('./badges');
   const norm = (e) => String(e || '').trim().toLowerCase();
   const COIN_CENTS = 1;
   // 👑 levels by XP (like Bigo): XP comes from coins spent (gifts, frames, VIP), gift coins received, minutes in rooms and the
-  // daily check-in (VIP gets more of the time / check-in XP). Level N starts at DEFAULT_LEVELS[N-1] XP (50 levels; Admin can change)
-  const DEFAULT_LEVELS = Array.from({ length: 50 }, (_, i) => (i === 0 ? 0 : Math.round(50 * Math.pow(i, 1.8) / 10) * 10));
+  // daily check-in (VIP gets more of the time / check-in XP). Level N starts at DEFAULT_LEVELS[N-1] XP (100 levels; Admin can change)
+  const DEFAULT_LEVELS = Array.from({ length: 100 }, (_, i) => (i === 0 ? 0 : Math.round(50 * Math.pow(i, 1.8) / 10) * 10));
   const SPEND_KINDS = ['gift', 'frame', 'vip'];
   const DEFAULT_PACKS = [{ usd: 1, web: 120, app: 100 }, { usd: 5, web: 620, app: 500 }, { usd: 10, web: 1250, app: 1000 }, { usd: 20, web: 2550, app: 2000 }];
   const SEED = [
@@ -81,6 +82,7 @@ module.exports = function installCoins({ app, pool, adminGate, audit, sendNotice
         await pool.query('CREATE TABLE IF NOT EXISTS checkin_log (user_email TEXT NOT NULL, day DATE NOT NULL, PRIMARY KEY (user_email, day))');   // 📅 every check-in day (🎯 challenges count them)
         await pool.query('CREATE TABLE IF NOT EXISTS user_xp (user_email TEXT PRIMARY KEY, xp BIGINT NOT NULL DEFAULT 0, day DATE, day_room INTEGER NOT NULL DEFAULT 0)');   // XP from time in rooms + check-in
         await pool.query('CREATE TABLE IF NOT EXISTS user_vip (user_email TEXT PRIMARY KEY, expires_at TIMESTAMPTZ NOT NULL)');      // 👑 VIP (bought by the month)
+        await pool.query('ALTER TABLE user_vip ADD COLUMN IF NOT EXISTS tier INTEGER NOT NULL DEFAULT 1');                          // 👑 VIP 1 Silver … 6 Legend
         if (!(await pool.query('SELECT COUNT(*)::int AS n FROM party_frames')).rows[0].n) {
           let i = 0;
           for (const [code, km, en, colors, emoji, anim, coins, days] of FRAME_SEED) {
@@ -422,25 +424,32 @@ module.exports = function installCoins({ app, pool, adminGate, audit, sendNotice
       await ensure();
       const s = await settings();
       const xp = await xpOf(emails, s);
-      const v = new Set((await pool.query('SELECT user_email FROM user_vip WHERE user_email = ANY($1) AND expires_at > NOW()', [emails.map(norm)])).rows.map((x) => x.user_email));
+      const v = new Map((await pool.query('SELECT user_email, tier FROM user_vip WHERE user_email = ANY($1) AND expires_at > NOW()', [emails.map(norm)])).rows.map((x) => [x.user_email, Math.min(6, Math.max(1, Number(x.tier) || 1))]));
       const st = starsOf ? await starsOf(emails) : new Set();
+      const stt = starTiersOf ? await starTiersOf(emails) : new Map();
       for (const e of emails.map(norm)) {
         const lv = levelOf((xp.get(e) || {}).xp || 0, s.levels);
         // level perks (Admin sets from which level; 0 = off): a coloured name, a "Lv.N came in" banner
-        m.set(e, { level: lv, vip: s.vipOn && v.has(e), star: st.has(e), nameColor: s.perks.nameColor > 0 && lv >= s.perks.nameColor, entry: s.perks.entry > 0 && lv >= s.perks.entry });
+        m.set(e, { level: lv, vip: s.vipOn && v.has(e), vipTier: s.vipOn && v.has(e) ? v.get(e) : 0, star: st.has(e), starTier: st.has(e) ? (stt.get(e) || 1) : 0, nameColor: s.perks.nameColor > 0 && lv >= s.perks.nameColor, entry: s.perks.entry > 0 && lv >= s.perks.entry });
       }
     } catch (e) { /* nothing yet */ }
     return m;
+  }
+  // 👑 the 6 VIP tiers: price + days (Admin › 🎖 Badges: VIP list; empty price = VIP price × 1, 2, 4, 8, 15, 30)
+  function vipTiers(s) {
+    const mult = [1, 2, 4, 8, 15, 30];
+    return badgeCfg.cfg().vip.map((t, i) => ({ tier: i + 1, km: t.km, en: t.en, price: t.price > 0 ? t.price : s.vipPrice * mult[i], days: t.days > 0 ? t.days : s.vipDays }));
   }
   async function vipInfo(e) {
     const s = await settings();
     const x = (await xpOf([e], s)).get(e) || { xp: 0, spent: 0, received: 0, activity: 0 };
     const lv = levelOf(x.xp, s.levels);
-    const until = (await pool.query('SELECT expires_at FROM user_vip WHERE user_email = $1 AND expires_at > NOW()', [e])).rows[0];
+    const until = (await pool.query('SELECT expires_at, tier FROM user_vip WHERE user_email = $1 AND expires_at > NOW()', [e])).rows[0];
     const today = (await pool.query("SELECT CASE WHEN day = (NOW() AT TIME ZONE 'Asia/Phnom_Penh')::date THEN day_room ELSE 0 END AS n FROM user_xp WHERE user_email = $1", [e])).rows[0];
     return { success: true, balance: await balance(e), xp: x.xp, spent: x.spent, received: x.received, activity: x.activity, todayRoomXp: today ? today.n : 0,
       rules: s.xp, perks: s.perks, level: lv, levelAt: s.levels[lv - 1] || 0, nextAt: s.levels[lv] == null ? null : s.levels[lv], maxLevel: s.levels.length,
-      vipOn: s.vipOn, vipUntil: until ? until.expires_at : null, vipPrice: s.vipPrice, vipDays: s.vipDays };
+      vipOn: s.vipOn, vipUntil: until ? until.expires_at : null, vipPrice: s.vipPrice, vipDays: s.vipDays,
+      vipTier: until ? Math.min(6, Math.max(1, Number(until.tier) || 1)) : 0, vipTiers: vipTiers(s) };
   }
   app.get('/api/party/vip', async (req, res) => {
     const e = me(req, res); if (!e) return;
@@ -456,10 +465,16 @@ module.exports = function installCoins({ app, pool, adminGate, audit, sendNotice
       await c.query('BEGIN');
       await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['coins:' + e]);
       const have = await balance(e, c);
-      if (have < s.vipPrice) { await c.query('ROLLBACK'); c.release(); return res.status(402).json({ success: false, code: 'coins', balance: have, need: s.vipPrice, error: 'Not enough diamonds.' }); }
-      await c.query("INSERT INTO coin_ledger (user_email, coins, kind, note, created_by) VALUES ($1, $2, 'vip', $3, $1)", [e, -s.vipPrice, 'VIP ' + s.vipDays + 'd']);
-      await c.query(`INSERT INTO user_vip (user_email, expires_at) VALUES ($1, NOW() + ($2 || ' days')::interval)
-                     ON CONFLICT (user_email) DO UPDATE SET expires_at = GREATEST(user_vip.expires_at, NOW()) + ($2 || ' days')::interval`, [e, String(s.vipDays)]);
+      // 👑 which tier (older apps send none = tier 1). A lower tier can not be bought while a higher one is still on.
+      const tiers = vipTiers(s), want = Math.min(6, Math.max(1, parseInt((req.body || {}).tier, 10) || 1)), t = tiers[want - 1];
+      const cur = (await c.query('SELECT tier FROM user_vip WHERE user_email = $1 AND expires_at > NOW()', [e])).rows[0];
+      if (cur && Number(cur.tier) > want) { await c.query('ROLLBACK'); c.release(); return res.status(409).json({ success: false, code: 'higher', tier: Number(cur.tier), error: 'You already have a higher VIP.' }); }
+      if (have < t.price) { await c.query('ROLLBACK'); c.release(); return res.status(402).json({ success: false, code: 'coins', balance: have, need: t.price, error: 'Not enough diamonds.' }); }
+      await c.query("INSERT INTO coin_ledger (user_email, coins, kind, note, created_by) VALUES ($1, $2, 'vip', $3, $1)", [e, -t.price, 'VIP' + want + ' ' + t.days + 'd']);
+      await c.query(`INSERT INTO user_vip (user_email, expires_at, tier) VALUES ($1, NOW() + ($2 || ' days')::interval, $3)
+                     ON CONFLICT (user_email) DO UPDATE SET tier = $3,
+                       -- the same tier = more days; a higher tier starts its own days now (the days left of the lower tier are not carried up)
+                       expires_at = CASE WHEN user_vip.tier = $3 AND user_vip.expires_at > NOW() THEN user_vip.expires_at ELSE NOW() END + ($2 || ' days')::interval`, [e, String(t.days), want]);
       await c.query('COMMIT');
       c.release();
       res.json(await vipInfo(e));
@@ -564,7 +579,7 @@ module.exports = function installCoins({ app, pool, adminGate, audit, sendNotice
       const um = new Map(us.map((u) => [norm(u.email), u]));
       const bd = await badgesOf(emails);
       const list = rows.map((x, i) => { const u = um.get(norm(x.email)) || {}; const b = bd.get(norm(x.email)) || {};
-        return { rank: i + 1, email: u.email || x.email, first_name: u.first_name || '', last_name: u.last_name || '', profile_pic: u.profile_pic || '', coins: x.coins, title: x.title || '', level: b.level || 1, vip: !!b.vip }; });
+        return { rank: i + 1, email: u.email || x.email, first_name: u.first_name || '', last_name: u.last_name || '', profile_pic: u.profile_pic || '', coins: x.coins, title: x.title || '', level: b.level || 1, vip: !!b.vip, vip_tier: b.vipTier || 0, star: !!b.star, star_tier: b.starTier || 0 }; });
       const mine = list.find((x) => norm(x.email) === e) || null;
       res.json({ success: true, type, period, list, me: mine ? { rank: mine.rank, coins: mine.coins } : null });
     } catch (err) { console.error('[diamonds] ranking:', err.message); res.status(500).json({ success: false, error: 'Could not load.' }); }
