@@ -667,7 +667,7 @@ function line(m) {
     else return;
   } else {
     d = el('div', 'line');
-    var sp = (st && st.people || []).find(function (x) { return x.email === m.email; });
+    var sp = (st && st.people || []).find(function (x) { return String(x.email || '').toLowerCase() === String(m.email || '').toLowerCase(); }) || (m.b ? Object.assign({ email: m.email }, m.b) : null);   // (364) also who left the room
     if (sp && window.CfBadges && (sp.level || sp.vip || sp.star)) { var cbl = el('span'); cbl.innerHTML = CfBadges.chips(sp) + ' '; d.appendChild(cbl); }
     var wb = el('b', '', who + ': '); var ns2 = sp && window.CfBadges ? CfBadges.nameStyle(sp) : ''; if (ns2) wb.setAttribute('style', ns2); d.appendChild(wb);
     d.appendChild(document.createTextNode(String(m.text || '')));

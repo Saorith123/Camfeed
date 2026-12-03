@@ -28,7 +28,7 @@
     ],
   };
   var C = DEF, uid = 0;
-  var css = '.cfb{display:inline-flex;align-items:center;gap:3px;vertical-align:middle;flex:none}.cfb-c{display:inline-flex;align-items:center;gap:2px;height:16px;padding:0 5px 0 2px;border-radius:8px;font:800 10.5px/1 system-ui,sans-serif;color:#fff;white-space:nowrap;text-shadow:0 1px 1px rgba(0,0,0,.35)}.cfb-c svg{width:13px;height:13px;flex:none}.cfb-s{padding:0 2px}'
+  var css = '.cfb-li{position:relative;display:inline-block;flex:none;vertical-align:middle;background:center/100% 100% no-repeat}.cfb-li b{position:absolute;left:36%;right:2%;top:0;bottom:0;display:flex;align-items:center;justify-content:center;font-weight:900;font-family:system-ui,sans-serif;line-height:1;text-shadow:0 1px 2px rgba(0,0,0,.55)}.cfb{display:inline-flex;align-items:center;gap:3px;vertical-align:middle;flex:none}.cfb-c{display:inline-flex;align-items:center;gap:2px;height:16px;padding:0 5px 0 2px;border-radius:8px;font:800 10.5px/1 system-ui,sans-serif;color:#fff;white-space:nowrap;text-shadow:0 1px 1px rgba(0,0,0,.35)}.cfb-c svg{width:13px;height:13px;flex:none}.cfb-s{padding:0 2px}'
     + '.cfb-spin{animation:cfbspin 8s linear infinite;transform-origin:32px 32px}@keyframes cfbspin{to{transform:rotate(360deg)}}@media (prefers-reduced-motion: reduce){.cfb-spin{animation:none}}';
   if (typeof document !== 'undefined' && !document.getElementById('cfb-css')) { var st = document.createElement('style'); st.id = 'cfb-css'; st.textContent = css; (document.head || document.documentElement).appendChild(st); }
 
@@ -48,7 +48,11 @@
   function svg(inner, size, defs) { return '<svg viewBox="0 0 64 64" width="' + size + '" height="' + size + '" aria-hidden="true"><defs>' + (defs || '') + '</defs>' + inner + '</svg>'; }
 
   function lvTier(l) { var L = C.level; for (var i = 0; i < L.length; i++) if (l <= L[i].to) return L[i]; return L[L.length - 1]; }
+  // 🖼 (366) a picture made by CamFeed for this range (Admin › 🎖 Badges): the number is written on its right part
+  function esc(u) { return String(u).replace(/[^A-Za-z0-9/._-]/g, ''); }
+  function lvImg(l, h) { var t = lvTier(l); return '<span class="cfb-li" style="width:' + Math.round(h * 2.5) + 'px;height:' + h + 'px;background-image:url(\'' + esc(t.img) + '\')"><b style="font-size:' + Math.round(h * (l >= 100 ? 0.4 : 0.46)) + 'px;color:' + (t.ink || '#fff') + '">' + l + '</b></span>'; }
   function level(l, size, still) {
+    if (lvTier(l).img) return lvImg(l, Math.round(size * 0.62));
     var t = lvTier(l), rim = grad(t.rim), core = grad(t.core), x = '', ty = 38, fs = l >= 100 ? 15 : 20, r = 'url(#' + rim.id + ')', c = 'url(#' + core.id + ')';
     if (t.shape === 'round') x = '<circle cx="32" cy="32" r="26" fill="' + r + '"/><circle cx="32" cy="32" r="20.5" fill="' + c + '"/>';
     else if (t.shape === 'shield') x = '<path d="' + SHIELD + '" fill="' + r + '"/><path d="' + INSH + '" fill="' + c + '"/>';
@@ -82,7 +86,7 @@
     if (i >= 3) x += crown(5, 'url(#' + g.id + ')', 8);
     return svg(x, size, g.def + rg.def);
   }
-  function lvChip(l) { var t = lvTier(l); return '<span class="cfb-c" style="background:linear-gradient(90deg,' + t.chip[0] + ',' + t.chip[1] + ')' + (t.shape === 'legend' ? ';color:#f7d774;box-shadow:0 0 0 1px #c9a227 inset' : '') + '">' + level(l, 13, true).replace(/>\d+<\/text>/, '></text>') + 'Lv.' + l + '</span>'; }
+  function lvChip(l) { var t = lvTier(l); if (t.img) return lvImg(l, 20); return '<span class="cfb-c" style="background:linear-gradient(90deg,' + t.chip[0] + ',' + t.chip[1] + ')' + (t.shape === 'legend' ? ';color:#f7d774;box-shadow:0 0 0 1px #c9a227 inset' : '') + '">' + level(l, 13, true).replace(/>\d+<\/text>/, '></text>') + 'Lv.' + l + '</span>'; }
   function vipChip(tier) { var i = Math.min(C.vip.length, Math.max(1, tier || 1)) - 1, t = C.vip[i], b = t.body; return '<span class="cfb-c" style="background:linear-gradient(90deg,' + b[0] + ',' + b[b.length - 1] + ');color:' + t.text + ';box-shadow:0 0 0 1px ' + t.edge[1] + ' inset">' + vip(tier, 13, true) + 'VIP' + (i + 1) + '</span>'; }
   function starChip(tier) { var i = Math.min(C.star.length, Math.max(1, tier || 1)) - 1, t = C.star[i]; return '<span class="cfb-c cfb-s" style="background:' + t.ring + ';box-shadow:0 0 0 1px ' + t.c[1] + ' inset" title="' + t.km + '">' + starB(tier, 13, true) + '</span>'; }
   var vipT = function (p) { return p && p.vip ? (p.vip_tier || p.vipTier || 1) : 0; }, starT = function (p) { return p && p.star ? (p.star_tier || p.starTier || 1) : 0; };

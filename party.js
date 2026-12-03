@@ -300,7 +300,7 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
     for (const e of emails) { const x = box.get(e); if (x && now - x.at < 30000) { if (x.v) out.set(e, x.v); } else need.push(e); }
     if (need.length && fn) {
       const got = await fn(need).catch(() => new Map());
-      for (const e of need) { const v = got.get(e) || null; box.set(e, { at: now, v }); if (v) out.set(e, v); }
+      for (const e of need) { const v = got.get(e) || null; if (v || got.size) box.set(e, { at: now, v }); if (v) out.set(e, v); }   // (364) a failed look-up is not kept for 30 s
       if (box.size > 5000) for (const [k, y] of box) if (now - y.at > 120000) box.delete(k);
     }
     return out;
@@ -346,6 +346,10 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
       }
     }
     const mine = people.find((p) => norm(p.email) === email) || null;
+    // (364) the level / VIP / star of who wrote each line — also when that one is no longer in the room (it was shown for some only)
+    const mEm = [...new Set(msgs.rows.map((m) => norm(m.email)).filter(Boolean))];
+    const mb = mEm.length ? await perPersonOf('badge', mEm, badgesOf) : new Map();
+    const bOf = (e) => { const y = e && mb.get(norm(e)); return y ? { level: y.level || 0, vip: !!y.vip, vip_tier: y.vipTier || 0, star: !!y.star, star_tier: y.starTier || 0, name_color: !!y.nameColor } : null; };
     return {
       room: { id: room.id, title: room.title, privacy: room.privacy, can_share: room.privacy !== 'private' || norm(room.owner_email) === email || canManage(people.find((p) => norm(p.email) === email) || (norm(room.owner_email) === email ? { role: 'owner' } : null)), seats: room.seats, free_seats: room.free_seats, status: room.status, age_min: room.age_min, age_max: room.age_max, locked_seats: room.locked_seats || [],
         owner: owner.rows[0] || { email: room.owner_email }, created_at: room.created_at, show_timer: gaps.showTimer, owner_away: !!room.owner_away_at, can_step_out: awayHours() > 0,
@@ -357,6 +361,7 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
       board: boardInfo(room),
       messages: msgs.rows.reverse().map((m) => ({ id: m.id, kind: m.kind, text: m.text, created_at: m.created_at,
         email: m.email || null, first_name: m.first_name || '', last_name: m.last_name || '', profile_pic: m.profile_pic || '',
+        b: bOf(m.email),
         ...(m.kind === 'gift' ? { to_email: m.to_email, to_first_name: m.to_first_name || '', to_last_name: m.to_last_name || '',
           gift: { emoji: m.gift_emoji || '🎁', name_km: m.gift_km || '', name_en: m.gift_en || '', tier: m.gift_tier || 1, coins: m.gift_coins || 0 }, count: parseInt(m.text, 10) || 1 } : {}),
         ...((m.kind === 'action' || m.kind === 'emote') ? { to_email: m.to_email || null, to_first_name: m.to_first_name || '', to_last_name: m.to_last_name || '',

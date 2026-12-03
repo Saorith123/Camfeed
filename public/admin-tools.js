@@ -3069,6 +3069,26 @@
       c.vip.forEach(function (t, i) { var s1 = el('span'); s1.innerHTML = CfBadges.vip(i + 1, 44) + CfBadges.vipChip(i + 1); prev.appendChild(s1); });
       c.star.forEach(function (t, i) { var s2 = el('span'); s2.innerHTML = CfBadges.star(i + 1, 44) + CfBadges.starChip(i + 1); prev.appendChild(s2); });
       box.appendChild(prev);
+      // 🖼 (366) a picture for each Level range (made by CamFeed): the app writes the number on it
+      box.appendChild(el('div', { style: 'font-weight:800;margin:10px 0 2px', text: '🖼 Level pictures' }));
+      box.appendChild(el('div', { style: 'color:#65676b;font-size:12.5px;margin-bottom:6px', text: 'PNG or WebP, see-through background, 240 × 96 px (shown at about 50 × 20), at most 60 KB. Put the picture (emblem) in the LEFT third; the app writes the level number in the right part. One picture for each range below. No picture = the drawn badge.' }));
+      var pics = el('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:8px;margin-bottom:8px' });
+      c.level.forEach(function (t, i) {
+        var row = el('div', { style: 'display:flex;gap:8px;align-items:center;padding:8px;border:1px solid #e4e6eb;border-radius:10px;background:#fafafa' });
+        var pv = el('span', { style: 'min-width:110px;display:inline-flex;gap:4px;align-items:center;background:#1e1b4b;border-radius:8px;padding:6px' }); pv.innerHTML = CfBadges.level(t.to, 40); row.appendChild(pv);
+        var info = el('div', { style: 'flex:1;font-size:12.5px' }); info.appendChild(el('div', { style: 'font-weight:700', text: 'Lv.' + t.from + '–' + t.to + ' · ' + (t.km || '') }));
+        if (sup) {
+          var f = el('input', { type: 'file', accept: 'image/png,image/webp', style: 'display:none' });
+          f.onchange = function () { var file = f.files && f.files[0]; if (!file) return; if (file.size > 60 * 1024) { alert('The picture is too big (at most 60 KB).'); return; }
+            var rd = new FileReader(); rd.onload = function () { call({ action: 'img', i: i, imgData: rd.result }); }; rd.readAsDataURL(file); };
+          info.appendChild(f);
+          info.appendChild(el('button', { class: 'btn-sm btn-blue', style: 'margin:4px 4px 0 0', text: t.img ? '🔁 Change' : '⬆️ Upload', onclick: function () { f.click(); } }));
+          if (t.img) info.appendChild(el('button', { class: 'btn-sm', style: 'margin-top:4px;background:#e4e6eb', text: '🗑 Remove', onclick: function () { if (confirm('Remove this picture? (the drawn badge comes back)')) call({ action: 'img_del', i: i }); } }));
+        }
+        row.appendChild(info); pics.appendChild(row);
+      });
+      box.appendChild(pics);
+      if (sup) box.appendChild(el('button', { class: 'btn-sm', style: 'background:#fff3cd;margin-bottom:10px', text: '🇰🇭 Use the Khmer starter set (lotus · rumdul · kbach · naga · crown · temple)', onclick: function () { if (confirm('Put the Khmer starter pictures on all level ranges? (you can change each one later)')) call({ action: 'kh_set' }); } }));
       var areas = {};
       [['level', '🏅 Level ranges'], ['vip', '👑 VIP tiers (6)'], ['star', '⭐ Star tiers (5)']].forEach(function (k) {
         box.appendChild(el('div', { style: 'font-weight:700;margin:8px 0 2px', text: k[1] }));

@@ -36,6 +36,9 @@ const clone = (o) => JSON.parse(JSON.stringify(o));
 const hex = (v, d) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim()) ? v.trim().toLowerCase() : d);
 const cols = (v, d, min, max) => (Array.isArray(v) && v.length >= min && v.length <= max ? v.map((x, i) => hex(x, d[Math.min(i, d.length - 1)])) : d);
 const txt = (v, d, n) => (typeof v === 'string' && v.trim() ? v.trim().replace(/[<>]/g, '').slice(0, n || 40) : d);
+// 🖼 (366) a level range may use a PICTURE made by CamFeed (Admin uploads it): stored in the database, or the Khmer starter set in /badges/
+const imgOk = (v) => (typeof v === 'string' && (/^\/badge-img\/\d{1,9}$/.test(v) || /^\/badges\/kh-lv[1-9]\.png$/.test(v)) ? v : '');
+const KH_SET = ['/badges/kh-lv1.png', '/badges/kh-lv2.png', '/badges/kh-lv3.png', '/badges/kh-lv4.png', '/badges/kh-lv5.png', '/badges/kh-lv6.png'];
 const int = (v, d, lo, hi) => { const n = parseInt(v, 10); return Number.isFinite(n) && n >= lo && n <= hi ? n : d; };
 
 // anything wrong in what Admin saved falls back to the default of that place (a bad colour never breaks a badge)
@@ -47,7 +50,8 @@ function clean(raw) {
       const d = DEFAULTS.level[Math.min(i, DEFAULTS.level.length - 1)];
       const from = int(x.from, d.from, 1, 1000), to = int(x.to, d.to, 1, 1000);
       return { from: Math.min(from, to), to: Math.max(from, to), km: txt(x.km, d.km), en: txt(x.en, d.en), shape: LV_SHAPES.includes(x.shape) ? x.shape : d.shape,
-        rim: cols(x.rim, d.rim, 2, 4), core: cols(x.core, d.core, 2, 4), chip: cols(x.chip, d.chip, 2, 2), anim: ANIMS.includes(x.anim) ? x.anim : d.anim };
+        rim: cols(x.rim, d.rim, 2, 4), core: cols(x.core, d.core, 2, 4), chip: cols(x.chip, d.chip, 2, 2), anim: ANIMS.includes(x.anim) ? x.anim : d.anim,
+        img: imgOk(x.img), ink: hex(x.ink, '#ffffff') };
     }).sort((a, b) => a.from - b.from);
   }
   if (Array.isArray(r.vip)) {
@@ -77,6 +81,19 @@ function cfg() { if (pool && Date.now() - cacheAt > 30000) { cacheAt = Date.now(
 
 function install({ app, pool: p, adminGate, audit }) {
   pool = p; load().catch(() => {});
+  let imgReady = null;
+  const imgTable = () => imgReady || (imgReady = pool.query('CREATE TABLE IF NOT EXISTS badge_imgs (id SERIAL PRIMARY KEY, mime TEXT NOT NULL, data BYTEA NOT NULL, created_at TIMESTAMPTZ DEFAULT NOW())').catch((e) => { imgReady = null; throw e; }));
+  // 🖼 a badge picture (anyone may see it: it is shown next to names) — never changes, so phones keep it
+  app.get('/badge-img/:id', async (req, res) => {
+    try {
+      const id = parseInt(req.params.id, 10); if (!(id > 0 && id < 1e9)) return res.status(404).end();
+      await imgTable();
+      const r = (await pool.query('SELECT mime, data FROM badge_imgs WHERE id = $1', [id])).rows[0];
+      if (!r) return res.status(404).end();
+      res.set('Content-Type', r.mime); res.set('Cache-Control', 'public, max-age=31536000, immutable'); res.set('X-Content-Type-Options', 'nosniff');
+      res.end(r.data);
+    } catch (e) { res.status(404).end(); }
+  });
   app.get('/api/badges', async (req, res) => {
     try { res.set('Cache-Control', 'public, max-age=60'); res.json({ success: true, config: Date.now() - cacheAt > 30000 ? await load() : cache || await load() }); }
     catch (e) { res.json({ success: true, config: clone(DEFAULTS) }); }
@@ -85,6 +102,30 @@ function install({ app, pool: p, adminGate, audit }) {
     try {
       const a = await adminGate(req, res); if (!a) return;
       const b = req.body || {};
+      // 🖼 (366) a picture for one level range: PNG / WebP, at most 60 KB (the number is written on it by the app)
+      if (b.action === 'img' || b.action === 'img_del' || b.action === 'kh_set') {
+        if (!a.isSuperAdmin) return res.status(403).json({ success: false, error: 'Only a Super Admin can change the badges.' });
+        const c = clone(await load());
+        if (b.action === 'kh_set') c.level.forEach((t, i) => { t.img = KH_SET[Math.min(i, KH_SET.length - 1)]; t.ink = i >= KH_SET.length - 1 ? '#f7d774' : '#ffffff'; });
+        else {
+          const i = int(b.i, -1, 0, c.level.length - 1); if (i < 0) return res.status(400).json({ success: false, error: 'Which level range?' });
+          if (b.action === 'img_del') c.level[i].img = '';
+          else {
+            const m = /^data:(image\/(?:png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(b.imgData || ''));
+            if (!m) return res.status(400).json({ success: false, error: 'Please choose a PNG or WebP picture.' });
+            const buf = Buffer.from(m[2], 'base64');
+            const png = buf.length > 24 && buf.readUInt32BE(0) === 0x89504e47, webp = buf.length > 12 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP';
+            if (!(m[1] === 'image/png' ? png : webp)) return res.status(400).json({ success: false, error: 'Please choose a PNG or WebP picture.' });
+            if (buf.length > 60 * 1024) return res.status(413).json({ success: false, error: 'The picture is too big (at most 60 KB).' });
+            await imgTable();
+            const id = (await pool.query('INSERT INTO badge_imgs (mime, data) VALUES ($1, $2) RETURNING id', [m[1], buf])).rows[0].id;
+            c.level[i].img = '/badge-img/' + id;
+          }
+        }
+        await pool.query("INSERT INTO creator_settings (key, value) VALUES ('badges:config', $1) ON CONFLICT (key) DO UPDATE SET value = $1", [JSON.stringify(clean(c))]);
+        try { audit(a.adminEmail, 'badges_' + b.action, null, ''); } catch (e) {}
+        return res.json({ success: true, config: await load(), defaults: DEFAULTS, isSuperAdmin: a.isSuperAdmin });
+      }
       if (b.action === 'save' || b.action === 'reset') {
         if (!a.isSuperAdmin) return res.status(403).json({ success: false, error: 'Only a Super Admin can change the badges.' });
         if (b.action === 'reset') await pool.query("DELETE FROM creator_settings WHERE key = 'badges:config'");
