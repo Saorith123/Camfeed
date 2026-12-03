@@ -375,6 +375,7 @@ function roomCard(r) {
     if (coverUrls[ck]) cv.src = coverUrls[ck];
     else fetch('/api/party/rooms/' + r.id + '/cover?v=' + r.cover_v).then(function (x) { return x.ok ? x.blob() : null; }).then(function (bl) { if (!bl) return; coverUrls[ck] = URL.createObjectURL(bl); cv.src = coverUrls[ck]; }).catch(function () {});
   }
+  if (!r.cover_v && r.home_no && r.home_cover_v) homeCoverInto(cv, r.home_no, r.home_cover_v);   // 🏠 (369) the room's own picture
   c.appendChild(cv); c.appendChild(el('div', 'shade'));
   var k = kindOf(r.kind), video = r.mode === 'video' || r.cams > 0;
   c.appendChild(el('span', 'kt', (video ? '🎥 ' : '🎙️ ') + (k ? k.e + ' ' + (lang === 'en' ? k.en : k.km) : '')));
@@ -479,7 +480,9 @@ function apply(s) {
   var room = s.room || {};
   $('rPic').src = pic(room.owner && room.owner.profile_pic); $('rPic').onerror = function () { this.onerror = null; this.src = DEFAULT_PIC; };
   $('rName').textContent = room.title || nm(room.owner);
-  $('rSub').textContent = nm(room.owner) + ' · ' + tf('people', [(s.people || []).length]);
+  $('rSub').textContent = nm(room.owner) + ' · ' + tf('people', [(s.people || []).length]) + (room.home && room.home.no ? ' · ' + hf('id', [room.home.no]) : '');
+  homeLook(room);
+  $('rName').style.cursor = 'pointer'; $('rName').onclick = function () { if (room.home && room.home.no) homePage(room.home.no); };
   $('leaveBtn').textContent = isOwner() ? t('close') : t('leave');
   $('followBtn').style.display = isOwner() ? 'none' : '';
   $('followBtn').textContent = room.following ? tf('following', [room.followers || 0]) : t('follow');
@@ -583,8 +586,8 @@ function seatsGrid(s) {
     if (tr) { var v = vidFor(tr); keep.add(tr); if (p.email === meId) v.style.transform = 'scaleX(-1)'; c.appendChild(v); v.play && v.play().catch(function () {}); }
     else c.appendChild(img(p.profile_pic, 'fc'));
     c.appendChild(el('span', 'no', p.role === 'owner' ? '👑' : p.role === 'helper' ? '⭐' : String(i + 1)));
-    if (p.level && window.CfBadges) { var lt = el('span', 'lvtop'); lt.innerHTML = CfBadges.level(p.level, cols >= 4 ? 22 : 28); c.appendChild(lt); }
-    var bt = el('div', 'bt'), bn = el('span', '', nm(p)); var ns1 = window.CfBadges ? CfBadges.nameStyle(p) : ''; if (ns1) bn.setAttribute('style', ns1); else if (p.vip) bn.style.color = '#fde047'; bt.appendChild(bn);
+    var bt = el('div', 'bt'), bn = el('span', '', nm(p));
+    if (p.level && window.CfBadges) { var lt = el('span'); lt.style.cssText = 'flex:none;display:inline-flex;margin-right:3px;transform:scale(.85);transform-origin:left center'; lt.innerHTML = CfBadges.lvChip(p.level); bt.appendChild(lt); }   // (367) small, before the name — not over the face var ns1 = window.CfBadges ? CfBadges.nameStyle(p) : ''; if (ns1) bn.setAttribute('style', ns1); else if (p.vip) bn.style.color = '#fde047'; bt.appendChild(bn);
     if (window.CfBadges && (p.vip || p.star)) { var ic = el('span', 'cfb'); ic.innerHTML = (p.vip ? CfBadges.vip(CfBadges.vipTier(p), 14, true) : '') + (p.star ? CfBadges.star(CfBadges.starTier(p), 14, true) : ''); bt.appendChild(ic); }
     c.appendChild(bt);
     if (p.muted || p.on_phone) c.appendChild(el('span', 'mo', p.on_phone ? '📞' : '🔇'));
@@ -710,6 +713,7 @@ function personMenu(p) {
       else { opt(t('unseat'), function () { manage(p, 'unseat'); }); opt(p.muted ? t('unmute') : t('mute'), function () { manage(p, p.muted ? 'unmute' : 'mute'); });
         if (p.cam) opt(t('camOffBy'), function () { manage(p, 'cam_off'); }, true); else if (p.cam_block) opt(t('camAllow'), function () { manage(p, 'cam_allow'); }); }
       if (me.role === 'owner') opt(p.role === 'helper' ? t('unhelper') : t('helper'), function () { manage(p, p.role === 'helper' ? 'unhelper' : 'helper'); });
+      if (me.role === 'owner') opt(HM.helperSave, async function () { var x = await api('/api/party/home', { helper_add: p.email }); toast(x.success ? HM.helperSaved : (x.error || t('net'))); });
       opt(t('kick'), async function () { if (await ask(tf('kickQ', [nm(p)]))) manage(p, 'kick'); }, true);
     }
     if (me.role === 'owner' && p.role !== 'owner') opt(t('banFrom'), function () { banSheet(p, poll); }, true);
@@ -760,6 +764,8 @@ $('moreBtn').onclick = function () {
     if (canManage() || isOwner()) opt(t('coverSet'), function () { $('coverFile').click(); });
     opt(t('copy'), async function () { var u = location.origin + '/party.html?room=' + roomId; if (st && st.room && st.room.privacy === 'private') { var lk = await api('/api/party/rooms/' + roomId + '/link', {}); if (!lk.success) { toast(lk.error || t('net')); return; } u = lk.url; } (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(function () { toast(t('copied')); }).catch(function () { prompt('', u); }); });
     if (st && st.room && st.room.music) opt(musicOff ? t('musicOn') : t('musicOff'), function () { musicOff = !musicOff; music(st); });
+    if (st && st.room && st.room.home && st.room.home.no) opt('🏠 ' + HM.page, function () { homePage(st.room.home.no); });
+    if (isOwner()) opt(HM.edit, async function () { var d = await api('/api/party/home/me'); if (d.success) homeEdit(d); else toast(d.error || t('net')); });
     if (isOwner()) opt(t('settings'), settingsSheet);
     if (isOwner() && feat('partyFollowers')) opt(tf('folT', [(st.room && st.room.followers) || 0]), followersPage);
     if (isOwner()) opt(t('bansT'), bansPage);
@@ -795,6 +801,113 @@ function settingsSheet() {
     go.onclick = async function () { var x = await api('/api/party/rooms/' + roomId + '/settings', { title: inp.value.trim(), privacy: priv, seats: seatsN, free_seats: cb.checked, mode: mk.mode, kind: mk.kind }); closeSheet(); toast(x.success ? t('saved') : (x.error || t('net'))); poll(); };
     s.appendChild(go);
   });
+}
+
+// 🏠 (369) the room's own page (like the big live apps): number, name, cover, notice, owner, followers — open or closed
+var HM_EN = { page: 'Room page', id: 'Room ID {0}', enter: '🚪 Go in ({0} people)', closed: '💤 The room is closed now', last: 'Last open {0}',
+    follow: '➕ Follow the room', following: '❤️ Following ({0})', owner: 'Owner', edit: '✏️ Edit my room', open: '🎙️ Open my room', notice: '📌 Notice',
+    eTitle: 'My room', name: 'Room name', noticeL: 'Notice (people see it at the top of the room)', noticeH: 'e.g. Be kind · Singing every night at 8',
+    cover: 'Room picture (in the room list)', pick: '🖼 Choose a picture', del: '🗑 Remove', bgL: 'Background', bgNone: 'Purple (plain)', helpers: '🤝 Helpers of my room (they help every time they come in)',
+    helpersHint: 'To add one: in your room, tap the person → 🤝 Save as my room\'s helper', save: '💾 Save', saved: '✅ Saved', myRoom: 'My room',
+    helperSave: '🤝 Save as my room\'s helper', helperSaved: '✅ Saved — they help every time they come in', profile: '👤 Owner\'s profile', remove: 'Remove' };
+var HM_KM = { page: 'ទំព័របន្ទប់', id: 'លេខបន្ទប់ {0}', enter: '🚪 ចូលបន្ទប់ ({0} នាក់)', closed: '💤 បន្ទប់កំពុងបិទ', last: 'បើកចុងក្រោយ {0}',
+    follow: '➕ តាមដានបន្ទប់', following: '❤️ កំពុងតាមដាន ({0})', owner: 'ម្ចាស់បន្ទប់', edit: '✏️ កែបន្ទប់ខ្ញុំ', open: '🎙️ បើកបន្ទប់ខ្ញុំ', notice: '📌 សេចក្ដីប្រកាស',
+    eTitle: 'បន្ទប់ខ្ញុំ', name: 'ឈ្មោះបន្ទប់', noticeL: 'សេចក្ដីប្រកាស (អ្នកចូលឃើញនៅខាងលើបន្ទប់)', noticeH: 'ឧ. និយាយដោយសុភាព · ច្រៀងរៀងរាល់យប់ម៉ោង 8',
+    cover: 'រូបបន្ទប់ (បង្ហាញក្នុងបញ្ជីបន្ទប់)', pick: '🖼 ជ្រើសរូប', del: '🗑 ដករូបចេញ', bgL: 'ផ្ទៃខាងក្រោយ', bgNone: 'ពណ៌ស្វាយ (ធម្មតា)', helpers: '🤝 ជំនួយការបន្ទប់ខ្ញុំ (ជួយរៀងរាល់ពេលចូល)',
+    helpersHint: 'ដើម្បីបន្ថែម៖ ក្នុងបន្ទប់របស់អ្នក ចុចលើមនុស្សនោះ → 🤝 រក្សាទុកជាជំនួយការបន្ទប់ខ្ញុំ', save: '💾 រក្សាទុក', saved: '✅ បានរក្សាទុក', myRoom: 'បន្ទប់ខ្ញុំ',
+    helperSave: '🤝 រក្សាទុកជាជំនួយការបន្ទប់ខ្ញុំ', helperSaved: '✅ រក្សាទុកហើយ — គាត់ជួយរៀងរាល់ពេលចូល', profile: '👤 Profile ម្ចាស់បន្ទប់', remove: 'ដកចេញ' };
+var HM = lang === 'en' ? HM_EN : HM_KM;
+function hf(k, a) { return String(HM[k] || k).replace(/\{(\d)\}/g, function (m, i) { return a && a[i] != null ? a[i] : ''; }); }
+var homeCovers = {};
+function homeCoverInto(imgEl, no, v) {
+  if (!no || !v) return; var k = no + ':' + v;
+  if (homeCovers[k]) { imgEl.src = homeCovers[k]; return; }
+  fetch('/api/party/home/' + no + '/cover?v=' + v).then(function (x) { return x.ok ? x.blob() : null; }).then(function (bl) { if (!bl) return; homeCovers[k] = URL.createObjectURL(bl); imgEl.src = homeCovers[k]; }).catch(function () {});
+}
+async function homePage(no) {
+  var d = await api('/api/party/home/' + encodeURIComponent(no));
+  if (!d.success) { toast(d.error || t('net')); return; }
+  page(HM.page, function (b) {
+    var top = el('div'); top.style.cssText = 'position:relative;border-radius:18px;overflow:hidden;min-height:220px;background:#2a1650 center/cover no-repeat;margin-bottom:12px';
+    if (d.bg) top.style.backgroundImage = 'linear-gradient(rgba(10,6,25,.25),rgba(10,6,25,.85)),url(' + d.bg + ')';
+    var cv = img(d.owner && d.owner.profile_pic); cv.style.cssText = 'width:110px;height:146px;object-fit:cover;border-radius:14px;position:absolute;left:14px;bottom:14px;box-shadow:0 4px 16px rgba(0,0,0,.5);border:2px solid rgba(255,255,255,.8)';
+    homeCoverInto(cv, d.no, d.cover_v); top.appendChild(cv);
+    var tx = el('div'); tx.style.cssText = 'position:absolute;left:138px;right:12px;bottom:16px;color:#fff';
+    tx.appendChild(el('div', '', (d.name || '').trim() || tf('roomOf', [nm(d.owner)]))).style.cssText = 'font-weight:900;font-size:19px;line-height:1.3';
+    tx.appendChild(el('div', '', hf('id', [d.no]))).style.cssText = 'opacity:.8;font-size:13px;margin-top:3px';
+    tx.appendChild(el('div', '', '❤️ ' + (d.followers || 0))).style.cssText = 'font-size:14px;margin-top:4px;font-weight:700';
+    top.appendChild(tx); b.appendChild(top);
+    function btn(text, cls, fn) { var x = el('button', cls || 'big', text); x.style.cssText = 'width:100%;margin:6px 0'; x.onclick = fn; b.appendChild(x); return x; }
+    if (d.open) btn(hf('enter', [d.open.people || 0]), 'big', function () { $('pg').style.display = 'none'; pgClose = null; join(d.open.id); });
+    else { var cl = el('div', 'dk', HM.closed + (d.last_at ? ' · ' + hf('last', [new Date(d.last_at).toLocaleDateString()]) : '')); cl.style.textAlign = 'center'; b.appendChild(cl); }
+    if (d.mine) {
+      btn(HM.edit, 'big white', function () { homeEdit(d); });
+      if (!d.open) btn(HM.open, 'big', function () { $('pg').style.display = 'none'; pgClose = null; $('createBtn').click(); });
+    } else {
+      var fb = btn(d.following ? hf('following', [d.followers || 0]) : HM.follow, d.following ? 'big white' : 'big', async function () {
+        var x = await api('/api/party/home/' + d.no + '/follow', { on: !d.following });
+        if (!x.success) { toast(x.error || t('net')); return; }
+        d.following = x.following; d.followers = x.followers; fb.textContent = d.following ? hf('following', [d.followers]) : HM.follow; fb.className = d.following ? 'big white' : 'big';
+      });
+    }
+    if (d.notice) { var nb = card2([el('div', 'rt', HM.notice), el('div', '', d.notice)]); nb.style.whiteSpace = 'pre-wrap'; nb.style.marginTop = '8px'; b.appendChild(nb); }
+    var oc = el('div', 'dk'); oc.style.cssText = 'margin-top:10px;cursor:pointer;display:flex;flex-direction:row;gap:10px;align-items:center';
+    oc.appendChild(img(d.owner && d.owner.profile_pic, 'av')); var om = el('div'); om.style.flex = '1';
+    om.appendChild(el('div', 'muted', HM.owner)); om.appendChild(el('div', 'rt', nm(d.owner))); oc.appendChild(om); oc.appendChild(el('div', 'muted', '›'));
+    oc.onclick = function () { location.href = 'profile.html?email=' + encodeURIComponent((d.owner && d.owner.email) || ''); };
+    b.appendChild(oc);
+  });
+}
+async function homeEdit(d) {
+  var bgs = ((await api('/api/party/bgs')).bgs) || [];
+  var pick = { bg: d.bg_id || 0, cover: null, coverDel: false };
+  page(HM.eTitle, function (b) {
+    var wrap = el('div', 'sheet dark'); wrap.style.cssText = 'position:static;max-width:none;border-radius:16px;padding:14px'; b.appendChild(wrap);
+    wrap.appendChild(el('label', '', HM.name)); var nameIn = el('input', 'din'); nameIn.maxLength = 60; nameIn.value = d.name || ''; wrap.appendChild(nameIn);
+    wrap.appendChild(el('label', '', HM.noticeL)); var nt = el('textarea', 'din'); nt.rows = 3; nt.maxLength = 300; nt.placeholder = HM.noticeH; nt.value = d.notice || ''; wrap.appendChild(nt);
+    wrap.appendChild(el('label', '', HM.cover));
+    var crow = el('div'); crow.style.cssText = 'display:flex;gap:10px;align-items:center;margin:6px 0';
+    var cv = img(d.owner && d.owner.profile_pic); cv.style.cssText = 'width:72px;height:96px;object-fit:cover;border-radius:10px'; homeCoverInto(cv, d.no, d.cover_v); crow.appendChild(cv);
+    var fi = el('input'); fi.type = 'file'; fi.accept = 'image/*'; fi.style.display = 'none'; crow.appendChild(fi);
+    var pb = el('button', 'chip', HM.pick); pb.onclick = function () { fi.click(); }; crow.appendChild(pb);
+    var db = el('button', 'chip', HM.del); db.onclick = function () { pick.coverDel = true; pick.cover = null; cv.src = pic(d.owner && d.owner.profile_pic); }; crow.appendChild(db);
+    fi.onchange = function () { var f = fi.files && fi.files[0]; if (!f) return; var u = URL.createObjectURL(f), im = new Image(); im.onload = function () { URL.revokeObjectURL(u); shrinkTo(im, 360, 480, function (data) { if (data) { pick.cover = data; pick.coverDel = false; cv.src = data; } }); }; im.src = u; };
+    wrap.appendChild(crow);
+    wrap.appendChild(el('label', '', HM.bgL));
+    var g = el('div'); g.style.cssText = 'display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:6px 0';
+    function tile(id, url, name) {
+      var x = el('button'); x.style.cssText = 'height:110px;border-radius:12px;border:3px solid ' + (pick.bg === id ? '#ec4899' : 'transparent') + ';background:' + (url ? '#000 url(' + url + ') center/cover' : 'linear-gradient(160deg,#3b2a8f,#6d1f6e)') + ';color:#fff;font-size:12px;display:flex;align-items:flex-end;justify-content:center;padding:4px;text-shadow:0 1px 3px #000;cursor:pointer';
+      x.textContent = name; x.onclick = function () { pick.bg = id; Array.prototype.forEach.call(g.children, function (c) { c.style.borderColor = 'transparent'; }); x.style.borderColor = '#ec4899'; };
+      g.appendChild(x);
+    }
+    tile(0, '', HM.bgNone); bgs.forEach(function (x) { tile(x.id, x.url, x.name || ''); });
+    wrap.appendChild(g);
+    wrap.appendChild(el('label', '', HM.helpers));
+    var hl = el('div'); (d.helpers || []).forEach(function (p) {
+      var r = el('div'); r.style.cssText = 'margin:6px 0;display:flex;gap:10px;align-items:center'; r.appendChild(img(p.profile_pic, 'av')); var n = el('div', 'rt', nm(p)); n.style.flex = '1'; r.appendChild(n);
+      var x = el('button', 'chip', HM.remove); x.onclick = async function () { var y = await api('/api/party/home', { helper_remove: p.email }); if (y.success) r.remove(); else toast(y.error || t('net')); }; r.appendChild(x);
+      hl.appendChild(r);
+    });
+    wrap.appendChild(hl); wrap.appendChild(el('div', 'muted', HM.helpersHint));
+    var go = el('button', 'big', HM.save); go.style.cssText = 'width:100%;margin-top:14px';
+    go.onclick = async function () {
+      var body = { name: nameIn.value.trim(), notice: nt.value, bg: pick.bg || null };
+      if (pick.cover) body.cover = pick.cover; else if (pick.coverDel) body.cover_del = true;
+      go.disabled = true; var x = await api('/api/party/home', body); go.disabled = false;
+      if (!x.success) { toast(x.error || t('net')); return; }
+      toast(HM.saved); homePage(d.no);
+    };
+    wrap.appendChild(go);
+  });
+}
+// the room's background + notice, from the state
+var bgNow = null;
+function homeLook(room) {
+  var hm = room.home || {};
+  if (bgNow !== (hm.bg || '')) { bgNow = hm.bg || ''; var R = $('room'); if (bgNow) { R.style.backgroundImage = 'linear-gradient(rgba(10,6,25,.55),rgba(10,6,25,.8)),url(' + bgNow + ')'; R.style.backgroundSize = 'cover'; R.style.backgroundPosition = 'center'; } else { R.style.backgroundImage = ''; } }
+  var nb = $('notice');
+  if (!nb) { nb = el('div'); nb.id = 'notice'; nb.style.cssText = 'display:none;background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.15);border-radius:12px;padding:8px 10px;font-size:13.5px;white-space:pre-wrap;margin:6px 0;cursor:pointer'; $('chat').parentNode.insertBefore(nb, $('chat')); nb.onclick = function () { if (hm.no) homePage(hm.no); }; }
+  nb.style.display = hm.notice ? '' : 'none'; nb.textContent = hm.notice ? '📌 ' + hm.notice : '';
 }
 
 // 🎁 gifts
@@ -948,6 +1061,7 @@ function lineE(e, text) { var r = el('div', 'dl'); r.appendChild(el('span', 'de'
 function drawBanner() {
   var g = $('bgrid'); g.textContent = '';
   var items = [];
+  items.push(['🏠', HM.myRoom, function () { homePage('me'); }]);
   if (feat('coins')) items.push(['💎', t('xCoins'), function () { location.href = 'coins.html'; }]);
   if (feat('vip')) items.push(['👑', t('xVip'), vipSheet]);
   if (feat('frames')) items.push(['🖼️', t('xFrames'), frameSheet]);
@@ -1024,7 +1138,7 @@ function closedCard(r) {
   mid.appendChild(el('div', 'muted', nm(o)));
   mid.appendChild(el('div', 'muted', '❤️ ' + (r.followers || 0) + ' · ' + t('willTell')));
   c.appendChild(mid); c.appendChild(el('div', '', '💤'));
-  c.onclick = function () { location.href = 'profile.html?email=' + encodeURIComponent(o.email || ''); };
+  c.onclick = function () { if (r.home_no) homePage(r.home_no); else location.href = 'profile.html?email=' + encodeURIComponent(o.email || ''); };
   return c;
 }
 function drawRooms() {
@@ -1657,7 +1771,7 @@ $('camBtn').onclick = async function () {
 };
 
 // ------------------------------------------------------------------ start
-$('langBtn').onclick = function () { lang = lang === 'en' ? 'km' : 'en'; try { localStorage.setItem('camfeed_lang', lang); } catch (e) {} texts(); drawBanner(); drawTabs(); drawMet(); drawMyFol(); if (st) apply(st); else loadList(); };
+$('langBtn').onclick = function () { lang = lang === 'en' ? 'km' : 'en'; HM = lang === 'en' ? HM_EN : HM_KM; try { localStorage.setItem('camfeed_lang', lang); } catch (e) {} texts(); drawBanner(); drawTabs(); drawMet(); drawMyFol(); if (st) apply(st); else loadList(); };
 $('backBtn').onclick = function () { if (roomId) { $('room').style.display === 'flex' && $('leaveBtn').click(); } else if (history.length > 1) history.back(); else location.href = 'feed.html'; };
 texts(); drawBanner(); drawTabs();
 api('/api/app-config').then(function (a) { feats = (a && a.config && a.config.features) || {}; kindList = (a && a.config && a.config.party && a.config.party.kinds) || []; drawBanner(); drawTabs(); drawRooms(); loadExtras(); });

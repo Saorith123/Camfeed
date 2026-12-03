@@ -2179,6 +2179,7 @@
   function partyAdmin(body) {
     var box = el('div', { style: 'max-width:760px;background:#fff;border:1px solid #e4e6eb;border-radius:12px;padding:14px 16px;margin-bottom:16px' }, [empty('Loading…')]);
     body.appendChild(box);
+    partyBgAdmin(body);   // 🏠 (369) room backgrounds + a room page put back to plain
     function draw(d) {
       box.textContent = '';
       box.appendChild(el('div', { style: 'font-size:16px;font-weight:800;margin-bottom:4px', text: '🎉 Party Room ' + (d.ready ? '— ✅ ready' : '— ⚠️ not ready (enter the LiveKit keys)') }));
@@ -3106,6 +3107,47 @@
       box.appendChild(bar);
     }
     call({ action: 'list' });
+  }
+
+  // 🏠 (369) Party Room backgrounds (e.g. Angkor Wat): the room owner picks one; the ⭐ default is for rooms that did not pick
+  function partyBgAdmin(body) {
+    var box = el('div', { style: 'max-width:760px;background:#fff;border:1px solid #e4e6eb;border-radius:12px;padding:14px 16px;margin-bottom:16px' }, [empty('Loading…')]);
+    body.appendChild(box);
+    function call(extra) { return adm('/api/admin/party-home', extra || { action: 'list' }).then(function (x) { if (x && x.success) draw(x); else { box.textContent = ''; box.appendChild(empty((x && x.error) || 'Could not load.')); } }); }
+    function draw(d) {
+      box.textContent = '';
+      var sup = !!d.isSuperAdmin;
+      box.appendChild(el('div', { style: 'font-weight:800;font-size:16px', text: '🖼 Room backgrounds (' + d.bgs.length + ') · 🏠 rooms: ' + d.homes }));
+      box.appendChild(el('div', { style: 'color:#65676b;font-size:12.5px;margin:4px 0 10px', text: 'A tall picture 1080 × 1920 px (phone screen), JPG or WebP, at most 500 KB (best under 300 KB). The app darkens it a little so the seats and words stay clear. ⭐ = the default (rooms that did not choose). Room owners choose in "Edit my room". No picture = the purple background.' }));
+      var g = el('div', { style: 'display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px' });
+      d.bgs.forEach(function (b) {
+        var c = el('div', { style: 'border:1px solid #e4e6eb;border-radius:12px;overflow:hidden;background:#fafafa;opacity:' + (b.is_on ? 1 : .5) });
+        c.appendChild(el('div', { style: 'height:200px;background:#000 url(' + b.url + ') center/cover' }));
+        var info = el('div', { style: 'padding:6px;font-size:12.5px' });
+        info.appendChild(el('div', { style: 'font-weight:700', text: (b.is_default ? '⭐ ' : '') + (b.name || '#' + b.id) + ' · ' + Math.round(b.size / 1024) + ' KB' + (b.is_on ? '' : ' · off') }));
+        if (sup) {
+          var row = el('div', { style: 'display:flex;flex-wrap:wrap;gap:4px;margin-top:4px' });
+          function bt(t, a, ask) { row.appendChild(el('button', { class: 'btn-sm', style: 'background:#e4e6eb;padding:3px 7px', text: t, onclick: function () { if (ask && !confirm(ask)) return; var extra = { action: a, id: b.id }; if (a === 'bg_name') { var nn = prompt('Name', b.name || ''); if (nn == null) return; extra.name = nn; } call(extra); } })); }
+          bt(b.is_default ? '☆ not default' : '⭐ default', b.is_default ? 'bg_nodefault' : 'bg_default'); bt(b.is_on ? '⏸ off' : '▶️ on', 'bg_toggle'); bt('✏️', 'bg_name'); bt('⬆️', 'bg_up'); bt('🗑', 'bg_del', 'Remove this background? Rooms using it go back to the default.');
+          info.appendChild(row);
+        }
+        c.appendChild(info); g.appendChild(c);
+      });
+      box.appendChild(g);
+      if (sup) {
+        var f = el('input', { type: 'file', accept: 'image/jpeg,image/webp,image/png', style: 'display:none' });
+        f.onchange = function () { var file = f.files && f.files[0]; if (!file) return; if (file.size > 500 * 1024) { alert('The picture is too big (at most 500 KB).'); return; }
+          var nm = prompt('Name of this background (e.g. Angkor Wat at sunrise)', '') || ''; var rd = new FileReader(); rd.onload = function () { call({ action: 'bg_add', imgData: rd.result, name: nm }); }; rd.readAsDataURL(file); };
+        box.appendChild(f);
+        box.appendChild(el('button', { class: 'btn-sm btn-blue', style: 'margin-top:10px', text: '⬆️ Add a background', onclick: function () { f.click(); } }));
+      }
+      var rs = el('div', { style: 'margin-top:14px;display:flex;gap:6px;align-items:center;flex-wrap:wrap' });
+      var no = el('input', { class: 'at-in', placeholder: 'Room number (e.g. 100001)', style: 'width:200px' });
+      rs.appendChild(el('span', { style: 'font-size:13px;font-weight:700', text: '🧹 Put a room page back to plain (name, notice, picture):' })); rs.appendChild(no);
+      rs.appendChild(el('button', { class: 'btn-sm', style: 'background:#fdecee', text: 'Reset', onclick: function () { if (!no.value.trim()) return; if (confirm('Remove the name, notice and picture of room ' + no.value.trim() + '?')) call({ action: 'home_reset', no: no.value.trim() }); } }));
+      box.appendChild(rs);
+    }
+    call();
   }
 
   function appConfigAdmin(body) {

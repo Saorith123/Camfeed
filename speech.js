@@ -13,6 +13,10 @@ module.exports = function installSpeech({ app, pool, appCfg, superAdmins }) {
   const DEF = { who: 'team', team: [], perDay: 30, maxSec: 60, words: ['CamFeed', 'Party Room', 'Story', 'Live', 'iPhone', 'Samsung', 'Facebook', 'TikTok', 'Telegram', 'ABA', 'ACLEDA', 'Wing'] };
   const cfg = () => Object.assign({}, DEF, ((appCfg.cfg() || {}).speech) || {});
   const KH_DAY = "(NOW() AT TIME ZONE 'Asia/Phnom_Penh')::date";
+  // (367) "speak and it writes as you go": the phone sends the voice in small pieces (cut where the person pauses) with one
+  // session id — the whole session counts as ONE use of the day, and the text written so far is given as context
+  const sessions = new Map();   // sid → { e, at, n }
+  setInterval(() => { const t = Date.now(); for (const [k, v] of sessions) if (t - v.at > 15 * 60 * 1000) sessions.delete(k); }, 60 * 1000).unref();
 
   async function allowed(email) {
     const c = cfg();
@@ -46,9 +50,15 @@ module.exports = function installSpeech({ app, pool, appCfg, superAdmins }) {
       if (buf.length < 3200 || buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') return res.status(400).json({ success: false, code: 'bad', message: 'bad', error: 'Bad sound.' });
       const rate = buf.readUInt32LE(28) || 32000;                       // bytes a second (from the WAV header)
       if (buf.length / rate > c.maxSec + 3) return res.status(413).json({ success: false, code: 'long', message: 'long', max: c.maxSec, error: 'The voice is too long.' });
-      // the day's uses (counted before asking Gemini, so many taps at once can not go over)
-      const u = await pool.query(`INSERT INTO speech_use (user_email, day, n) VALUES ($1, ${KH_DAY}, 1)
+      const sid = /^[A-Za-z0-9_-]{8,40}$/.test(String((req.body || {}).sid || '')) ? String(req.body.sid) : '';
+      const prev = String((req.body || {}).prev || '').replace(/[\u0000-\u001f]/g, ' ').slice(-300);
+      const ss = sid ? sessions.get(sid) : null;
+      if (ss && ss.e !== e) return res.status(400).json({ success: false, code: 'bad', message: 'bad', error: 'Bad sound.' });
+      if (ss && ss.n >= 60) return res.status(413).json({ success: false, code: 'long', message: 'long', max: c.maxSec, error: 'The voice is too long.' });
+      // the day's uses (counted before asking Gemini, so many taps at once can not go over) — a piece of a session already counted is free
+      const u = ss ? { rows: [{ n: 0 }] } : await pool.query(`INSERT INTO speech_use (user_email, day, n) VALUES ($1, ${KH_DAY}, 1)
                                   ON CONFLICT (user_email, day) DO UPDATE SET n = speech_use.n + 1 RETURNING n`, [e]);
+      if (sid) { if (ss) { ss.n++; ss.at = Date.now(); } else sessions.set(sid, { e, at: Date.now(), n: 1 }); }
       if (u.rows[0].n > c.perDay) return res.status(429).json({ success: false, code: 'limit', message: 'limit', max: c.perDay, error: 'You used voice typing many times today.' });
       const words = (c.words || []).slice(0, 200).join(', ');
       const prompt = [
@@ -60,6 +70,7 @@ module.exports = function installSpeech({ app, pool, appCfg, superAdmins }) {
         '- Put "។" at the end of a Khmer sentence and "?" after a question. No other decoration.',
         '- If a part can not be heard clearly, leave it out instead of guessing.',
         words ? '- These words may be said; write them exactly like this: ' + words + '.' : '',
+        prev ? '- This recording continues a longer speech. What was already written before it (for context only — do NOT write it again): "' + prev.replace(/"/g, "'") + '". Write only what is said in THIS recording; it may start or end in the middle of a sentence (then no "។" at its end).' : '',
         'Answer only with JSON: {"text": "..."} (an empty text when nothing is said).',
       ].filter(Boolean).join('\n');
       const ctl = new AbortController(); const tm = setTimeout(() => ctl.abort(), 45000);
@@ -71,7 +82,8 @@ module.exports = function installSpeech({ app, pool, appCfg, superAdmins }) {
         }, ctl.signal);
       } finally { clearTimeout(tm); }
       if (!out || !out.ok) {
-        await pool.query(`UPDATE speech_use SET n = GREATEST(0, n - 1) WHERE user_email = $1 AND day = ${KH_DAY}`, [e]).catch(() => {});   // not counted when Google failed
+        if (!ss && sid) sessions.delete(sid);
+        if (!ss) await pool.query(`UPDATE speech_use SET n = GREATEST(0, n - 1) WHERE user_email = $1 AND day = ${KH_DAY}`, [e]).catch(() => {});   // not counted when Google failed
         return res.status(503).json({ success: false, code: 'busy', message: 'busy', error: 'Please try again in a moment.' });
       }
       const txt = (((((out.data || {}).candidates || [])[0] || {}).content || {}).parts || []).map((p) => p.text || '').join('');
@@ -79,7 +91,7 @@ module.exports = function installSpeech({ app, pool, appCfg, superAdmins }) {
       try { text = String((JSON.parse(txt) || {}).text || ''); } catch (x) { text = txt.replace(/^\s*\{?\s*"?text"?\s*:\s*"?|"?\s*\}?\s*$/g, ''); }
       text = text.replace(/[០-៩]/g, (d) => String(d.charCodeAt(0) - 0x17E0)).replace(/\s+/g, ' ').trim().slice(0, 4000);
       if (!text) return res.json({ success: true, text: '', empty: true });
-      res.json({ success: true, text, left: Math.max(0, c.perDay - u.rows[0].n) });
+      res.json({ success: true, text, left: ss ? undefined : Math.max(0, c.perDay - u.rows[0].n) });
     } catch (err) {
       console.error('[speech]', err.message);
       res.status(500).json({ success: false, code: 'busy', message: 'busy', error: 'Please try again in a moment.' });

@@ -12,6 +12,7 @@ const appCfg = require('./app-config');
 module.exports = function installParty({ app, pool, publicIds, adminGate, audit, framesOf, badgesOf, starsOf }) {
   const norm = (e) => String(e || '').trim().toLowerCase();
   const access = require('./party-access')({ app, pool, adminGate, audit, badgesOf });   // 🔐 who may open rooms / make them private
+  const home = require('./party-home')({ app, pool, adminGate, audit });                 // 🏠 (369) each person's one room that stays (name, notice, cover, background, number)
   const newCode = () => crypto.randomBytes(9).toString('base64').replace(/[^A-Za-z0-9]/g, '').slice(0, 10) + crypto.randomBytes(2).toString('hex');
   const SEAT_CHOICES = [4, 8, 12];
   const STALE_SEC = 40;                 // not heard from for this long = gone (the app asks every ~2 s)
@@ -191,6 +192,7 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
 
   // ---- helpers ----------------------------------------------------------------------------------------------------------
   const me = (req, res) => { const e = norm(req.authEmail); if (!e) res.status(401).json({ success: false, error: 'Please log in.' }); return e; };
+  home.onFollow = (o, e) => { memo.delete('followers:' + o); memo.delete('follows:' + o + '|' + e); };   // following from the room's page
   async function roomOf(id) { const r = await pool.query('SELECT * FROM party_rooms WHERE id = $1', [parseInt(id, 10) || 0]); return r.rows[0] || null; }
   async function memberOf(roomId, email) { const r = await pool.query('SELECT * FROM party_members WHERE room_id = $1 AND user_email = $2', [roomId, email]); return r.rows[0] || null; }
   async function isFriend(a, b) {
@@ -346,6 +348,7 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
       }
     }
     const mine = people.find((p) => norm(p.email) === email) || null;
+    const hm = await home.info(room.owner_email).catch(() => null);   // 🏠 (369) the room's number, notice and background
     // (364) the level / VIP / star of who wrote each line — also when that one is no longer in the room (it was shown for some only)
     const mEm = [...new Set(msgs.rows.map((m) => norm(m.email)).filter(Boolean))];
     const mb = mEm.length ? await perPersonOf('badge', mEm, badgesOf) : new Map();
@@ -353,7 +356,8 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
     return {
       room: { id: room.id, title: room.title, privacy: room.privacy, can_share: room.privacy !== 'private' || norm(room.owner_email) === email || canManage(people.find((p) => norm(p.email) === email) || (norm(room.owner_email) === email ? { role: 'owner' } : null)), seats: room.seats, free_seats: room.free_seats, status: room.status, age_min: room.age_min, age_max: room.age_max, locked_seats: room.locked_seats || [],
         owner: owner.rows[0] || { email: room.owner_email }, created_at: room.created_at, show_timer: gaps.showTimer, owner_away: !!room.owner_away_at, can_step_out: awayHours() > 0,
-        followers: followersN, following: iFollowRoom, video: { on: vid.on, max: vid.max }, kind: room.kind || 'chat', mode: room.mode || 'voice', cover_v: covers.has(room.id) ? covers.get(room.id).v : 0,
+        followers: followersN, following: iFollowRoom, video: { on: vid.on, max: vid.max },
+        home: hm ? { no: hm.no, notice: hm.notice, bg: hm.bg, cover_v: hm.cover_v } : null, kind: room.kind || 'chat', mode: room.mode || 'voice', cover_v: covers.has(room.id) ? covers.get(room.id).v : 0,
         music: room.music_url ? { id: room.music_id, url: room.music_url, title: room.music_title || '', artist: room.music_artist || '', at: room.music_at, paused_at: room.music_paused_at || null } : null },
       now: new Date().toISOString(),                         // the server's clock: the phones play the music at the same point
       people,
@@ -483,6 +487,7 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
       const faces = ids.length ? (await pool.query(`SELECT m.room_id, m.cam, u.profile_pic FROM party_members m JOIN users u ON LOWER(u.email) = m.user_email
                                                     WHERE m.room_id = ANY($1::int[]) AND m.seat IS NOT NULL AND m.last_seen >= NOW() - ($2 || ' seconds')::interval ORDER BY m.seat`, [ids, String(STALE_SEC)])).rows : [];
       const ownerBadges = badgesOf ? await badgesOf(rows.map((x) => norm(x.owner_email))).catch(() => new Map()) : new Map();
+      const homes = await home.infoMany(rows.map((x) => x.owner_email)).catch(() => new Map());   // 🏠 (369) room number + its own cover picture
       const vidOn = videoCfg().on;
       const mineNow = await pool.query(`SELECT m.room_id FROM party_members m JOIN party_rooms r ON r.id = m.room_id WHERE m.user_email = $1 AND r.status = 'open' LIMIT 1`, [e]);
       res.json({ success: true, current: mineNow.rows[0] ? mineNow.rows[0].room_id : null, rooms: rows.map((x) => ({
@@ -494,6 +499,7 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
         kind: x.kind || 'chat', mode: x.mode || 'voice', music: !!x.music_url,
         cams: vidOn ? faces.filter((f) => f.room_id === x.id && f.cam).length : 0,
         cover_v: covers.has(x.id) ? covers.get(x.id).v : 0, cover_cam: covers.has(x.id) ? !!covers.get(x.id).cam : false,
+        home_no: (homes.get(norm(x.owner_email)) || {}).no || 0, home_cover_v: (homes.get(norm(x.owner_email)) || {}).cover_v || 0,
         badges: (() => { const y = ownerBadges.get(norm(x.owner_email)) || {}; return { level: y.level || 0, vip: !!y.vip, vip_tier: y.vipTier || 0, star: !!y.star, star_tier: y.starTier || 0 }; })(),
       })) });
     } catch (err) { console.error('[party] rooms:', err.message); res.status(500).json({ success: false, error: 'Could not load the rooms.' }); }
@@ -605,7 +611,9 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
         ORDER BY (o.id IS NOT NULL) DESC, pf.created_at DESC LIMIT 200`, [e, String(STALE_SEC)]);
       const okPriv = new Set((await pool.query('SELECT room_id FROM party_room_access WHERE user_email = $1', [e]).catch(() => ({ rows: [] }))).rows.map((x) => x.room_id));
       r.rows.forEach((x) => { if (x.open_id && x.open_privacy === 'private' && !okPriv.has(x.open_id)) { x.open_id = null; x.open_title = null; x.people = 0; } });   // 🔐 not shown to the others
+      const hms = await home.infoMany(r.rows.map((x) => x.owner_email)).catch(() => new Map());   // 🏠 (369) the room's page
       res.json({ success: true, rooms: r.rows.map((x) => ({
+        home_no: (hms.get(norm(x.owner_email)) || {}).no || 0, home_cover_v: (hms.get(norm(x.owner_email)) || {}).cover_v || 0,
         open: !!x.open_id, id: x.open_id || null, title: x.open_title || x.last_title || '', people: Number(x.people) || 0, followers: Number(x.followers) || 0, last_at: x.last_at,
         owner: { email: x.email, first_name: x.first_name, last_name: x.last_name, profile_pic: x.profile_pic || '' } })) });
     } catch (err) { console.error('[party] following:', err.message); res.status(500).json({ success: false, error: 'Could not load the rooms.' }); }
@@ -626,6 +634,8 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
       const privacy = b.privacy === 'friends' ? 'friends' : (b.privacy === 'private' ? 'private' : 'public');
       if (privacy === 'private' && !(await access.privateStatus(e)).ok) return res.status(403).json({ success: false, code: 'private_locked', message: 'private_locked', error: 'Private rooms are locked for you.' });
       let title = String(b.title || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      if (!title) title = await home.nameOf(e).catch(() => '');                     // 🏠 (369) my room keeps its name
+      else await home.setName(e, title).catch(() => {});
       if (!title) { const lt = await pool.query("SELECT title FROM party_rooms WHERE owner_email = $1 AND title <> '' ORDER BY id DESC LIMIT 1", [e]); if (lt.rows[0]) title = lt.rows[0].title; }   // my room keeps its name
       let amin = ageArg(b.age_min), amax = ageArg(b.age_max);
       if (amin != null && amax != null && amin > amax) [amin, amax] = [amax, amin];
@@ -690,8 +700,9 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
         await pool.query('UPDATE party_rooms SET owner_away_at = NULL WHERE id = $1', [room.id]);
         room.owner_away_at = null;
       }
+      const savedHelper = !isOwner && await home.isHelper(room.owner_email, e).catch(() => false);   // 🤝 (369) the owner's saved helpers
       const ins = await pool.query(`INSERT INTO party_members (room_id, user_email, role, seat) VALUES ($1, $2, $3, $4)
-                        ON CONFLICT (room_id, user_email) DO UPDATE SET last_seen = NOW() RETURNING (xmax = 0) AS fresh`, [room.id, e, isOwner ? 'owner' : 'member', isOwner ? 0 : null]);
+                        ON CONFLICT (room_id, user_email) DO UPDATE SET last_seen = NOW() RETURNING (xmax = 0) AS fresh`, [room.id, e, isOwner ? 'owner' : (savedHelper ? 'helper' : 'member'), isOwner ? 0 : null]);
       // somebody new came in: a "welcome" line in the chat (the app writes it in the reader's language; '👋' for older apps)
       if (!isOwner && ins.rows[0] && ins.rows[0].fresh) await pool.query("INSERT INTO party_messages (room_id, user_email, kind, text) VALUES ($1, $2, 'join', '👋')", [room.id, e]).catch(() => {});
       const m = await memberOf(room.id, e);
@@ -1117,6 +1128,7 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
         if (!room.invite_code) await pool.query('UPDATE party_rooms SET invite_code = $2 WHERE id = $1', [room.id, newCode()]);
       }
       const title = b.title === undefined ? room.title : String(b.title).replace(/\s+/g, ' ').trim().slice(0, 60);
+      if (b.title !== undefined) await home.setName(e, title).catch(() => {});      // 🏠 (369) the room's page has the same name
       const free = b.free_seats === undefined ? room.free_seats : !!b.free_seats;
       let amin = b.age_min === undefined ? room.age_min : ageArg(b.age_min), amax = b.age_max === undefined ? room.age_max : ageArg(b.age_max);
       if (amin != null && amax != null && amin > amax) [amin, amax] = [amax, amin];

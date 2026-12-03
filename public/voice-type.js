@@ -72,33 +72,49 @@
     return btoa(bin);
   }
 
+  // (367) it writes AS YOU SPEAK: the voice is cut into small pieces where you pause (or every 7 s), each piece goes to CamFeed
+  // in turn with the text written so far, and the words appear in the sheet while you go on speaking. ✓ puts it all in the box.
   function record(el) {
     var veil = document.createElement('div'); veil.className = 'cfv-veil';
     var sh = document.createElement('div'); sh.className = 'cfv-sheet'; veil.appendChild(sh);
-    var title = document.createElement('div'); title.style.cssText = 'font-weight:800;font-size:17px'; title.textContent = T('🎙️ និយាយ ហើយយើងសរសេរជាអក្សរ', '🎙️ Speak and we write it');
+    var title = document.createElement('div'); title.style.cssText = 'font-weight:800;font-size:17px'; title.textContent = T('🎙️ និយាយបណ្ដើរ យើងសរសេរបណ្ដើរ', '🎙️ Speak — we write as you go');
+    var live = document.createElement('div'); live.style.cssText = 'min-height:56px;max-height:30vh;overflow:auto;text-align:left;font-size:17px;line-height:1.6;margin:12px 2px 0;color:#1c1e21;white-space:pre-wrap';
+    var ph = T('ចាប់ផ្ដើមនិយាយ…', 'Start speaking…'); live.textContent = ph; live.style.color = '#8a8d91';
     var bars = document.createElement('div'); bars.className = 'cfv-bars'; for (var i = 0; i < 24; i++) bars.appendChild(document.createElement('i'));
     var sub = document.createElement('div'); sub.className = 'cfv-sub'; sub.textContent = T('កំពុងស្ដាប់…', 'Listening…');
     var row = document.createElement('div'); row.className = 'cfv-row';
     var no = document.createElement('button'); no.className = 'cfv-no'; no.textContent = '✕ ' + T('បោះបង់', 'Cancel');
     var ok = document.createElement('button'); ok.className = 'cfv-ok'; ok.textContent = '✓ ' + T('រួចហើយ', 'Done');
-    row.appendChild(no); row.appendChild(ok); sh.appendChild(title); sh.appendChild(bars); sh.appendChild(sub); sh.appendChild(row);
+    row.appendChild(no); row.appendChild(ok); sh.appendChild(title); sh.appendChild(live); sh.appendChild(bars); sh.appendChild(sub); sh.appendChild(row);
     document.body.appendChild(veil); btn.style.display = 'none';
-    var stream = null, ctx = null, proc = null, chunks = [], rate = 48000, t0 = Date.now(), heard = 0, quietSince = 0, done = false, tick = null;
-    function close() { done = true; clearInterval(tick); try { proc && proc.disconnect(); } catch (e) {} try { ctx && ctx.close(); } catch (e) {} if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); veil.remove(); }
+    var stream = null, ctx = null, proc = null, rate = 48000, t0 = Date.now(), heard = 0, quietSince = 0, done = false, tick = null, closed = false;
+    var seg = [], segLen = 0, segVoice = false, text = '', queue = Promise.resolve(), pending = 0, stopMsg = '';
+    var sid = 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+    function show() { if (text) { live.textContent = text; live.style.color = '#1c1e21'; live.scrollTop = live.scrollHeight; } }
+    function stopAudio() { clearInterval(tick); try { proc && proc.disconnect(); } catch (e) {} if (stream) stream.getTracks().forEach(function (t) { t.stop(); }); try { ctx && ctx.close(); } catch (e) {} }
+    function close() { if (closed) return; closed = true; done = true; stopAudio(); veil.remove(); }
     no.onclick = close;
+    // one piece → CamFeed (in turn, so the words stay in order)
+    function cut() {
+      if (!segVoice || !seg.length) { seg = []; segLen = 0; segVoice = false; return; }
+      var data = wav(seg, rate); seg = []; segLen = 0; segVoice = false; pending++;
+      queue = queue.then(function () {
+        if (closed || stopMsg) return;
+        return fetch('/api/speech/km', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ audio: data, sid: sid, prev: text.slice(-300) }) })
+          .then(function (r) { return r.json(); }).then(function (d) {
+            if (d && d.success) { if (d.text) { text = text ? text + ' ' + d.text : d.text; show(); } }
+            else if (d && (d.code === 'limit' || d.code === 'off')) stopMsg = d.code === 'limit' ? T('ថ្ងៃនេះអ្នកប្រើគ្រប់ចំនួនហើយ', 'You used it enough times today') : T('សូមព្យាយាមម្ដងទៀតបន្តិចទៀត', 'Please try again in a moment');
+          }).catch(function () {});
+      }).then(function () { pending--; if (!closed) sub.textContent = done ? (pending ? T('កំពុងសរសេរ…', 'Writing…') : '') : sub.textContent; });
+    }
     function finish() {
-      if (done) return; done = true; clearInterval(tick);
-      try { proc && proc.disconnect(); } catch (e) {} if (stream) stream.getTracks().forEach(function (t) { t.stop(); });
-      if (!heard) { veil.remove(); return; }
-      title.textContent = T('កំពុងសរសេរជាអក្សរ…', 'Writing it down…'); sub.textContent = ''; ok.disabled = true; bars.style.opacity = '.3';
-      var data = wav(chunks, rate); try { ctx && ctx.close(); } catch (e) {}
-      fetch('/api/speech/km', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ audio: data }) })
-        .then(function (r) { return r.json(); }).then(function (d) {
-          veil.remove();
-          if (d && d.success && d.text) insert(el, d.text);
-          else if (d && d.success) alertMsg(T('ស្ដាប់មិនឮច្បាស់ទេ សូមនិយាយម្ដងទៀត', 'Could not hear it. Please try again'));
-          else alertMsg(d && d.code === 'limit' ? T('ថ្ងៃនេះអ្នកប្រើគ្រប់ចំនួនហើយ', 'You used it enough times today') : d && d.code === 'long' ? T('និយាយវែងពេក', 'Too long') : T('សូមព្យាយាមម្ដងទៀតបន្តិចទៀត', 'Please try again in a moment'));
-        }).catch(function () { veil.remove(); alertMsg(T('បណ្ដាញមានបញ្ហា', 'Network problem')); });
+      if (done) return; done = true; stopAudio(); cut();
+      title.textContent = T('កំពុងសរសេរចុងក្រោយ…', 'Finishing…'); ok.disabled = true; bars.style.opacity = '.3'; sub.textContent = pending ? T('កំពុងសរសេរ…', 'Writing…') : '';
+      queue.then(function () {
+        if (closed) return; closed = true; veil.remove();
+        if (text) insert(el, text);
+        else alertMsg(stopMsg || T('ស្ដាប់មិនឮច្បាស់ទេ សូមនិយាយម្ដងទៀត', 'Could not hear it. Please try again'));
+      });
     }
     ok.onclick = finish;
     navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } }).then(function (s) {
@@ -107,15 +123,20 @@
       var src = ctx.createMediaStreamSource(s); proc = ctx.createScriptProcessor(4096, 1, 1);
       proc.onaudioprocess = function (ev) {
         if (done) return;
-        var x = ev.inputBuffer.getChannelData(0); chunks.push(new Float32Array(x));
+        var x = ev.inputBuffer.getChannelData(0); seg.push(new Float32Array(x)); segLen += x.length;
         var sum = 0; for (var k = 0; k < x.length; k += 16) sum += x[k] * x[k]; var lvl = Math.min(1, Math.sqrt(sum / (x.length / 16)) * 6);
         var b = bars.children; for (var m = 0; m < b.length; m++) b[m].style.height = (6 + 38 * lvl * (0.5 + Math.random() * 0.5)) + 'px';
-        if (lvl > 0.12) { heard = Date.now(); quietSince = 0; } else if (heard && !quietSince) quietSince = Date.now();
+        var now = Date.now();
+        if (lvl > 0.12) { heard = now; quietSince = 0; segVoice = true; } else if (heard && !quietSince) quietSince = now;
+        var segSec = segLen / rate;
+        // a piece ends at a short pause (0.6 s) after at least 1.5 s, or at 7 s
+        if ((segSec >= 1.5 && quietSince && now - quietSince >= 600) || segSec >= 7) cut();
+        if (stopMsg) finish();
       };
       src.connect(proc); proc.connect(ctx.destination);
       tick = setInterval(function () {
         var sec = Math.floor((Date.now() - t0) / 1000); sub.textContent = T('កំពុងស្ដាប់… ', 'Listening… ') + sec + ' / ' + maxSec;
-        if (sec >= maxSec || (quietSince && Date.now() - quietSince > 2500)) finish();   // stops by itself after 2.5 s of quiet
+        if (sec >= maxSec || (quietSince && Date.now() - quietSince > 3000)) finish();   // stops by itself after 3 s of quiet
       }, 250);
     }).catch(function () { close(); alertMsg(T('សូមអនុញ្ញាតមីក្រូហ្វូនក្នុង browser', 'Please allow the microphone in your browser')); });
   }
