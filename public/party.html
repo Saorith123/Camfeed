@@ -56,6 +56,14 @@
         .seat .nm { font-size: 12px; margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .95; }
         .seat .badge { position: absolute; right: 2px; bottom: 0; font-size: 14px; background: #1e1b4b; border-radius: 50%; width: 22px; height: 22px; line-height: 22px; }
         .seat .crown { position: absolute; left: 2px; top: -2px; font-size: 15px; }
+        .stage { display: none; gap: 6px; margin: 4px 0 2px; }
+        .stage.on { display: grid; }
+        .stage .tile { position: relative; aspect-ratio: 3 / 4; background: #0f0b2e; border-radius: 12px; overflow: hidden; cursor: pointer; }
+        .stage .tile video { width: 100%; height: 100%; object-fit: cover; display: block; }
+        .stage .tile img { width: 46%; aspect-ratio: 1; border-radius: 50%; object-fit: cover; position: absolute; left: 27%; top: 30%; opacity: .7; }
+        .stage .tile .tn { position: absolute; left: 6px; bottom: 5px; right: 6px; font-size: 12px; font-weight: 700; text-shadow: 0 1px 3px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .stage .tile.talk { box-shadow: inset 0 0 0 3px #22d3ee; }
+        .stage .audonly { grid-column: 1 / -1; background: rgba(255,255,255,.12); border-radius: 12px; padding: 9px 12px; font-size: 13.5px; cursor: pointer; text-align: center; }
         .lst { display: flex; flex-wrap: wrap; gap: 8px; }
         .lst .p { display: flex; align-items: center; gap: 6px; background: rgba(255,255,255,.1); border-radius: 18px; padding: 3px 10px 3px 3px; font-size: 12.5px; cursor: pointer; }
         .lst .p img { width: 26px; height: 26px; border-radius: 50%; object-fit: cover; background: #312e81; }
@@ -208,6 +216,7 @@
     </div>
     <div class="rbody" id="rBody">
         <div class="seats" id="seats"></div>
+        <div class="stage" id="stage"></div>
         <div id="hands"></div>
         <div><div class="sect" id="tListen"></div><div class="lst" id="listeners" style="margin-top:6px"></div></div>
         <div id="board" style="display:none;position:relative;border-radius:14px;overflow:hidden;background:rgba(0,0,0,.25)">
@@ -220,6 +229,7 @@
     </div>
     <div class="rfoot">
         <button class="circ" id="micBtn" title="">🎤</button>
+        <button class="circ" id="camBtn" title="" style="display:none">📷</button>
         <button class="circ" id="handBtn" title="">✋</button>
         <input type="text" id="chatIn" maxlength="300" autocomplete="off">
         <button class="circ" id="fxBtn">😊</button>
@@ -247,7 +257,7 @@ var T = {
     leave: 'ចេញ', close: 'បិទបន្ទប់', closeQ: 'បិទបន្ទប់នេះ? អ្នកទាំងអស់នឹងចេញ។', leaveQ: 'ចេញពីបន្ទប់?', follow: '+ តាមដាន', following: '❤️ {0}', listeners: 'អ្នកស្ដាប់ ({0})',
     chatHint: 'និយាយអ្វីមួយ...', joined: '👋 {0} បានចូលបន្ទប់', said: '{0}', gift: '🎁 {0} ផ្ញើ {1} ×{2} ទៅ {3}', music: '🎵 {0} ចាក់ចម្រៀង "{1}"', followed: '❤️ {0} បានតាមដានបន្ទប់', boardPut: '🖼️ {0} បានដាក់រូប', inviteNo: '🙅 {0} មិនទាន់ចង់ឡើងកៅអីទេ', inviteQ: '🎤 {0} អញ្ជើញអ្នកឡើងកៅអី។ ទទួលទេ?', inviteGone: 'ការអញ្ជើញផុតពេលហើយ', boardReportQ: 'រាយការណ៍រូបនេះទៅ CamFeed?', boardWait: 'សូមរង់ចាំ ១០ វិនាទី ទើបដាក់រូបម្ដងទៀត', boardOff: 'ម្ចាស់បន្ទប់បានបិទការដាក់រូប',
     fx: '{0} {1}', fxTo: '{0} {1} → {2}', ended: 'បន្ទប់នេះបានបិទហើយ', privRoom: '🔐 បន្ទប់នេះជា Private ចូលបានតែអ្នកដែលត្រូវបានអញ្ជើញ', privOn: '🔐 បន្ទប់នេះជា Private ហើយ — ចូលបានតែអ្នកដែលត្រូវបានអញ្ជើញ', linkReset: '🔗 តំណបន្ទប់ត្រូវបានប្ដូរថ្មី', privLocked: '🔐 អ្នកមិនទាន់អាចបើកបន្ទប់ Private បានទេ (សូមប្រើកម្មវិធី CamFeed)', openRules: 'អ្នកមិនទាន់អាចបើកបន្ទប់បានទេ', removed: 'អ្នកត្រូវបានឲ្យចេញពីបន្ទប់នេះ', outNow: 'អ្នកបានចេញពីបន្ទប់', hand: '✋ លើកដៃ', handDown: '✋ ដាក់ដៃចុះ',
-    handWait: 'បានលើកដៃ — រង់ចាំម្ចាស់បន្ទប់អញ្ជើញ', sit: 'អង្គុយលើកៅអីនេះ', move: 'ប្ដូរទៅកៅអីលេខ {0}?', standUp: '⬇️ ចុះពីកៅអី', micOn: '🎤 បើកមីក្រូហ្វូន', micOff: '🔇 បិទមីក្រូហ្វូន', micDenied: 'សូមអនុញ្ញាតមីក្រូហ្វូនក្នុង browser',
+    handWait: 'បានលើកដៃ — រង់ចាំម្ចាស់បន្ទប់អញ្ជើញ', sit: 'អង្គុយលើកៅអីនេះ', move: 'ប្ដូរទៅកៅអីលេខ {0}?', standUp: '⬇️ ចុះពីកៅអី', micOn: '🎤 បើកមីក្រូហ្វូន', micOff: '🔇 បិទមីក្រូហ្វូន', micDenied: 'សូមអនុញ្ញាតមីក្រូហ្វូនក្នុង browser', camOn: '📷 បើកកាមេរ៉ា', camOff: '📷 បិទកាមេរ៉ា', camDenied: 'សូមអនុញ្ញាតកាមេរ៉ាក្នុង browser', camFull: 'កាមេរ៉ាក្នុងបន្ទប់នេះពេញហើយ ({0})', camBlocked: 'ម្ចាស់បន្ទប់បានបិទកាមេរ៉ារបស់អ្នក', camSit: 'អង្គុយលើកៅអីសិន ទើបបើកកាមេរ៉ាបាន', camOffBy: '📷 បិទកាមេរ៉ារបស់អ្នកនេះ', camAllow: '📷 អនុញ្ញាតឲ្យបើកកាមេរ៉ាវិញ', audioOnly: '🎧 ស្ដាប់តែសំឡេង (សន្សំអ៊ីនធឺណិត)', showVideo: '🎥 មើលវីដេអូវិញ', camsHidden: '🎥 កាមេរ៉ាកំពុងបើក {0} · ចុចដើម្បីមើល',
     hostMuted: 'ម្ចាស់បន្ទប់បានបិទសំឡេងអ្នក', locked: '🔒 កៅអីនេះត្រូវបានចាក់សោ', askHand: 'លើកដៃ ✋ ហើយរង់ចាំម្ចាស់បន្ទប់អញ្ជើញ', profile: '👤 មើល Profile', sendGift: '🎁 ផ្ញើកាដូ', invite: '⬆️ អញ្ជើញឡើងកៅអី',
     unseat: '⬇️ យកចេញពីកៅអី', mute: '🔇 បិទសំឡេង', unmute: '🎤 បើកសំឡេង', kick: '👢 ឲ្យចេញពីបន្ទប់', kickQ: 'ឲ្យ {0} ចេញពីបន្ទប់? គេចូលវិញមិនបានទេ។', helper: '⭐ ដាក់ជាអ្នកជួយ', unhelper: '☆ ដកពីអ្នកជួយ',
     hands: '✋ អ្នកលើកដៃ', giftTitle: '🎁 ផ្ញើកាដូ', giftTo: 'ផ្ញើទៅ', giftNone: 'មិនទាន់មានអ្នកផ្សេងលើកៅអីដើម្បីទទួលកាដូទេ (មិនអាចផ្ញើឲ្យខ្លួនឯងបានទេ)', myCoins: '💎 ពេជ្ររបស់អ្នក៖ {0}', buy: 'បញ្ចូលពេជ្រ', send: 'ផ្ញើ', noCoins: 'ពេជ្រមិនគ្រប់គ្រាន់', giftSent: '🎁 បានផ្ញើហើយ',
@@ -260,7 +270,7 @@ var T = {
     leave: 'Leave', close: 'Close room', closeQ: 'Close this room? Everybody will leave.', leaveQ: 'Leave the room?', follow: '+ Follow', following: '❤️ {0}', listeners: 'Listening ({0})',
     chatHint: 'Say something...', joined: '👋 {0} came in', said: '{0}', gift: '🎁 {0} sent {1} ×{2} to {3}', music: '🎵 {0} plays "{1}"', followed: '❤️ {0} followed the room', boardPut: '🖼️ {0} put a picture', inviteNo: '🙅 {0} does not want a seat now', inviteQ: '🎤 {0} invites you to a seat. Accept?', inviteGone: 'The invitation has expired', boardReportQ: 'Report this picture to CamFeed?', boardWait: 'Please wait 10 seconds before the next picture', boardOff: 'The room owner turned pictures off',
     fx: '{0} {1}', fxTo: '{0} {1} → {2}', ended: 'This room has ended', privRoom: '🔐 This room is private. Only invited people can enter.', privOn: '🔐 This room is private now — only invited people can enter', linkReset: '🔗 The room link was changed', privLocked: '🔐 You can not open private rooms yet (please use the CamFeed app)', openRules: 'You can not open a room yet', removed: 'You were removed from this room', outNow: 'You left the room', hand: '✋ Raise hand', handDown: '✋ Lower hand',
-    handWait: 'Hand raised — wait for the owner to invite you', sit: 'Sit on this seat', move: 'Move to seat {0}?', standUp: '⬇️ Leave the seat', micOn: '🎤 Turn the mic on', micOff: '🔇 Turn the mic off', micDenied: 'Please allow the microphone in your browser',
+    handWait: 'Hand raised — wait for the owner to invite you', sit: 'Sit on this seat', move: 'Move to seat {0}?', standUp: '⬇️ Leave the seat', micOn: '🎤 Turn the mic on', micOff: '🔇 Turn the mic off', micDenied: 'Please allow the microphone in your browser', camOn: '📷 Turn the camera on', camOff: '📷 Turn the camera off', camDenied: 'Please allow the camera in your browser', camFull: 'All camera places in this room are taken ({0})', camBlocked: 'The room owner turned your camera off', camSit: 'Sit on a seat first to turn on the camera', camOffBy: '📷 Turn this person\'s camera off', camAllow: '📷 Let them turn the camera on again', audioOnly: '🎧 Sound only (saves data)', showVideo: '🎥 Watch the video again', camsHidden: '🎥 {0} camera(s) on · tap to watch',
     hostMuted: 'The room owner muted you', locked: '🔒 This seat is locked', askHand: 'Raise your hand ✋ and wait for the owner to invite you', profile: '👤 See profile', sendGift: '🎁 Send a gift', invite: '⬆️ Invite to a seat',
     unseat: '⬇️ Take off the seat', mute: '🔇 Mute', unmute: '🎤 Unmute', kick: '👢 Remove from the room', kickQ: 'Remove {0} from the room? They can not come back.', helper: '⭐ Make a helper', unhelper: '☆ Not a helper',
     hands: '✋ Hands raised', giftTitle: '🎁 Send a gift', giftTo: 'To', giftNone: 'Nobody else is on a seat to receive a gift yet (you cannot send one to yourself)', myCoins: '💎 Your diamonds: {0}', buy: 'Buy diamonds', send: 'Send', noCoins: 'Not enough diamonds', giftSent: '🎁 Sent',
@@ -409,12 +419,12 @@ function apply(s) {
   $('leaveBtn').textContent = isOwner() ? t('close') : t('leave');
   $('followBtn').style.display = isOwner() ? 'none' : '';
   $('followBtn').textContent = room.following ? tf('following', [room.followers || 0]) : t('follow');
-  seats(s); listeners(s); handsBox(s); controls(s); music(s); board(s); askInvite(s);
+  seats(s); stage(s); listeners(s); handsBox(s); controls(s); music(s); board(s); askInvite(s); camSync(s);
   (s.messages || []).forEach(line);
   fxReady = true;
   if (firstTime) $('rBody').scrollTop = $('rBody').scrollHeight;
   // my seat or my mute changed (the owner invited me / took me off / muted me): a new voice ticket
-  var key = (me.seat != null) + ':' + !!me.muted;
+  var key = (me.seat != null) + ':' + !!me.muted + ':' + !!me.cam;
   if (ticketKey && key !== ticketKey) refreshTicket();
   ticketKey = key;
 }
@@ -515,6 +525,9 @@ function controls(s) {
   var mic = $('micBtn'); mic.style.display = seated ? '' : 'none';
   mic.className = 'circ ' + (me.muted || myMicOff ? 'off' : 'on'); mic.textContent = me.muted || myMicOff ? '🔇' : '🎤';
   mic.title = myMicOff ? t('micOn') : t('micOff');
+  var cb = $('camBtn'), vid = (s.room && s.room.video) || {};
+  cb.style.display = seated && vid.on && vid.max > 0 ? '' : 'none';
+  cb.className = 'circ ' + (me.cam && camOn ? 'on' : 'off'); cb.title = me.cam && camOn ? t('camOff') : t('camOn');
   var h = $('handBtn'); h.style.display = seated ? 'none' : ''; h.className = 'circ' + (me.hand ? ' on' : ''); h.title = me.hand ? t('handDown') : t('hand');
 }
 function line(m) {
@@ -569,7 +582,8 @@ function personMenu(p) {
     opt(t('sendGift'), function () { giftSheet(p.email); });
     if (canManage() && p.role !== 'owner' && !(p.role === 'helper' && me.role !== 'owner')) {
       if (p.seat == null) opt(t('invite'), function () { manage(p, 'invite'); });
-      else { opt(t('unseat'), function () { manage(p, 'unseat'); }); opt(p.muted ? t('unmute') : t('mute'), function () { manage(p, p.muted ? 'unmute' : 'mute'); }); }
+      else { opt(t('unseat'), function () { manage(p, 'unseat'); }); opt(p.muted ? t('unmute') : t('mute'), function () { manage(p, p.muted ? 'unmute' : 'mute'); });
+        if (p.cam) opt(t('camOffBy'), function () { manage(p, 'cam_off'); }, true); else if (p.cam_block) opt(t('camAllow'), function () { manage(p, 'cam_allow'); }); }
       if (me.role === 'owner') opt(p.role === 'helper' ? t('unhelper') : t('helper'), function () { manage(p, p.role === 'helper' ? 'unhelper' : 'helper'); });
       opt(t('kick'), async function () { if (await ask(tf('kickQ', [nm(p)]))) manage(p, 'kick'); }, true);
     }
@@ -617,6 +631,7 @@ $('followBtn').onclick = async function () {
 $('moreBtn').onclick = function () {
   sheet(function (s) {
     function opt(text, fn, red) { var b = el('button', 'opt' + (red ? ' red' : ''), text); b.onclick = function () { closeSheet(); fn(); }; s.appendChild(b); }
+    if (st && st.room && st.room.video && st.room.video.on) opt(audioOnly ? t('showVideo') : t('audioOnly'), function () { setAudioOnly(!audioOnly); });
     opt(t('copy'), async function () { var u = location.origin + '/party.html?room=' + roomId; if (st && st.room && st.room.privacy === 'private') { var lk = await api('/api/party/rooms/' + roomId + '/link', {}); if (!lk.success) { toast(lk.error || t('net')); return; } u = lk.url; } (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(function () { toast(t('copied')); }).catch(function () { prompt('', u); }); });
     if (st && st.room && st.room.music) opt(musicOff ? t('musicOn') : t('musicOff'), function () { musicOff = !musicOff; music(st); });
     if (isOwner()) opt(t('settings'), settingsSheet);
@@ -1369,8 +1384,13 @@ async function voice(live) {
   $('lkAudio').textContent = '';
   var room = new LK.Room({ adaptiveStream: true, dynacast: true });
   lk = room;
-  room.on(LK.RoomEvent.TrackSubscribed, function (track) { if (track.kind === 'audio') { var a = track.attach(); $('lkAudio').appendChild(a); } });
-  room.on(LK.RoomEvent.TrackUnsubscribed, function (track) { track.detach().forEach(function (x) { x.remove(); }); });
+  room.on(LK.RoomEvent.TrackSubscribed, function (track) { if (track.kind === 'audio') { var a = track.attach(); $('lkAudio').appendChild(a); } else if (st) stage(st); });
+  room.on(LK.RoomEvent.TrackUnsubscribed, function (track) { track.detach().forEach(function (x) { x.remove(); }); if (track.kind === 'video' && st) stage(st); });
+  room.on(LK.RoomEvent.TrackPublished, function (pub) { if (pub.kind === 'video' && audioOnly) { try { pub.setSubscribed(false); } catch (e) {} } });
+  room.on(LK.RoomEvent.TrackMuted, function () { if (st) stage(st); });
+  room.on(LK.RoomEvent.TrackUnmuted, function () { if (st) stage(st); });
+  room.on(LK.RoomEvent.LocalTrackPublished, function () { if (st) stage(st); });
+  room.on(LK.RoomEvent.LocalTrackUnpublished, function () { if (st) stage(st); });
   room.on(LK.RoomEvent.ActiveSpeakersChanged, function (sp) { speaking = new Set(sp.map(function (p) { return p.identity; })); if (st) seats(st); });
   room.on(LK.RoomEvent.AudioPlaybackStatusChanged, function () { if (!room.canPlaybackAudio) askSound(room); });
   try {
@@ -1380,6 +1400,8 @@ async function voice(live) {
     try { await room.startAudio(); } catch (e) {}
     if (!room.canPlaybackAudio) askSound(room);
     micApply();
+    if (audioOnly) setAudioOnly(true);
+    if (camOn && st && st.me && st.me.cam) camApply(true);
   } catch (e) { toast(t('noVoice')); }
 }
 function askSound(room) {
@@ -1395,6 +1417,86 @@ async function refreshTicket() {
   var r = await api('/api/party/rooms/' + roomId + '/ticket');
   if (r.success && r.live) await voice(r.live);
 }
+
+// 🎥 cameras: people on a seat may turn theirs on (at most N in one room); everybody sees them above the chat
+var camOn = false, camBusy = false, audioOnly = false, camAt = 0;
+try { audioOnly = localStorage.getItem('party_audio_only') === '1'; } catch (e) {}
+function videoOf(id) {
+  if (!lk) return null;
+  var part = id === meId ? lk.localParticipant : null;
+  if (!part) lk.remoteParticipants.forEach(function (x) { if (x.identity === id) part = x; });
+  if (!part) return null;
+  var pub = null;
+  part.videoTrackPublications.forEach(function (x) { if (x.track && !x.isMuted && (!x.source || x.source === 'camera')) pub = x; });
+  return pub && pub.track;
+}
+var stageKey = '';
+function stage(s) {
+  var box = $('stage');
+  var cams = (s.people || []).filter(function (p) { return p.cam && p.seat != null; }).sort(function (a, b) { return a.seat - b.seat; });
+  if (!cams.length) { box.className = 'stage'; box.textContent = ''; stageKey = ''; return; }
+  var showList = cams.filter(function (p) { return !audioOnly || p.email === meId; });
+  var key = (audioOnly ? 'a' : 'v') + cams.map(function (p) { var tr = videoOf(p.email); return p.email + (tr ? tr.sid || 'y' : 'n') + (speaking.has(p.email) ? 's' : ''); }).join('|');
+  if (key === stageKey) return;
+  stageKey = key;
+  box.className = 'stage on';
+  box.style.gridTemplateColumns = 'repeat(' + Math.min(4, Math.max(2, showList.length)) + ', 1fr)';
+  box.querySelectorAll('video').forEach(function (v) { try { v.srcObject = null; } catch (e) {} });
+  box.textContent = '';
+  showList.forEach(function (p) {
+    var tile = el('div', 'tile' + (speaking.has(p.email) ? ' talk' : '')), tr = videoOf(p.email);
+    if (tr) { var v = tr.attach(); v.muted = true; v.playsInline = true; if (p.email === meId) v.style.transform = 'scaleX(-1)'; tile.appendChild(v); }
+    else tile.appendChild(img(p.profile_pic));
+    tile.appendChild(el('div', 'tn', (p.role === 'owner' ? '👑 ' : '') + nm(p)));
+    tile.onclick = function () { personMenu(p); };
+    box.appendChild(tile);
+  });
+  if (audioOnly && cams.length > showList.length) { var a = el('div', 'audonly', tf('camsHidden', [cams.length - showList.length])); a.onclick = function () { setAudioOnly(false); }; box.appendChild(a); }
+}
+function setAudioOnly(on) {
+  audioOnly = on;
+  try { localStorage.setItem('party_audio_only', on ? '1' : '0'); } catch (e) {}
+  if (lk) lk.remoteParticipants.forEach(function (x) { x.videoTrackPublications.forEach(function (pub) { try { pub.setSubscribed(!on); } catch (e) {} }); });
+  stageKey = ''; if (st) stage(st);
+}
+async function camApply(on) {
+  if (!lk) return false;
+  try { await lk.localParticipant.setCameraEnabled(on, on ? { resolution: (window.LivekitClient.VideoPresets.h360 || {}).resolution, facingMode: 'user' } : undefined); return true; }
+  catch (e) {
+    if (on && e && (e.name === 'NotAllowedError' || e.name === 'NotFoundError' || e.name === 'NotReadableError')) {   // no camera / not allowed: give the place back
+      toast(t('camDenied')); camOn = false; api('/api/party/rooms/' + roomId + '/cam', { on: false }); if (st) controls(st); return 'denied';
+    }
+    return false;
+  }
+}
+// the server took my camera place away (I stood up / the owner turned it off): the camera goes off here too
+function camSync(s) {
+  var me = s.me || {};
+  // (an answer asked before my 📷 tap can still say "off": wait a little)
+  if (camOn && !me.cam && !camBusy && Date.now() - camAt > 5000) { camOn = false; camApply(false); if (me.cam_block) toast(t('camBlocked')); controls(s); }
+}
+$('camBtn').onclick = async function () {
+  if (camBusy || !st || !st.me) return;
+  var me = st.me;
+  if (me.seat == null) { toast(t('camSit')); return; }
+  if (me.cam_block) { toast(t('camBlocked')); return; }
+  camBusy = true;
+  try {
+    if (camOn) {
+      camOn = false; await camApply(false);
+      await api('/api/party/rooms/' + roomId + '/cam', { on: false });
+    } else {
+      var r = await api('/api/party/rooms/' + roomId + '/cam', { on: true });
+      if (!r.success) { toast(r.code === 'full' ? tf('camFull', [r.max || '']) : r.code === 'blocked' ? t('camBlocked') : r.code === 'seat' ? t('camSit') : (r.error || t('net'))); return; }
+      camOn = true; camAt = Date.now();
+      st.me.cam = true; ticketKey = (st.me.seat != null) + ':' + !!st.me.muted + ':true';
+      // the server allowed the camera right away; if this connection still says no, connect again with the new ticket
+      var ok = await camApply(true);
+      if (ok === false && r.live) { await voice(r.live); }
+      if (!camOn) return;
+    }
+  } finally { camBusy = false; poll && poll(); }
+};
 
 // ------------------------------------------------------------------ start
 $('langBtn').onclick = function () { lang = lang === 'en' ? 'km' : 'en'; try { localStorage.setItem('camfeed_lang', lang); } catch (e) {} texts(); drawBanner(); drawTabs(); drawMet(); drawMyFol(); if (st) apply(st); else loadList(); };

@@ -16,6 +16,9 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
   const SEAT_CHOICES = [4, 8, 12];
   const STALE_SEC = 40;                 // not heard from for this long = gone (the app asks every ~2 s)
   const OWNER_GONE_SEC = 180;           // the owner's phone disappeared for 3 minutes: the room closes
+  // 🎥 video in Party Room (Admin › System › 🧩 App features: "partyVideo" + "Cameras in one room")
+  const videoCfg = () => { const c = appCfg.cfg() || {}, f = c.features || {}, p = c.party || {}; const max = Number(p.videoMax);
+    return { on: f.partyVideo !== false, max: Number.isFinite(max) ? max : 4 }; };
   const awayHours = () => { const h = Number(((appCfg.cfg() || {}).party || {}).ownerAwayHours); return Number.isFinite(h) ? h : 6; };   // 🚪 0 = the owner can not step out
   // the moves the app knows how to draw (the Admin picks one for each action / emote)
   const ACTION_ANIMS = ['fly', 'arc', 'rain', 'burst'];
@@ -111,6 +114,9 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
         for (const col of ['music_id INTEGER', 'music_url TEXT', 'music_title TEXT', 'music_artist TEXT', 'music_at TIMESTAMPTZ', 'music_paused_at TIMESTAMPTZ', 'music_by TEXT'])
           await pool.query(`ALTER TABLE party_rooms ADD COLUMN IF NOT EXISTS ${col}`);
         await pool.query('ALTER TABLE party_members ADD COLUMN IF NOT EXISTS on_phone BOOLEAN NOT NULL DEFAULT FALSE');   // 📞 on a call right now
+        // 🎥 camera in the room: only people on a seat, at most N cameras (Admin); the owner / a helper can turn one off (cam_block)
+        await pool.query('ALTER TABLE party_members ADD COLUMN IF NOT EXISTS cam BOOLEAN NOT NULL DEFAULT FALSE');
+        await pool.query('ALTER TABLE party_members ADD COLUMN IF NOT EXISTS cam_block BOOLEAN NOT NULL DEFAULT FALSE');
         // 🤝 people who were in the same room ≥ 10 minutes: "people you met in rooms" (make friends)
         await pool.query(`CREATE TABLE IF NOT EXISTS party_met (user_email TEXT NOT NULL, other_email TEXT NOT NULL, room_id INTEGER, met_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           hidden BOOLEAN NOT NULL DEFAULT FALSE, PRIMARY KEY (user_email, other_email))`);
@@ -162,8 +168,12 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
   }
   async function idOf(email) { try { const m = await publicIds.toIds([email]); return m.get(norm(email)) || norm(email); } catch (e) { return norm(email); } }
   async function setTalk(roomId, email, canTalk) {
+    // 🎥 the camera stays allowed while this person keeps a camera place (on a seat, not turned off by the owner)
+    const m = await pool.query('SELECT cam, seat FROM party_members WHERE room_id = $1 AND user_email = $2', [roomId, norm(email)]).catch(() => ({ rows: [] }));
+    const cam = !!(m.rows[0] && m.rows[0].cam && m.rows[0].seat !== null && videoCfg().on);
+    const src = [...(canTalk ? [2] : []), ...(cam ? [1] : [])];          // 2 = microphone, 1 = camera
     await lkCall('UpdateParticipant', { room: lkRoom(roomId), identity: await idOf(email),
-      permission: { can_subscribe: true, can_publish: !!canTalk, can_publish_data: false, can_publish_sources: canTalk ? [2] : [] } });   // 2 = microphone
+      permission: { can_subscribe: true, can_publish: src.length > 0, can_publish_data: false, can_publish_sources: src } });
   }
   async function kickFromLk(roomId, email) { await lkCall('RemoveParticipant', { room: lkRoom(roomId), identity: await idOf(email) }); }
   async function endLkRoom(roomId) { await lkCall('DeleteRoom', { room: lkRoom(roomId) }); }
@@ -286,9 +296,10 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
   const forgetPerson = (email) => { perPerson.badge.delete(norm(email)); perPerson.frame.delete(norm(email)); };
 
   async function stateOf(room, email, after) {
+    const vid = videoCfg();
     // everything that does not depend on each other is asked at the same time
     const [mem, msgs, owner, gaps, followersN, iFollowRoom] = await Promise.all([
-      pool.query(`SELECT m.role, m.seat, m.host_muted, m.hand_at, m.on_phone, ${userCols} FROM party_members m JOIN users u ON LOWER(u.email) = m.user_email
+      pool.query(`SELECT m.role, m.seat, m.host_muted, m.hand_at, m.on_phone, m.cam, m.cam_block, ${userCols} FROM party_members m JOIN users u ON LOWER(u.email) = m.user_email
                   WHERE m.room_id = $1 AND m.last_seen >= NOW() - ($2 || ' seconds')::interval ORDER BY m.seat NULLS LAST, m.joined_at`, [room.id, String(STALE_SEC)]),
       pool.query(`SELECT p.id, p.kind, p.text, p.created_at, ${userCols}, p.to_email, t.first_name AS to_first_name, t.last_name AS to_last_name,
                          g.emoji AS gift_emoji, g.name_km AS gift_km, g.name_en AS gift_en, g.tier AS gift_tier, g.coins AS gift_coins,
@@ -303,7 +314,8 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
       cached('follows:' + room.owner_email + '|' + email, 10000, () => follows(room.owner_email, email)),
     ]);
     const people = mem.rows.map((x) => ({ email: x.email, first_name: x.first_name, last_name: x.last_name, profile_pic: x.profile_pic || '',
-      role: x.role, seat: x.seat, muted: !!x.host_muted, hand: !!x.hand_at, hand_at: x.hand_at, on_phone: !!x.on_phone }));
+      role: x.role, seat: x.seat, muted: !!x.host_muted, hand: !!x.hand_at, hand_at: x.hand_at, on_phone: !!x.on_phone,
+      cam: !!x.cam && x.seat !== null && vid.on, cam_block: !!x.cam_block }));
     if (people.length) {                                   // ➕ Follow / 💬 message straight from the room (make friends)
       const all = people.map((p) => norm(p.email));
       const others = all.filter((x) => x !== email);
@@ -325,11 +337,11 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
     return {
       room: { id: room.id, title: room.title, privacy: room.privacy, can_share: room.privacy !== 'private' || norm(room.owner_email) === email || canManage(people.find((p) => norm(p.email) === email) || (norm(room.owner_email) === email ? { role: 'owner' } : null)), seats: room.seats, free_seats: room.free_seats, status: room.status, age_min: room.age_min, age_max: room.age_max, locked_seats: room.locked_seats || [],
         owner: owner.rows[0] || { email: room.owner_email }, created_at: room.created_at, show_timer: gaps.showTimer, owner_away: !!room.owner_away_at, can_step_out: awayHours() > 0,
-        followers: followersN, following: iFollowRoom,
+        followers: followersN, following: iFollowRoom, video: { on: vid.on, max: vid.max },
         music: room.music_url ? { id: room.music_id, url: room.music_url, title: room.music_title || '', artist: room.music_artist || '', at: room.music_at, paused_at: room.music_paused_at || null } : null },
       now: new Date().toISOString(),                         // the server's clock: the phones play the music at the same point
       people,
-      me: mine ? { role: mine.role, seat: mine.seat, muted: mine.muted, hand: mine.hand, invite: inviteFor(room.id, email) } : null,
+      me: mine ? { role: mine.role, seat: mine.seat, muted: mine.muted, hand: mine.hand, cam: mine.cam, cam_block: mine.cam_block, invite: inviteFor(room.id, email) } : null,
       board: boardInfo(room),
       messages: msgs.rows.reverse().map((m) => ({ id: m.id, kind: m.kind, text: m.text, created_at: m.created_at,
         email: m.email || null, first_name: m.first_name || '', last_name: m.last_name || '', profile_pic: m.profile_pic || '',
@@ -342,11 +354,16 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
 
   async function ticket(room, email, seated, muted) {
     const c = await lk(); if (!lkReady(c)) return null;
-    const u = await pool.query('SELECT first_name, last_name FROM users WHERE LOWER(email) = $1', [email]);
+    const [u, cm] = await Promise.all([
+      pool.query('SELECT first_name, last_name FROM users WHERE LOWER(email) = $1', [email]),
+      pool.query('SELECT cam FROM party_members WHERE room_id = $1 AND user_email = $2', [room.id, email]).catch(() => ({ rows: [] })),
+    ]);
     const name = u.rows[0] ? (u.rows[0].first_name + ' ' + u.rows[0].last_name).trim() : '';
     const talk = !!seated && !muted;
-    return { url: c.url, token: lkToken(c, { sub: await idOf(email), name, video: { room: lkRoom(room.id), roomJoin: true, canSubscribe: true, canPublish: talk,
-      canPublishData: false, canPublishSources: talk ? ['microphone'] : [] } }, 6 * 3600) };
+    const cam = !!seated && !!(cm.rows[0] && cm.rows[0].cam) && videoCfg().on;   // 🎥 a camera place in this room
+    const src = [...(talk ? ['microphone'] : []), ...(cam ? ['camera'] : [])];
+    return { url: c.url, token: lkToken(c, { sub: await idOf(email), name, video: { room: lkRoom(room.id), roomJoin: true, canSubscribe: true, canPublish: src.length > 0,
+      canPublishData: false, canPublishSources: src } }, 6 * 3600) };
   }
   const canManage = (m) => m && (m.role === 'owner' || m.role === 'helper');
   async function followersOf(owner) { const r = await pool.query('SELECT COUNT(*)::int AS n FROM party_follows WHERE owner_email = $1', [norm(owner)]); return r.rows[0] ? r.rows[0].n : 0; }
@@ -718,7 +735,7 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
       const m = await memberOf(room.id, e); if (!m) return res.status(403).json({ success: false });
       if (b.action === 'leave') {
         if (m.role === 'owner') return res.status(400).json({ success: false, error: 'The owner stays on the first seat.' });
-        await pool.query('UPDATE party_members SET seat = NULL, host_muted = FALSE WHERE room_id = $1 AND user_email = $2', [room.id, e]);
+        await pool.query('UPDATE party_members SET seat = NULL, host_muted = FALSE, cam = FALSE WHERE room_id = $1 AND user_email = $2', [room.id, e]);
         setTalk(room.id, e, false);
         return res.json({ success: true, live: await ticket(room, e, false, false) });
       }
@@ -730,7 +747,7 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
       if (!moving && !room.free_seats && !canManage(m)) return res.status(403).json({ success: false, error: 'Raise your hand ✋ and wait for the room owner to invite you.' });
       const taken = await pool.query('SELECT 1 FROM party_members WHERE room_id = $1 AND seat = $2 AND user_email <> $3 AND last_seen >= NOW() - ($4 || \' seconds\')::interval', [room.id, seat, e, String(STALE_SEC)]);
       if (taken.rows.length) return res.status(409).json({ success: false, error: 'Somebody is already on this seat.' });
-      await pool.query('UPDATE party_members SET seat = NULL WHERE room_id = $1 AND seat = $2', [room.id, seat]);   // somebody who went away
+      await pool.query('UPDATE party_members SET seat = NULL, cam = FALSE WHERE room_id = $1 AND seat = $2', [room.id, seat]);   // somebody who went away
       await pool.query('UPDATE party_members SET seat = $3, hand_at = NULL WHERE room_id = $1 AND user_email = $2', [room.id, e, seat]);
       setTalk(room.id, e, !m.host_muted);
       res.json({ success: true, live: await ticket(room, e, true, m.host_muted) });
@@ -752,6 +769,36 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
       else await pool.query('UPDATE party_rooms SET locked_seats = array_remove(locked_seats, $2) WHERE id = $1', [room.id, seat]);
       res.json({ success: true });
     } catch (err) { console.error('[party] lock:', err.message); res.status(500).json({ success: false }); }
+  });
+
+  // 🎥 my camera on / off (only on a seat; at most N cameras in one room; not when the owner turned mine off)
+  app.post('/api/party/rooms/:id/cam', async (req, res) => {
+    const e = me(req, res); if (!e) return;
+    const on = !!(req.body || {}).on;
+    try {
+      await ensure();
+      const room = await roomOf(req.params.id);
+      if (!room || room.status !== 'open') return res.status(404).json({ success: false, closed: true });
+      const m = await memberOf(room.id, e); if (!m) return res.status(403).json({ success: false });
+      if (!on) {
+        await pool.query('UPDATE party_members SET cam = FALSE WHERE room_id = $1 AND user_email = $2', [room.id, e]);
+        setTalk(room.id, e, m.seat !== null && !m.host_muted);
+        return res.json({ success: true, cam: false });
+      }
+      const v = videoCfg();
+      if (!v.on || v.max < 1) return res.status(403).json({ success: false, code: 'video_off', error: 'Video is not on for rooms now.' });
+      if (m.seat === null) return res.status(403).json({ success: false, code: 'seat', error: 'Sit on a seat first.' });
+      if (m.cam_block) return res.status(403).json({ success: false, code: 'blocked', error: 'The room owner turned your camera off.' });
+      if (!m.cam) {
+        // the place is taken only while fewer than N cameras are on in this room
+        const got = await pool.query(`UPDATE party_members SET cam = TRUE WHERE room_id = $1 AND user_email = $2 AND (
+                                        SELECT COUNT(*) FROM party_members o WHERE o.room_id = $1 AND o.cam AND o.seat IS NOT NULL AND o.user_email <> $2
+                                          AND o.last_seen >= NOW() - ($4 || ' seconds')::interval) < $3 RETURNING cam`, [room.id, e, v.max, String(STALE_SEC)]);
+        if (!got.rows.length) return res.status(409).json({ success: false, code: 'full', max: v.max, error: 'All camera places are taken.' });
+      }
+      await setTalk(room.id, e, !m.host_muted);
+      res.json({ success: true, cam: true, live: await ticket(room, e, true, m.host_muted) });
+    } catch (err) { console.error('[party] cam:', err.message); res.status(500).json({ success: false, error: 'Network problem.' }); }
   });
 
   // my ticket again (after my seat or mute changed: the app reconnects with it)
@@ -818,7 +865,7 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
       if (t.seat !== null) return res.json({ success: true, seated: true });
       const seat = await freeSeat(room, x.seat);
       if (seat < 0) return res.status(409).json({ success: false, error: 'All seats are taken.' });
-      await pool.query('UPDATE party_members SET seat = NULL WHERE room_id = $1 AND seat = $2', [room.id, seat]);
+      await pool.query('UPDATE party_members SET seat = NULL, cam = FALSE WHERE room_id = $1 AND seat = $2', [room.id, seat]);
       await pool.query('UPDATE party_members SET seat = $3, hand_at = NULL WHERE room_id = $1 AND user_email = $2', [room.id, e, seat]);
       setTalk(room.id, e, !t.host_muted);
       res.json({ success: true, seated: true, seat, live: await ticket(room, e, true, t.host_muted) });
@@ -960,17 +1007,21 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
         if (other && other.role === 'owner') return res.status(403).json({ success: false, error: 'The owner stays on the first seat.' });
         if (other && other.role === 'helper' && m.role !== 'owner') return res.status(403).json({ success: false, error: 'You can not do this to this person.' });
         const from = t.seat;
-        await pool.query('UPDATE party_members SET seat = NULL WHERE room_id = $1 AND seat = $2 AND user_email <> $3', [room.id, to, other ? other.user_email : '']);   // somebody who went away
+        await pool.query('UPDATE party_members SET seat = NULL, cam = FALSE WHERE room_id = $1 AND seat = $2 AND user_email <> $3', [room.id, to, other ? other.user_email : '']);   // somebody who went away
         await pool.query('UPDATE party_members SET seat = NULL WHERE room_id = $1 AND user_email = $2', [room.id, who]);
         if (other) await pool.query('UPDATE party_members SET seat = $3 WHERE room_id = $1 AND user_email = $2', [room.id, other.user_email, from]);
         await pool.query('UPDATE party_members SET seat = $3 WHERE room_id = $1 AND user_email = $2', [room.id, who, to]);
         return res.json({ success: true, swapped: !!other });
       } else if (act === 'unseat') {
-        await pool.query('UPDATE party_members SET seat = NULL, host_muted = FALSE WHERE room_id = $1 AND user_email = $2', [room.id, who]);
+        await pool.query('UPDATE party_members SET seat = NULL, host_muted = FALSE, cam = FALSE WHERE room_id = $1 AND user_email = $2', [room.id, who]);
         setTalk(room.id, who, false);
       } else if (act === 'mute' || act === 'unmute') {
         await pool.query('UPDATE party_members SET host_muted = $3 WHERE room_id = $1 AND user_email = $2', [room.id, who, act === 'mute']);
         setTalk(room.id, who, act === 'unmute' && t.seat !== null);
+      } else if (act === 'cam_off' || act === 'cam_allow') {
+        // 🎥 owner / helper: turn somebody's camera off (they can not turn it on again until it is allowed)
+        await pool.query('UPDATE party_members SET cam_block = $3, cam = CASE WHEN $3 THEN FALSE ELSE cam END WHERE room_id = $1 AND user_email = $2', [room.id, who, act === 'cam_off']);
+        if (act === 'cam_off') setTalk(room.id, who, t.seat !== null && !t.host_muted);
       } else if (act === 'kick') {
         await pool.query('DELETE FROM party_members WHERE room_id = $1 AND user_email = $2', [room.id, who]);
         await pool.query('INSERT INTO party_bans (room_id, user_email) VALUES ($1, $2) ON CONFLICT DO NOTHING', [room.id, who]);
@@ -1005,7 +1056,7 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
       if (amin != null && amax != null && amin > amax) [amin, amax] = [amax, amin];
       await pool.query('UPDATE party_rooms SET seats = $2, privacy = $3, title = $4, free_seats = $5, age_min = $6, age_max = $7 WHERE id = $1', [room.id, seats, privacy, title, free, amin, amax]);
       if (seats < room.seats) {
-        const off = await pool.query('UPDATE party_members SET seat = NULL WHERE room_id = $1 AND seat >= $2 RETURNING user_email', [room.id, seats]);
+        const off = await pool.query('UPDATE party_members SET seat = NULL, cam = FALSE WHERE room_id = $1 AND seat >= $2 RETURNING user_email', [room.id, seats]);
         off.rows.forEach((x) => setTalk(room.id, x.user_email, false));
       }
       res.json({ success: true });

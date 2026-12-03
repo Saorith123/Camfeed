@@ -3053,7 +3053,7 @@
   // ---------- 🧩 App features & lists: turn parts of the app on or off and change lists, without a new app ----------
   function appConfigAdmin(body) {
     var box = el('div', { class: 'at-card' }); body.appendChild(box);
-    var FEAT = [['partyRoom', '🎉 Party Room'], ['challenge', '🎯 Challenge button'], ['wallet', '💰 My wallet (in the menu)'], ['coins', '💎 Diamonds button (Party Room)'],
+    var FEAT = [['partyRoom', '🎉 Party Room'], ['partyVideo', '🎥 Cameras in Party Room (people on a seat)'], ['challenge', '🎯 Challenge button'], ['wallet', '💰 My wallet (in the menu)'], ['coins', '💎 Diamonds button (Party Room)'],
       ['vip', '👑 VIP & levels button'], ['frames', '🖼️ Profile frames button'], ['checkin', '📅 Daily check-in'], ['stars', '⭐ Stars'], ['ranking', '🏆 Ranking'],
       ['partyFollowers', '❤️ Room followers list'], ['roomClock', '⏱️ Room clock'], ['saveSound', '🎵 Use the sound of a video'], ['watchHistory', '🕘 Watch history'], ['chatFiles', '📎 Send files in chat'], ['beauty', '✨ Beauty in video calls (test: it closed the app on some phones)'], ['chatBubbles', '💬 Chat bubbles (new messages float over other apps)'], ['liteNoMusic', '🧪 Weak phones: no music in Party Room'], ['liteNoVoiceFx', '🧪 Weak phones: no voice cleaning (noise/echo)'], ['liteNoVoice', '🧪 Weak phones: no voice at all (test only)'], ['liteHwOff', '🧪 Weak phones: voice without the phone\'s own echo/noise chip'], ['liteMediaAudio', '🧪 Weak phones: voice played like music (not like a phone call)'], ['liteSwCodec', '🧪 Weak phones: voice engine without the phone\'s video chips'], ['liteMode', '🪶 Lite mode by itself on low-memory phones (smooth scrolling)'], ['nativeCamera', '🎥 CamFeed camera (➕ › Record a video, Android)'], ['cameraLong', '🎥 CamFeed camera: 5-minute videos'], ['cameraPhoto', '📸 CamFeed camera: take photos'], ['mirrorFront', '🪞 Front camera: keep the picture as seen on the screen (not flipped)'], ['autoSound', '🎵 A sound is added by itself to a new photo'], ['glEditor', '🎬 Video editor: CamFeed\'s own picture engine (turn, beauty, colours)'], ['editorBeauty', '✨ Video editor: beauty & colours (the phone makes the video)'], ['glCamera', '🎥 Camera with beauty (CamFeed\'s own camera engine)'], ['faceMakeup', '💄 Camera makeup: lips, cheeks, slim face, big eyes (face finder, downloaded once)']];
     var cfgNow = {};
@@ -3092,6 +3092,7 @@
       var fMetD = field('🤝 Keep "met in a room" for (days)', p.metDays, '1–365');
       var fNote = field('🔔 Tell room followers again after (minutes)', p.followNotifyMinutes, '0 = every time the room opens');
       var fMin = field('🎯 Room minutes count when at least N other people are in the room', p.challengeMinOthers, '0 = count even alone');
+      var fVidMax = field('🎥 Cameras on at the same time in one Party Room', p.videoMax === undefined ? 4 : p.videoMax, '0 = no cameras · 1–12 (each camera uses more of the video server)');
       var fAway = field('🚪 The owner may step out of the room (helpers keep it going) for up to (hours)', p.ownerAwayHours === undefined ? 6 : p.ownerAwayHours, '0 = off (the room closes when the owner leaves) · 1–72');
       var fFeed = field('📰 Seen posts: "seen long ago" means more than (days)', (c.feed || {}).reshowDays, 'after "all caught up" the feed goes on with posts of people you follow and older ones; seen longer ago (up to these days) come first · 1–365');
       var fl = c.files || {};
@@ -3121,7 +3122,7 @@
         var f = {}; Object.keys(feats).forEach(function (k) { f[k] = feats[k].checked; });
         var rr = {}; Object.keys(areas).forEach(function (k) { var l = reasonsOf(k); if (l.length) rr[k] = l; });
         call({ action: 'save', config: { features: f, reportReasons: rr, chatTtlHours: numList(fTtl.value), giftCounts: numList(fGift.value), storySoundSeconds: Number(fSnd.value), camRotFix: Number(fRot.value), watchHistoryDays: Number(fWatch.value), liteRamMb: Number(fLite.value),
-          party: { metMinutes: Number(fMetM.value), metDays: Number(fMetD.value), followNotifyMinutes: Number(fNote.value), challengeMinOthers: Number(fMin.value), ownerAwayHours: Number(fAway.value) },
+          party: { metMinutes: Number(fMetM.value), metDays: Number(fMetD.value), followNotifyMinutes: Number(fNote.value), challengeMinOthers: Number(fMin.value), ownerAwayHours: Number(fAway.value), videoMax: Number(fVidMax.value) },
           feed: { reshowDays: Number(fFeed.value), mix: (function () { var m = {}; Object.keys(mxF).forEach(function (k) { m[k] = Number(mxF[k].value); }); m.freshHours = Number(fFreshH.value); m.trendMin = Number(fTrendMin.value); return m; })() },
           people: { randomPct: Number(fPplRnd.value) },
           files: { maxMB: Number(fMax.value), perDay: Number(fDay.value), blocked: String(fBlk.value || '').split(/[\s,]+/).filter(function (t) { return t !== ''; }) } } });
