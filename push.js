@@ -183,7 +183,8 @@ module.exports = function createPush({ app, pool }) {
       // 🍎 (390) what an iPhone shows: the title + text with a sound (iOS shows nothing for "data only")
       const iosMsg = (t, b) => ({ notification: { title: String(t || 'CamFeed').slice(0, 80), body: String(b || '').slice(0, 180) }, data: strData,
         apns: { headers: { 'apns-priority': '10', ...(high ? { 'apns-expiration': String(Math.floor(Date.now() / 1000) + 30) } : {}) },
-          payload: { aps: { sound: 'default', 'thread-id': tag || channel } } } });
+          // (396) CamFeed's own sounds on the iPhone (in the app since build 320c; an older app plays the iPhone's usual sound)
+          payload: { aps: { sound: channel === 'messages' ? 'cf_message.caf' : (channel === 'calls' ? 'cf_ringtone.caf' : 'cf_notify.caf'), 'thread-id': tag || channel } } } });
       for (const { token, caps, platform } of rows) {
         if (platform === 'ios') {
           if (dataOnly && !(iosCall && strData.type === 'call')) continue;              // "call ended" etc.: the iPhone app checks by itself
