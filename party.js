@@ -499,7 +499,8 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
         kind: x.kind || 'chat', mode: x.mode || 'voice', music: !!x.music_url,
         cams: vidOn ? faces.filter((f) => f.room_id === x.id && f.cam).length : 0,
         // (373) a camera picture shows only while the room is a video room (a voice room shows its own picture / the owner)
-        cover_v: covers.has(x.id) && !(covers.get(x.id).cam && x.mode !== 'video') ? covers.get(x.id).v : 0, cover_cam: covers.has(x.id) && x.mode === 'video' ? !!covers.get(x.id).cam : false,
+        // (376) only a picture the owner chose is shown (never one from the camera)
+        cover_v: covers.has(x.id) && !covers.get(x.id).cam ? covers.get(x.id).v : 0, cover_cam: false,
         home_no: (homes.get(norm(x.owner_email)) || {}).no || 0, home_cover_v: (homes.get(norm(x.owner_email)) || {}).cover_v || 0,
         badges: (() => { const y = ownerBadges.get(norm(x.owner_email)) || {}; return { level: y.level || 0, vip: !!y.vip, vip_tier: y.vipTier || 0, star: !!y.star, star_tier: y.starTier || 0 }; })(),
       })) });
@@ -819,6 +820,7 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
       const m = await memberOf(room.id, e); if (!m) return res.status(403).json({ success: false });
       if (!on) {
         await pool.query('UPDATE party_members SET cam = FALSE WHERE room_id = $1 AND user_email = $2', [room.id, e]);
+        if (norm(room.owner_email) === e && covers.has(room.id) && covers.get(room.id).cam) covers.delete(room.id);   // (375) my camera's picture leaves the list with it
         setTalk(room.id, e, m.seat !== null && !m.host_muted);
         return res.json({ success: true, cam: false });
       }
@@ -930,7 +932,7 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
       const m = await memberOf(room.id, e);
       if (!canManage(m) && norm(room.owner_email) !== e) return res.status(403).json({ success: false });
       const old = covers.get(room.id), fromCam = (req.body || {}).from === 'camera';
-      if (fromCam && room.mode !== 'video') return res.json({ success: true, kept: true });   // (373) no camera pictures in a voice room
+      if (fromCam) return res.json({ success: true, kept: true });   // (376) camera pictures are not used on the card any more (older apps still send them)
       if (old && Date.now() - old.at < (fromCam ? 30 : 5) * 1000) return res.status(429).json({ success: false, error: 'wait' });
       if (fromCam && old && !old.cam && Date.now() - old.at < 10 * 60 * 1000) return res.json({ success: true, kept: true });   // a chosen cover stays a while
       const mt = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String((req.body || {}).image || ''));

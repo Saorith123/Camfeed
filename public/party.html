@@ -1741,6 +1741,7 @@ $('coverFile').onchange = function () {
   im.src = u;
 };
 setInterval(function () {
+  return;   // (376) no camera pictures on the room's card any more (CamFeed decided)
   if (!roomId || !camOn || !st || !st.me || st.me.role !== 'owner') return;
   var tr = videoOf(meId), v = tr && vidEls.get(tr); if (!v || !v.videoWidth) return;
   shrinkTo(v, 240, 320, function (data) { if (data) api('/api/party/rooms/' + roomId + '/cover', { image: data, from: 'camera' }); });
