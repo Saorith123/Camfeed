@@ -519,8 +519,12 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
       if (!canManage(m)) return res.status(403).json({ success: false, error: 'Only the room owner can do this.' });
       const act = String(b.action || '');
       if (act === 'play') {
-        const sd = await pool.query(`SELECT s.id, s.title, s.artist, s.audio_url FROM sounds s
-                                     WHERE s.id = $1 AND s.active = TRUE AND (s.post_id IS NULL OR EXISTS (SELECT 1 FROM saved_sounds ss WHERE ss.sound_id = s.id AND ss.user_email = $2))`,
+        // (392) the same sounds the list shows (GET /api/sounds): a video's sound that others used / saved plays too
+        //   (it said "This song is not available" for every "sound from a video" the owner had not saved himself)
+        const sd = await pool.query(`SELECT s.id, s.title, s.artist, s.audio_url FROM sounds s LEFT JOIN posts sp ON sp.id = s.post_id
+                                     WHERE s.id = $1 AND s.active = TRUE AND COALESCE(sp.sound_share, TRUE) = TRUE
+                                       AND (s.review IS NULL OR s.review = 'ok' OR s.created_by = $2)
+                                       AND (s.post_id IS NULL OR s.uses > 0 OR EXISTS (SELECT 1 FROM saved_sounds ss WHERE ss.sound_id = s.id))`,
                                      [parseInt(b.sound_id, 10) || 0, e]).catch(() => ({ rows: [] }));
         const x = sd.rows[0]; if (!x) return res.status(404).json({ success: false, error: 'This song is not available.' });
         await pool.query('UPDATE party_rooms SET music_id = $2, music_url = $3, music_title = $4, music_artist = $5, music_at = NOW(), music_paused_at = NULL, music_by = $6 WHERE id = $1',
