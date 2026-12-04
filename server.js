@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 389;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 390;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
 // Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
@@ -1090,8 +1090,12 @@ async function makeFeedVideo(src, knownSecs, previewOnly = false) {
   const fs = require('fs'), os = require('os'), path = require('path'), { execFile } = require('child_process');
   const out = path.join(os.tmpdir(), 'camfeed-fv-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7) + '.mp4');
   let bin = 'ffmpeg'; try { bin = require('ffmpeg-static') || 'ffmpeg'; } catch (e) {}
-  const scale = veryLong ? "scale='if(gt(iw,ih),min(854,iw),min(480,iw))':-2,fps=30" : "scale='if(gt(iw,ih),min(720,iw),min(540,iw))':-2,fps=30";
-  const rate = veryLong ? ['-crf', '29', '-maxrate', '850k', '-bufsize', '1700k'] : ['-crf', '28', '-maxrate', '1200k', '-bufsize', '2400k'];
+  let scale = veryLong ? "scale='if(gt(iw,ih),min(854,iw),min(480,iw))':-2,fps=30" : "scale='if(gt(iw,ih),min(720,iw),min(540,iw))':-2,fps=30";
+  let rate = veryLong ? ['-crf', '29', '-maxrate', '850k', '-bufsize', '1700k'] : ['-crf', '28', '-maxrate', '1200k', '-bufsize', '2400k'];
+  // (390) sharper SHORT videos: the iPhone always plays this copy (it never swaps to HD) and 540p looked soft after posting.
+  //   Short (≤ 5 min) standing videos → 720 wide, ~2 Mbps. Admin › 🎞 sharpFeedVideo off = the old 540p copy.
+  let sharp = true; try { sharp = appConfig.cfg().features.sharpFeedVideo !== false; } catch (e) {}
+  if (sharp && !long) { scale = "scale='if(gt(iw,ih),min(1280,iw),min(720,iw))':-2,fps=30"; rate = ['-crf', '25', '-maxrate', '2000k', '-bufsize', '4000k']; }
   const args = ['-y', '-i', src, ...(long ? [] : ['-t', '300']), '-vf', scale, '-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'main', '-pix_fmt', 'yuv420p',
     ...rate, '-g', '60', '-c:a', 'aac', '-b:a', '64k', '-ac', '2', '-movflags', '+faststart', '-threads', '1', out];
   const timeout = Math.max(8 * 60 * 1000, Math.round(secs * 3 * 1000));       // a long video may take as long as itself (or more) to make
