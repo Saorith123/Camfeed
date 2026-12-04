@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 376;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 379;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
 // Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
@@ -6153,7 +6153,7 @@ app.post('/api/admin/monetization-action', async (req, res) => {
       await pool.query(`INSERT INTO creator_applications (user_email, status, requested_at, decided_at, decided_by, note, source) VALUES ($1, $2, NOW(), $3, $4, $5, 'invited')
         ON CONFLICT (user_email) DO UPDATE SET status = $2, decided_at = $3, decided_by = $4, note = $5, source = 'invited'`, [u.email, st, st === 'approved' ? new Date() : null, a.adminEmail, note || 'Invited by CamFeed']);
       audit(a.adminEmail, 'creator-invite', u.email, st);
-      await sendAdminNotice(a.adminEmail, u.email, st === 'invited' ? '🎉 អបអរសាទរ! លោកអ្នកទទួលបានការអញ្ជើញពី CamFeed ឲ្យរកប្រាក់ពីវីដេអូ និងរូបភាពរបស់អ្នក។ ចុចទីនេះ ដើម្បីទទួលយក។' : '🎉 អបអរសាទរ! CamFeed បានអញ្ជើញ និងបើកការរកប្រាក់ឲ្យអ្នករួចហើយ។ ឥឡូវអ្នករកប្រាក់ពីវីដេអូ និងរូបភាពរបស់អ្នកបានហើយ។', 'wallet_notice').catch(() => {});
+      await sendAdminNotice(a.adminEmail, u.email, st === 'invited' ? '🎉 អបអរសាទរ! លោកអ្នកទទួលបានការអញ្ជើញពី CamFeed ឲ្យរកប្រាក់ពីវីដេអូរបស់អ្នក។ ចុចទីនេះ ដើម្បីទទួលយក។' : '🎉 អបអរសាទរ! CamFeed បានអញ្ជើញ និងបើកការរកប្រាក់ឲ្យអ្នករួចហើយ។ ឥឡូវអ្នករកប្រាក់ពីវីដេអូរបស់អ្នកបានហើយ។', 'wallet_notice').catch(() => {});
       return res.json({ success: true, status: st });
     }
     if (b.status === 'move') {
@@ -6170,7 +6170,7 @@ app.post('/api/admin/monetization-action', async (req, res) => {
       ON CONFLICT (user_email) DO UPDATE SET status = $2, decided_at = $3, decided_by = $4, note = $5`, [u.email, status, status === 'pending' ? null : new Date(), a.adminEmail, note]);
     audit(a.adminEmail, 'creator-' + status, u.email, note);
     // tell the person (notification in the app + on the phone); tapping it opens the earning page
-    if (status === 'approved') await sendAdminNotice(a.adminEmail, u.email, '🎉 អបអរសាទរ! CamFeed បានអនុម័តពាក្យសុំរកប្រាក់របស់អ្នក។ ឥឡូវអ្នករកប្រាក់ពីវីដេអូ និងរូបភាពរបស់អ្នកបានហើយ។', 'wallet_notice').catch(() => {});
+    if (status === 'approved') await sendAdminNotice(a.adminEmail, u.email, '🎉 អបអរសាទរ! CamFeed បានអនុម័តពាក្យសុំរកប្រាក់របស់អ្នក។ ឥឡូវអ្នករកប្រាក់ពីវីដេអូរបស់អ្នកបានហើយ។', 'wallet_notice').catch(() => {});
     else if (status === 'rejected') await sendAdminNotice(a.adminEmail, u.email, 'ពាក្យសុំរកប្រាក់របស់អ្នកមិនទាន់ត្រូវបានអនុម័តនៅឡើយទេ។' + (note ? ' មូលហេតុ៖ ' + note + '។' : '') + ' អ្នកអាចដាក់ពាក្យម្ដងទៀតក្រោយ 7 ថ្ងៃ។', 'wallet_notice').catch(() => {});
     res.json({ success: true });
   } catch (err) { console.error('[admin] monetization action error:', err.message); res.status(500).json({ success: false, error: 'Could not save.' }); }

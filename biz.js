@@ -315,9 +315,12 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
       [w.biz.id, norm(pawn.created_by), 'interest', txId, pawn.id, val, pawn.cur, clip('#' + pawn.id + ' ' + pawn.model, 200)])).rows[0];
   }
   async function addTx(w, me, t) {
-    return (await pool.query(`INSERT INTO biz_tx (biz_id, kind, wallet, cur, amount, product_id, qty, imeis, cost_usd, rate, cat, note, ref, actor_email)
+    const row = (await pool.query(`INSERT INTO biz_tx (biz_id, kind, wallet, cur, amount, product_id, qty, imeis, cost_usd, rate, cat, note, ref, actor_email)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10, $11, $12, $13, $14) RETURNING *`,
-      [w.biz.id, t.kind, t.wallet, t.cur, t.amount || 0, t.product_id || null, t.qty || 0, JSON.stringify(t.imeis || []), t.cost_usd || 0, w.biz.rate, clip(t.cat, 40), clip(t.note, 300), t.ref || null, norm(me)])).rows[0];
+      [w.biz.id, t.kind, t.wallet, t.cur, t.amount || 0, t.product_id || null, t.qty || 0, JSON.stringify(t.imeis || []), t.cost_usd || 0, w.biz.rate, clip(t.cat, 40), clip(t.note, 300), t.ref || null, norm(me)])).rows[0];;
+    // (377) money that came in on an earlier day (written down late): it goes into THAT day's report
+    if (t.at) { const r2 = (await pool.query('UPDATE biz_tx SET created_at = $2::timestamptz WHERE id = $1 RETURNING *', [row.id, t.at])).rows[0]; return r2 || row; }
+    return row
   }
   // 🔔 a helper did something: the owner is told — (328b) with WHICH shop / branch and WHO, first line
   // 🏍 something about an outside technician's money was cancelled / changed: they are told at once (no silent loss)
@@ -936,8 +939,8 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
   const daysBetween = (a, b) => Math.round((new Date(String(b).slice(0, 10) + 'T00:00:00Z') - new Date(String(a).slice(0, 10) + 'T00:00:00Z')) / 864e5);
   const dstr = (d) => (d instanceof Date ? new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10) : String(d).slice(0, 10));
   // what a pawn owes today: days counted (never less than the shop's minimum), interest so far, minus what was paid
-  function pawnNow(p) {
-    const start = dstr(p.start_day), due = dstr(p.due_day), today = kToday();
+  function pawnNow(p, asOf) {
+    const start = dstr(p.start_day), due = dstr(p.due_day), today = asOf || kToday();   // asOf: (377) a redeem written down a few days late
     const days = Math.max(daysBetween(start, today), 0), counted = Math.max(days, p.min_days || 0);
     const interest = Math.round(counted * Number(p.rate) * 100) / 100, paid = Number(p.interest_paid);
     const left = Math.max(0, Math.round((interest - paid) * 100) / 100);
@@ -1012,7 +1015,13 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
   route('post', '/api/biz/pawn-redeem', 'pawn', async (req, res, w, me, b) => {
     const p0 = (await pool.query("SELECT * FROM biz_pawns WHERE id = $1 AND biz_id = $2 AND status = 'open'", [parseInt(b.pawnId, 10), w.biz.id])).rows[0];
     if (!p0) return res.status(400).json({ success: false, msg: 'រកការបញ្ចាំនេះមិនឃើញ (អាចលស់រួចហើយ)' });
-    const p = pawnNow(p0);
+    // 📅 (377) the day the customer REALLY redeemed (written down late, e.g. after the day's report): the interest is counted to
+    // that day and the money goes into that day's report. At most 7 days back, never before the pawn day.
+    const today = kToday();
+    let day = /^\d{4}-\d{2}-\d{2}$/.test(String(b.day || '')) ? String(b.day) : today;
+    if (day > today || day < dstr(p0.start_day) || daysBetween(day, today) > 7) return res.status(400).json({ success: false, msg: 'ថ្ងៃលស់មិនត្រឹមត្រូវ (ថយក្រោយបានយូរបំផុត 7 ថ្ងៃ)' });
+    const late = day !== today;
+    const p = pawnNow(p0, day);
     // 💸 what the customer really paid (a discount when they ask) — in one wallet, or part cash part bank
     const want = b.received != null && b.received !== '' ? money(b.received) : p.total;
     const ps = payParts(b, want), got = partsSum(ps);
@@ -1020,17 +1029,18 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     if (got > p.total + 0.01) return res.status(400).json({ success: false, msg: 'លុយដែលដាក់ ' + fmt(got, p.cur) + ' លើសចំនួនត្រូវបង់ ' + fmt(p.total, p.cur) + ' (លើស ' + fmt(Math.round((got - p.total) * 100) / 100, p.cur) + ')។ សូមដាក់មិនឲ្យលើស ' + fmt(p.total, p.cur) + '។' });
     const disc = Math.max(0, Math.round((p.total - got) * 100) / 100);
     if (!discOk(w, disc, p.total)) return res.status(400).json({ success: false, msg: discMsg(w) });
-    const lock = (await pool.query("UPDATE biz_pawns SET status = 'redeemed', closed_by = $1, closed_at = NOW() WHERE id = $2 AND status = 'open' RETURNING id", [norm(me), p0.id])).rows[0];
+    const lock = (await pool.query("UPDATE biz_pawns SET status = 'redeemed', closed_by = $1, closed_at = " + (late ? "$3::timestamptz" : 'NOW()') + " WHERE id = $2 AND status = 'open' RETURNING id", late ? [norm(me), p0.id, day + 'T12:00:00+07:00'] : [norm(me), p0.id])).rows[0];
     if (!lock) return res.status(400).json({ success: false, msg: 'បានលស់រួចហើយ' });
     // the discount comes off the interest first, then (if more) off the principal
     const intIn = Math.max(0, Math.round((p.left - disc) * 100) / 100), backIn = Math.round((Number(p.principal) - Math.max(0, disc - p.left)) * 100) / 100;
     const left = ps.map((x) => Object.assign({}, x)), chunks = [];
     const take = (kind, amt) => { let need = amt; for (const x of left) { if (need <= 0.0001) break; const a = Math.min(x.amount, need); if (a > 0) { chunks.push({ kind, wallet: x.wallet, amount: Math.round(a * 100) / 100 }); x.amount -= a; need -= a; } } };
     take('pawn_back', backIn); take('pawn_int', intIn);
-    const dNote = disc > 0 ? ' · បញ្ចុះ ' + fmt(disc, p.cur) : '';
+    const dmy = (d) => d.slice(8, 10) + '/' + d.slice(5, 7);
+    const dNote = (disc > 0 ? ' · បញ្ចុះ ' + fmt(disc, p.cur) : '') + (late ? ' · លស់ថ្ងៃ ' + dmy(day) + ' (កត់ថ្ងៃ ' + dmy(today) + ')' : '');
     let main = null;
     for (const c of chunks) {
-      const t = await addTx(w, me, { kind: c.kind, wallet: c.wallet, cur: p.cur, amount: c.amount, ref: main ? main.id : null,
+      const t = await addTx(w, me, { kind: c.kind, wallet: c.wallet, cur: p.cur, amount: c.amount, ref: main ? main.id : null, at: late ? day + 'T12:00:00+07:00' : null,
         note: (c.kind === 'pawn_back' ? 'លស់ #' + p.id + ' ' + p.model : 'ការប្រាក់លស់ #' + p.id + ' · ' + p.counted + ' ថ្ងៃ') + (main ? '' : dNote) + (ps.length > 1 ? ' · ' + (c.wallet === 'bank' ? '🏦' : '💵') : '') });
       if (!main) main = t;
     }
@@ -1039,7 +1049,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     await pool.query('INSERT INTO biz_pawn_pay (pawn_id, biz_id, kind, amount, tx_id, actor_email) VALUES ($1, $2, $3, $4, $5, $6)', [p.id, w.biz.id, 'redeem', got, main ? main.id : null, norm(me)]);
     await commForInterest(w, p0, main ? main.id : null, intIn);
     tellOwner(w, me, '🔓 លស់ ' + p.model + ' · ' + fmt(got, p.cur) + dNote);
-    res.json({ success: true, paid: got, interest: intIn, days: p.counted, discount: disc });
+    res.json({ success: true, paid: got, interest: intIn, days: p.counted, discount: disc, day });
   });
   // ⏰ not redeemed: into our stock (cost = the principal) — straight away, or through repairs first
   route('post', '/api/biz/pawn-forfeit', 'stock', async (req, res, w, me, b) => {
