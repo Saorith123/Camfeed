@@ -51,6 +51,7 @@ module.exports = function postSounds({ soundCaption, app, pool, pubMedia, r2PutB
       photo: e.photo === true,                                         // 📸 a photo + a sound → a short video
       photoSecs: Math.round(num(e.photoSecs, 3, 30, 10)),
       look: cleanLook(e.look),                                         // ✨ beauty / colour (a phone that could not make it itself)
+      speed: [0.5, 0.75, 1, 1.5, 2, 3].reduce((b, x) => Math.abs(x - num(e.speed, 0.5, 3, 1)) < Math.abs(b - num(e.speed, 0.5, 3, 1)) ? x : b, 1),   // (381) ⏩
     };
     if (out.trimEnd && out.trimEnd < out.trimStart + 500) out.trimEnd = 0;
     return out;
@@ -103,7 +104,7 @@ module.exports = function postSounds({ soundCaption, app, pool, pubMedia, r2PutB
     }
     return f;
   }
-  const needsWork = (e) => e.photo ? !!e.soundId : !!(e.soundId || e.overlay || e.trimStart || e.trimEnd || e.voiceVol !== 1 || e.mirror || e.look);
+  const needsWork = (e) => e.photo ? !!e.soundId : !!(e.soundId || e.overlay || e.trimStart || e.trimEnd || e.voiceVol !== 1 || e.mirror || e.look || (e.speed && e.speed !== 1));
   async function soundOk(id) {
     if (!id) return null;
     return (await pool.query(`SELECT s.id, s.audio_url FROM sounds s LEFT JOIN posts p ON p.id = s.post_id
@@ -163,6 +164,9 @@ module.exports = function postSounds({ soundCaption, app, pool, pubMedia, r2PutB
     return `[${mi}:a]atrim=start=${a.toFixed(3)}:end=${b.toFixed(3)},asetpts=PTS-STARTPTS,aresample=44100,aloop=loop=-1:size=${Math.round(len * 44100)},atrim=start=${off.toFixed(3)},asetpts=PTS-STARTPTS`;
   }
 
+  // (381) ⏩ the voice at another speed (each atempo step is 0.5 … 2)
+  function tempo(sp) { const l = []; let x = sp; while (x > 2.0001) { l.push('atempo=2'); x /= 2; } while (x < 0.4999) { l.push('atempo=0.5'); x /= 0.5; } l.push('atempo=' + x.toFixed(4)); return l.join(','); }
+
   // the ffmpeg words for one job → a new mp4 file at [out]
   async function make(src, e, musicUrl, out) {
     if (e.photo) return makePhoto(src, e, musicUrl, out);
@@ -185,14 +189,19 @@ module.exports = function postSounds({ soundCaption, app, pool, pubMedia, r2PutB
     if (e.overlay) { args.push('-loop', '1', '-i', e.overlay); oi = n++; }
     const voice = (e.voiceVol > 0.001) && info.audio;
     // the exact length of the new video (the music and the picture go round forever: they are cut here)
-    const len = e.trimEnd ? (e.trimEnd - e.trimStart) / 1000 : Math.max(0.5, info.secs - e.trimStart / 1000);
+    const sp = e.speed && e.speed !== 1 ? e.speed : 1;
+    // ⏩ the length after the speed (the added song is NOT made faster: it simply plays for this long)
+    const len = (e.trimEnd ? (e.trimEnd - e.trimStart) / 1000 : Math.max(0.5, info.secs - e.trimStart / 1000)) / sp;
     const fc = [];
     let vmap = '0:v:0', amap = null, vin = '[0:v]';
     let mIn = `[${mi}:a]`;
     if (seg) { fc.push(partLoop(mi, e.soundStart || 0, e.soundEnd, at) + '[ms]'); mIn = '[ms]'; }
     // 🪞 front camera: turned left-right so it looks as it did on the screen (the text / stickers are laid on after, so they read normally)
     // ✨ the look (beauty / colour) when the phone could not put it in itself
-    const vf = [...(e.mirror ? ['hflip'] : []), ...lookFilters(e.look)];
+    const vf = [...(sp !== 1 ? [`setpts=PTS/${sp}`, 'fps=30'] : []), ...(e.mirror ? ['hflip'] : []), ...lookFilters(e.look)];
+    // ⏩ my voice at the same speed as the picture
+    let vo = '[0:a]';
+    if (sp !== 1 && voice) { fc.push(`[0:a]${tempo(sp)}[vo]`); vo = '[vo]'; }
     if (vf.length) {
       fc.push('[0:v]' + vf.join(',') + (oi >= 0 ? '' : ',format=yuv420p') + '[fl]');
       vin = '[fl]'; vmap = '[fl]';
@@ -202,9 +211,10 @@ module.exports = function postSounds({ soundCaption, app, pool, pubMedia, r2PutB
       fc.push(`[${oi}:v]${vin}scale2ref[ov][base]`, `[base][ov]overlay=0:0:shortest=1,format=yuv420p[v]`);
       vmap = '[v]';
     }
-    if (mi >= 0 && voice) { fc.push(`[0:a]volume=${e.voiceVol.toFixed(2)}[me]`, `${mIn}volume=${e.musicVol.toFixed(2)}[mu]`, '[me][mu]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]'); amap = '[a]'; }
+    if (mi >= 0 && voice) { fc.push(`${vo}volume=${e.voiceVol.toFixed(2)}[me]`, `${mIn}volume=${e.musicVol.toFixed(2)}[mu]`, '[me][mu]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]'); amap = '[a]'; }
     else if (mi >= 0) { fc.push(`${mIn}volume=${e.musicVol.toFixed(2)}[a]`); amap = '[a]'; }
-    else if (voice && Math.abs(e.voiceVol - 1) > 0.01) { fc.push(`[0:a]volume=${e.voiceVol.toFixed(2)}[a]`); amap = '[a]'; }
+    else if (voice && Math.abs(e.voiceVol - 1) > 0.01) { fc.push(`${vo}volume=${e.voiceVol.toFixed(2)}[a]`); amap = '[a]'; }
+    else if (voice && sp !== 1) amap = '[vo]';
     else if (voice) amap = '0:a:0';
     if (fc.length) args.push('-filter_complex', fc.join(';'));
     args.push('-map', vmap);

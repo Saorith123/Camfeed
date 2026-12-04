@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 379;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 381;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
 // Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
@@ -65,7 +65,7 @@ app.use(security.securityHeaders);                 // no framing, no sniffing, C
 // small bodies everywhere (an attacker can not push megabytes into every route); posts may carry a video thumbnail
 const jsonSmall = express.json({ limit: '1mb' });
 const jsonLarge = express.json({ limit: '6mb' });
-app.use((req, res, next) => (/^\/api\/(posts|videos)(\/|$)/.test(req.path) || req.path === '/api/stars/apply' || req.path === '/api/speech/km' || /^\/api\/party\/rooms\/\d+\/board$/.test(req.path) ? jsonLarge : jsonSmall)(req, res, next));   // 🖼️ a Party Room picture   // ⭐ a Star application carries 2 photos
+app.use((req, res, next) => (/^\/api\/(posts|videos)(\/|$)/.test(req.path) || req.path === '/api/stars/apply' || req.path === '/api/speech/km' || req.path === '/api/sounds/mine' || /^\/api\/party\/rooms\/\d+\/board$/.test(req.path) ? jsonLarge : jsonSmall)(req, res, next));   // 🖼️ a Party Room picture   // ⭐ a Star application carries 2 photos
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 
 // Typed logins and codes are cleaned before any route reads them: Khmer digits (០-៩) -> 0-9, invisible characters that Khmer keyboards
@@ -5124,6 +5124,7 @@ app.post('/api/watch-history/clear', async (req, res) => {
 //    (it joins by itself), except when its owner said "others may not use it" or the Admin turned it off.
 app.get('/api/sounds', async (req, res) => {
   const me = req.authEmail || '', q = String(req.query.q || '').trim().slice(0, 60);
+  await soundMineCols().catch(() => {});
   const tab = ['hot', 'foryou', 'saved', 'new', 'all'].includes(String(req.query.tab)) ? String(req.query.tab) : 'all';
   try {
     const order = {
@@ -5135,7 +5136,7 @@ app.get('/api/sounds', async (req, res) => {
     }[tab];
     const r = await pool.query(
       `SELECT * FROM (
-         SELECT sd.id, sd.title, sd.artist, sd.audio_url, sd.cover_url, sd.duration, sd.uses, sd.post_id, sd.created_at, ss.created_at AS saved_at, (ss.sound_id IS NOT NULL) AS saved, u.first_name, u.last_name, u.profile_pic,
+         SELECT sd.id, sd.review, sd.title, sd.artist, sd.audio_url, sd.cover_url, sd.duration, sd.uses, sd.post_id, sd.created_at, ss.created_at AS saved_at, (ss.sound_id IS NOT NULL) AS saved, u.first_name, u.last_name, u.profile_pic,
            sp.content AS sp_content, sp.thumb_url AS sp_thumb,
            (SELECT COUNT(*) FROM posts hp WHERE hp.sound_id = sd.id AND hp.created_at > NOW() - INTERVAL '7 days')
              + (SELECT COUNT(*) FROM saved_sounds hs WHERE hs.sound_id = sd.id AND hs.created_at > NOW() - INTERVAL '7 days') AS hot,
@@ -5144,6 +5145,7 @@ app.get('/api/sounds', async (req, res) => {
          FROM sounds sd LEFT JOIN saved_sounds ss ON ss.sound_id = sd.id AND ss.user_email = $1
            LEFT JOIN users u ON u.email = sd.created_by LEFT JOIN posts sp ON sp.id = sd.post_id
          WHERE sd.active = TRUE AND COALESCE(sp.sound_share, TRUE) = TRUE
+           AND (sd.review IS NULL OR sd.review = 'ok' OR sd.created_by = $1)          -- (380) a sound from a phone: others see it after CamFeed checked it
            AND (sd.post_id IS NULL OR ss.sound_id IS NOT NULL OR sd.uses > 0 OR EXISTS (SELECT 1 FROM saved_sounds xs WHERE xs.sound_id = sd.id))
            AND ($2 = '' OR sd.title ILIKE '%' || $2 || '%' OR COALESCE(sd.artist, '') ILIKE '%' || $2 || '%'
                 OR (sd.post_id IS NOT NULL AND (COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')) ILIKE '%' || $2 || '%'))
@@ -5153,7 +5155,7 @@ app.get('/api/sounds', async (req, res) => {
     res.json({ success: true, sounds: r.rows.map((x) => {
       const owner = x.post_id ? `${x.first_name || ''} ${x.last_name || ''}`.trim() : (x.artist || '');
       // 🖼 an original sound shows the picture of ITS video (not the owner's face) and ITS video's words as its name
-      return { id: x.id, title: x.post_id ? 'សំឡេងដើម' : x.title, caption: x.post_id ? soundCaption(x.sp_content) : '', artist: owner, owner, url: x.audio_url,
+      return { id: x.id, pending: x.review === 'wait', title: x.post_id ? 'សំឡេងដើម' : x.title, caption: x.post_id ? soundCaption(x.sp_content) : '', artist: owner, owner, url: x.audio_url,
         cover: x.post_id ? (x.sp_thumb || x.profile_pic || '') : (x.cover_url || ''),
         duration: x.duration, uses: x.uses, hot: Number(x.hot) || 0, saved: !!x.saved, original: !!x.post_id };
     }) });
@@ -5262,15 +5264,59 @@ app.post('/api/sounds/from-post/:postId', async (req, res) => {
     res.json({ success: true, saved: true });
   } catch (err) { res.status(500).json({ success: false }); }
 });
+// 🎵 (380) a sound from the person's phone (an audio file, or the sound of a video) — the phone cuts it (≤ 60 s, AAC .m4a) and sends it.
+// It is theirs at once (in "🔖 saved"); others can use it after CamFeed (Admin › Sounds) checks it — songs belong to their makers.
+let soundMineReady = null;
+const soundMineCols = () => soundMineReady || (soundMineReady = pool.query("ALTER TABLE sounds ADD COLUMN IF NOT EXISTS review TEXT").catch((e) => { soundMineReady = null; throw e; }));
+soundMineCols().catch(() => {});
+app.post('/api/sounds/mine', async (req, res) => {
+  const me = String(req.authEmail || '').toLowerCase(); if (!me) return res.status(401).json({ success: false });
+  try {
+    await soundMineCols();
+    if (appConfig.cfg().features.phoneSounds === false) return res.status(403).json({ success: false, error: 'This is turned off for now.' });
+    const b = req.body || {};
+    if (b.rights !== true) return res.status(400).json({ success: false, error: 'Please confirm the sound is yours or you may use it.' });
+    const title = String(b.title || '').replace(/[\u0000-\u001f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
+    if (!title) return res.status(400).json({ success: false, error: 'Please give the sound a name.' });
+    const raw = String(b.audio || '');
+    if (!/^[A-Za-z0-9+/=]+$/.test(raw)) return res.status(400).json({ success: false, error: 'Bad sound.' });
+    const buf = Buffer.from(raw, 'base64');
+    // an MP4 / M4A file: "....ftyp" at byte 4; at most ~3 MB (60 s of AAC is about 1 MB)
+    if (buf.length < 2000 || buf.length > 3.5 * 1024 * 1024 || buf.toString('ascii', 4, 8) !== 'ftyp') return res.status(400).json({ success: false, error: 'Bad sound.' });
+    const secs = Math.min(60, Math.max(1, Math.round((Number(b.durationMs) || 0) / 1000) || 30));
+    const n = Number((await pool.query("SELECT COUNT(*) AS n FROM sounds WHERE created_by = $1 AND post_id IS NULL AND created_at > NOW() - INTERVAL '1 day'", [me])).rows[0].n);
+    if (n >= 10) return res.status(429).json({ success: false, error: 'You added many sounds today. Please try again tomorrow.' });
+    const url = await r2PutBuffer('sounds/u-' + Date.now() + '-' + require('crypto').randomBytes(4).toString('hex') + '.m4a', buf, 'audio/mp4');
+    if (!url) return res.status(503).json({ success: false, error: 'Could not save the sound. Please try again.' });
+    const u = (await pool.query('SELECT first_name, last_name FROM users WHERE LOWER(email) = $1', [me])).rows[0] || {};
+    const artist = `${u.first_name || ''} ${u.last_name || ''}`.trim().slice(0, 80);
+    const r = await pool.query("INSERT INTO sounds (title, artist, audio_url, duration, created_by, review) VALUES ($1, $2, $3, $4, $5, 'wait') RETURNING id", [title, artist || null, url, secs, me]);
+    const id = r.rows[0].id;
+    await pool.query('INSERT INTO saved_sounds (user_email, sound_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [me, id]).catch(() => {});
+    res.json({ success: true, sound: { id, title, artist, owner: artist, url, duration: secs, pending: true, saved: true } });
+  } catch (err) { console.error('[sounds] mine:', err.message); res.status(500).json({ success: false, error: 'Could not save the sound. Please try again.' }); }
+});
+// 🛠 Admin: a sound from a phone — ✅ others may use it · ❌ only its owner keeps it (never removed from their own videos)
+app.post('/api/admin/sounds/review', async (req, res) => {
+  try { const a = await adminGate(req, res); if (!a) return; const id = parseInt((req.body || {}).id, 10), ok = (req.body || {}).ok === true;
+    await soundMineCols();
+    const r = await pool.query("UPDATE sounds SET review = $2 WHERE id = $1 AND review IS NOT NULL RETURNING created_by, title", [id, ok ? 'ok' : 'no']);
+    if (!r.rows[0]) return res.status(404).json({ success: false });
+    audit(a.adminEmail, ok ? 'sound-review-ok' : 'sound-review-no', String(id), r.rows[0].title || '');
+    if (ok && r.rows[0].created_by) sendAdminNotice(a.adminEmail, r.rows[0].created_by, '🎵 សំឡេង «' + (r.rows[0].title || '') + '» របស់អ្នក ឥឡូវអ្នកដទៃអាចយកទៅប្រើបានហើយ។', 'wallet_notice').catch(() => {});
+    res.json({ success: true });
+  } catch (err) { res.status(500).json({ success: false }); }
+});
 app.post('/api/admin/sounds', async (req, res) => {
   try { const a = await adminGate(req, res); if (!a) return;
     await pool.query('ALTER TABLE sounds ADD COLUMN IF NOT EXISTS auto_pick BOOLEAN NOT NULL DEFAULT FALSE').catch(() => {});
-    const r = await pool.query(`SELECT s.id, s.title, s.artist, s.audio_url, s.duration, s.active, s.uses, s.created_at, s.post_id, COALESCE(s.auto_pick, FALSE) AS auto, u.first_name, u.last_name
+    await soundMineCols().catch(() => {});
+    const r = await pool.query(`SELECT s.id, s.title, s.artist, s.audio_url, s.duration, s.active, s.uses, s.created_at, s.post_id, s.review, COALESCE(s.auto_pick, FALSE) AS auto, u.first_name, u.last_name
       FROM sounds s LEFT JOIN users u ON u.email = s.created_by
       WHERE s.post_id IS NULL OR s.uses > 0 OR EXISTS (SELECT 1 FROM saved_sounds x WHERE x.sound_id = s.id)
-      ORDER BY s.auto_pick DESC, s.id DESC LIMIT 300`);
+      ORDER BY (s.review = 'wait') DESC NULLS LAST, s.auto_pick DESC, s.id DESC LIMIT 300`);
     res.json({ success: true, sounds: r.rows.map((x) => ({ id: x.id, title: x.title, artist: x.post_id ? '' : (x.artist || ''), url: x.audio_url, duration: x.duration, active: x.active, uses: x.uses,
-      auto: !!x.auto, original: !!x.post_id, owner: `${x.first_name || ''} ${x.last_name || ''}`.trim() })) });
+      auto: !!x.auto, original: !!x.post_id, review: x.review || null, owner: `${x.first_name || ''} ${x.last_name || ''}`.trim() })) });
   } catch (err) { res.status(500).json({ success: false, error: 'Could not load.' }); }
 });
 app.post('/api/admin/sounds/add', async (req, res) => {
