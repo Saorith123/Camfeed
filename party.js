@@ -521,12 +521,17 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
       if (act === 'play') {
         // (392) the same sounds the list shows (GET /api/sounds): a video's sound that others used / saved plays too
         //   (it said "This song is not available" for every "sound from a video" the owner had not saved himself)
-        const sd = await pool.query(`SELECT s.id, s.title, s.artist, s.audio_url FROM sounds s LEFT JOIN posts sp ON sp.id = s.post_id
+        const sd = await pool.query(`SELECT s.id, s.title, s.artist, s.audio_url, s.post_id, sp.content AS sp_content FROM sounds s LEFT JOIN posts sp ON sp.id = s.post_id
                                      WHERE s.id = $1 AND s.active = TRUE AND COALESCE(sp.sound_share, TRUE) = TRUE
                                        AND (s.review IS NULL OR s.review = 'ok' OR s.created_by = $2)
                                        AND (s.post_id IS NULL OR s.uses > 0 OR EXISTS (SELECT 1 FROM saved_sounds ss WHERE ss.sound_id = s.id))`,
                                      [parseInt(b.sound_id, 10) || 0, e]).catch(() => ({ rows: [] }));
         const x = sd.rows[0]; if (!x) return res.status(404).json({ success: false, error: 'This song is not available.' });
+        // (392) a video's sound shows the words of its video as its name (the same as the list), not "Sound from video"
+        if (x.post_id) {
+          const cap = String(x.sp_content || '').replace(/https?:\/\/\S+/g, ' ').replace(/#[^\s#]+/g, ' ').replace(/\s+/g, ' ').trim();
+          if (cap) x.title = cap.length > 50 ? cap.slice(0, 50).trim() + '…' : cap;
+        }
         await pool.query('UPDATE party_rooms SET music_id = $2, music_url = $3, music_title = $4, music_artist = $5, music_at = NOW(), music_paused_at = NULL, music_by = $6 WHERE id = $1',
           [room.id, x.id, x.audio_url, x.title || '', x.artist || '', e]);
         pool.query('UPDATE sounds SET uses = uses + 1 WHERE id = $1', [x.id]).catch(() => {});

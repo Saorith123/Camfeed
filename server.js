@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 392;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 395;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
 // Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
@@ -2890,6 +2890,7 @@ const chatReports = require('./chat-reports')({ app, pool, adminGate: (req, res)
 // ⭐ CamFeed Stars (Party Room hosts): applications with ID + selfie, hours, a bigger gift share, monthly bonus (Admin pays)
 require('./apk')({ app, pool, adminGate: (req, res) => adminGate(req, res), audit: (...a) => audit(...a) });   // 📲 the Android app file (camfeedkh.com/apk.html)
 const appConfig = require('./app-config');
+const songAi = require('./song-ai')({ pool, appConfig });   // 🤖🎵 (395) the AI marks videos' sounds that are songs (Party Room music)
 const feedMix = require('./feed-mix');
 const audience = require('./audience');
 appConfig.install({ app, pool, adminGate: (req, res) => adminGate(req, res), audit: (...a) => audit(...a) });
@@ -5133,6 +5134,8 @@ app.get('/api/sounds', async (req, res) => {
   const me = req.authEmail || '', q = String(req.query.q || '').trim().slice(0, 60);
   await soundMineCols().catch(() => {});
   const tab = ['hot', 'foryou', 'saved', 'new', 'all'].includes(String(req.query.tab)) ? String(req.query.tab) : 'all';
+  // (393) 🎵 songs only (Party Room music): songs added from files + the videos' sounds CamFeed marked as songs (no talk / film sounds)
+  const songs = String(req.query.songs || '') === '1' && tab !== 'saved';
   try {
     const order = {
       saved: 'sd.saved_at DESC NULLS LAST, sd.id DESC',
@@ -5157,7 +5160,8 @@ app.get('/api/sounds', async (req, res) => {
            AND ($2 = '' OR sd.title ILIKE '%' || $2 || '%' OR COALESCE(sd.artist, '') ILIKE '%' || $2 || '%'
                 OR (sd.post_id IS NOT NULL AND (COALESCE(u.first_name, '') || ' ' || COALESCE(u.last_name, '')) ILIKE '%' || $2 || '%'))
            AND ($3 <> 'saved' OR ss.sound_id IS NOT NULL)
-       ) sd ORDER BY ${order} LIMIT 60`, [me, likeEsc(q), tab]);
+           AND ($4 = FALSE OR sd.post_id IS NULL OR sd.is_song = TRUE)
+       ) sd ORDER BY ${order} LIMIT 60`, [me, likeEsc(q), tab, songs]);
     // 🎵 a sound from a video = "original sound" + the person who posted it (its first owner, never removed)
     res.json({ success: true, sounds: r.rows.map((x) => {
       const owner = x.post_id ? `${x.first_name || ''} ${x.last_name || ''}`.trim() : (x.artist || '');
@@ -5274,7 +5278,9 @@ app.post('/api/sounds/from-post/:postId', async (req, res) => {
 // 🎵 (380) a sound from the person's phone (an audio file, or the sound of a video) — the phone cuts it (≤ 60 s, AAC .m4a) and sends it.
 // It is theirs at once (in "🔖 saved"); others can use it after CamFeed (Admin › Sounds) checks it — songs belong to their makers.
 let soundMineReady = null;
-const soundMineCols = () => soundMineReady || (soundMineReady = pool.query("ALTER TABLE sounds ADD COLUMN IF NOT EXISTS review TEXT").catch((e) => { soundMineReady = null; throw e; }));
+const soundMineCols = () => soundMineReady || (soundMineReady = pool.query("ALTER TABLE sounds ADD COLUMN IF NOT EXISTS review TEXT")
+  .then(() => pool.query('ALTER TABLE sounds ADD COLUMN IF NOT EXISTS is_song BOOLEAN NOT NULL DEFAULT FALSE'))   // (393) 🎵 a video's sound CamFeed marked as a song (Party Room music)
+  .catch((e) => { soundMineReady = null; throw e; }));
 soundMineCols().catch(() => {});
 app.post('/api/sounds/mine', async (req, res) => {
   const me = String(req.authEmail || '').toLowerCase(); if (!me) return res.status(401).json({ success: false });
@@ -5318,12 +5324,13 @@ app.post('/api/admin/sounds', async (req, res) => {
   try { const a = await adminGate(req, res); if (!a) return;
     await pool.query('ALTER TABLE sounds ADD COLUMN IF NOT EXISTS auto_pick BOOLEAN NOT NULL DEFAULT FALSE').catch(() => {});
     await soundMineCols().catch(() => {});
-    const r = await pool.query(`SELECT s.id, s.title, s.artist, s.audio_url, s.duration, s.active, s.uses, s.created_at, s.post_id, s.review, COALESCE(s.auto_pick, FALSE) AS auto, u.first_name, u.last_name
+    await pool.query('ALTER TABLE sounds ADD COLUMN IF NOT EXISTS song_ai TEXT').catch(() => {}); await pool.query('ALTER TABLE sounds ADD COLUMN IF NOT EXISTS song_by TEXT').catch(() => {});
+    const r = await pool.query(`SELECT s.id, s.title, s.artist, s.audio_url, s.duration, s.active, s.uses, s.created_at, s.post_id, s.review, s.is_song, s.song_ai, s.song_by, COALESCE(s.auto_pick, FALSE) AS auto, u.first_name, u.last_name
       FROM sounds s LEFT JOIN users u ON u.email = s.created_by
       WHERE s.post_id IS NULL OR s.uses > 0 OR EXISTS (SELECT 1 FROM saved_sounds x WHERE x.sound_id = s.id)
       ORDER BY (s.review = 'wait') DESC NULLS LAST, s.auto_pick DESC, s.id DESC LIMIT 300`);
     res.json({ success: true, sounds: r.rows.map((x) => ({ id: x.id, title: x.title, artist: x.post_id ? '' : (x.artist || ''), url: x.audio_url, duration: x.duration, active: x.active, uses: x.uses,
-      auto: !!x.auto, original: !!x.post_id, review: x.review || null, owner: `${x.first_name || ''} ${x.last_name || ''}`.trim() })) });
+      auto: !!x.auto, original: !!x.post_id, song: !!x.is_song, songAi: x.song_ai || '', songBy: x.song_by || '', review: x.review || null, owner: `${x.first_name || ''} ${x.last_name || ''}`.trim() })) });
   } catch (err) { res.status(500).json({ success: false, error: 'Could not load.' }); }
 });
 app.post('/api/admin/sounds/add', async (req, res) => {
@@ -5341,6 +5348,15 @@ app.post('/api/admin/sounds/auto', async (req, res) => {
     await pool.query('ALTER TABLE sounds ADD COLUMN IF NOT EXISTS auto_pick BOOLEAN NOT NULL DEFAULT FALSE').catch(() => {});
     const r = await pool.query('UPDATE sounds SET auto_pick = $2 WHERE id = $1 RETURNING id', [id, on]); if (!r.rows[0]) return res.status(404).json({ success: false });
     audit(a.adminEmail, on ? 'sound-auto-on' : 'sound-auto-off', String(id), ''); res.json({ success: true });
+  } catch (err) { res.status(500).json({ success: false }); }
+});
+// 🎵 (393) a video's sound is a song: it shows in the Party Room music list (talk / film sounds stay out)
+app.post('/api/admin/sounds/song', async (req, res) => {
+  try { const a = await adminGate(req, res); if (!a) return; const id = parseInt((req.body || {}).id, 10), on = (req.body || {}).on === true;
+    await soundMineCols();
+    await pool.query('ALTER TABLE sounds ADD COLUMN IF NOT EXISTS song_by TEXT').catch(() => {});
+    const r = await pool.query("UPDATE sounds SET is_song = $2, song_by = 'admin' WHERE id = $1 RETURNING id", [id, on]); if (!r.rows[0]) return res.status(404).json({ success: false });   // Admin's choice: the AI never changes it
+    audit(a.adminEmail, on ? 'sound-song-on' : 'sound-song-off', String(id), ''); res.json({ success: true });
   } catch (err) { res.status(500).json({ success: false }); }
 });
 app.post('/api/admin/sounds/toggle', async (req, res) => {
