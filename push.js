@@ -6,6 +6,7 @@
 'use strict';
 
 const crypto = require('crypto');
+const http2 = require('http2');
 
 module.exports = function createPush({ app, pool }) {
   let account = null;
@@ -26,6 +27,10 @@ module.exports = function createPush({ app, pool }) {
         token TEXT PRIMARY KEY, user_email VARCHAR(255) NOT NULL, platform VARCHAR(20) DEFAULT 'android', updated_at TIMESTAMP DEFAULT NOW())`)
         .then(() => pool.query('CREATE INDEX IF NOT EXISTS push_tokens_user ON push_tokens (LOWER(user_email))'))
         .then(() => pool.query("ALTER TABLE push_tokens ADD COLUMN IF NOT EXISTS caps VARCHAR(40) DEFAULT ''"))
+        // 🍎 (390) iPhone call tokens (Apple VoIP pushes: the call rings on the iPhone's own call screen)
+        .then(() => pool.query(`CREATE TABLE IF NOT EXISTS voip_tokens (token TEXT PRIMARY KEY, user_email VARCHAR(255) NOT NULL,
+            sandbox BOOLEAN, updated_at TIMESTAMP DEFAULT NOW())`))
+        .then(() => pool.query('CREATE INDEX IF NOT EXISTS voip_tokens_user ON voip_tokens (LOWER(user_email))'))
         .catch((e) => { ready = null; throw e; });
     }
     return ready;
@@ -64,6 +69,91 @@ module.exports = function createPush({ app, pool }) {
     return false;
   }
 
+  // ---- 🍎 (390) Apple VoIP pushes for iPhone calls (FCM can not send these) ----
+  // Render > Environment: APNS_KEY_ID, APNS_TEAM_ID, APNS_KEY_P8 (the text inside the .p8 file), APNS_BUNDLE_ID (default com.camfeed.camfeed)
+  const apns = (() => {
+    const keyId = String(process.env.APNS_KEY_ID || '').trim(), team = String(process.env.APNS_TEAM_ID || '').trim();
+    const bundle = String(process.env.APNS_BUNDLE_ID || 'com.camfeed.camfeed').trim();
+    let raw = String(process.env.APNS_KEY_P8 || '').replace(/\\n/g, '\n').trim(), key = null;
+    if (raw) {
+      const body = raw.replace(/-----(BEGIN|END) PRIVATE KEY-----/g, '').replace(/\s+/g, '');
+      const pem = '-----BEGIN PRIVATE KEY-----\n' + (body.match(/.{1,64}/g) || []).join('\n') + '\n-----END PRIVATE KEY-----\n';
+      try { key = crypto.createPrivateKey(pem); } catch (e) { console.error('[apns] APNS_KEY_P8 is not a valid .p8 key:', e.message); }
+    }
+    const on = !!(keyId && team && key);
+    console.log(on ? '[apns] iPhone call pushes are ON' : '[apns] off (set APNS_KEY_ID, APNS_TEAM_ID, APNS_KEY_P8 to ring iPhones)');
+    let jwt = { v: '', at: 0 };
+    function token() {
+      if (jwt.v && Date.now() - jwt.at < 40 * 60 * 1000) return jwt.v;
+      const h = b64(JSON.stringify({ alg: 'ES256', kid: keyId })), c = b64(JSON.stringify({ iss: team, iat: Math.floor(Date.now() / 1000) }));
+      const sig = crypto.sign('sha256', Buffer.from(h + '.' + c), { key, dsaEncoding: 'ieee-p1363' });
+      jwt = { v: h + '.' + c + '.' + b64(sig), at: Date.now() };
+      return jwt.v;
+    }
+    const sessions = {};
+    function session(host) {
+      const old = sessions[host];
+      if (old && !old.closed && !old.destroyed) return old;
+      const s = http2.connect('https://' + host);
+      s.on('error', () => { if (sessions[host] === s) delete sessions[host]; });
+      s.on('goaway', () => { if (sessions[host] === s) delete sessions[host]; });
+      s.setTimeout(10 * 60 * 1000, () => { try { s.close(); } catch (e) {} });
+      s.unref && s.unref();
+      sessions[host] = s;
+      return s;
+    }
+    function send(sandbox, devToken, payload) {
+      const host = sandbox ? 'api.sandbox.push.apple.com' : 'api.push.apple.com';
+      return new Promise((ok) => {
+        let done = false; const fin = (v) => { if (!done) { done = true; ok(v); } };
+        try {
+          const req = session(host).request({ ':method': 'POST', ':path': '/3/device/' + devToken, authorization: 'bearer ' + token(),
+            'apns-topic': bundle + '.voip', 'apns-push-type': 'voip', 'apns-priority': '10', 'apns-expiration': String(Math.floor(Date.now() / 1000) + 30),
+            'content-type': 'application/json' });
+          let st = 0, data = '';
+          req.setEncoding('utf8');
+          req.on('response', (h) => { st = +h[':status'] || 0; });
+          req.on('data', (d) => { data += d; });
+          req.on('end', () => fin({ status: st, body: data }));
+          req.on('error', (e) => fin({ status: 0, body: e.message }));
+          req.setTimeout(10000, () => { try { req.close(); } catch (e) {} fin({ status: 0, body: 'timeout' }); });
+          req.end(JSON.stringify(payload));
+        } catch (e) { fin({ status: 0, body: e.message }); }
+      });
+    }
+    return { on, send };
+  })();
+  // a call id ("lq3k…") as the UUID the iPhone's call screen needs (the app makes the same one: CallKitService.uuidOf)
+  const uuidOf = (id) => {
+    const h = Buffer.from(String(id)).toString('hex').padEnd(32, '0').slice(0, 32);
+    return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  };
+  // rings every iPhone of [email] through Apple; returns how many got it
+  async function sendVoip(email, payload) {
+    if (!apns.on || !email) return 0;
+    let ok = 0;
+    try {
+      await ensureSchema();
+      const rows = (await pool.query('SELECT token, sandbox FROM voip_tokens WHERE LOWER(user_email) = LOWER($1)', [email])).rows;
+      for (const r of rows) {
+        // a phone made by Xcode (testing) uses Apple's test server; one from TestFlight / App Store the real one: try the known one first
+        const order = r.sandbox === true ? [true, false] : [false, true];
+        let sent = false, gone = false;
+        for (const sb of order) {
+          const res = await apns.send(sb, r.token, payload);
+          if (res.status === 200) { sent = true; if (r.sandbox !== sb) pool.query('UPDATE voip_tokens SET sandbox = $1 WHERE token = $2', [sb, r.token]).catch(() => {}); break; }
+          if (res.status === 410) { gone = true; break; }                            // the app was removed
+          if (!/BadDeviceToken|DeviceTokenNotForTopic/.test(res.body)) { console.error('[apns] error', res.status, String(res.body).slice(0, 160)); break; }
+          gone = true;                                                              // wrong server: try the other one
+        }
+        if (sent) ok++;
+        else if (gone) await pool.query('DELETE FROM voip_tokens WHERE token = $1', [r.token]).catch(() => {});
+      }
+      if (rows.length) console.log('[apns] call -> ' + String(email).slice(0, 3) + '***: ' + ok + '/' + rows.length + ' iPhones');
+    } catch (e) { console.error('[apns] send failed:', e.message); }
+    return ok;
+  }
+
   // title/body: what the person sees. data: small facts for the app (strings only). high: ring now (calls).
   // what the person switched off in Settings > notifications (users.notification_prefs); everything is ON unless switched off
   const GROUP_OF = { reaction: 'reactions', comment_reaction: 'reactions', comment: 'comments', reply: 'comments', follow: 'follows', share: 'shares', tag: 'tags' };
@@ -81,15 +171,25 @@ module.exports = function createPush({ app, pool }) {
   //   general = Khmer roneat, messages = Khmer kong, calls = Khmer khim (the call screen itself rings with the same khim tune)
   const CH = { general: ['general_v2', 'cf_notify'], messages: ['messages_v2', 'cf_message'], calls: ['calls_v2', 'cf_ringtone'] };
   // bubble: a chat message for phones that show 💬 chat bubbles (their own code builds the notification, so it goes as data)
-  async function sendToUser(email, { title, body, data = {}, high = false, channel = 'messages', ntype = '', dataOnly = false, tag = '', bubble = null }) {
+  // iosCall (390): an incoming call on an iPhone that did NOT ring through Apple's call push gets a normal notification with sound
+  async function sendToUser(email, { title, body, data = {}, high = false, channel = 'messages', ntype = '', dataOnly = false, tag = '', bubble = null, iosCall = false }) {
     if (!enabled || !email) return 0;
     try {
       await ensureSchema();
       if (!(await wants(email, channel, ntype))) return 0;
-      const rows = (await pool.query("SELECT token, COALESCE(caps, '') AS caps FROM push_tokens WHERE LOWER(user_email) = LOWER($1)", [email])).rows;
+      const rows = (await pool.query("SELECT token, COALESCE(caps, '') AS caps, COALESCE(platform, 'android') AS platform FROM push_tokens WHERE LOWER(user_email) = LOWER($1)", [email])).rows;
       const strData = {}; for (const k of Object.keys(data)) strData[k] = String(data[k]);
       let ok = 0;
-      for (const { token, caps } of rows) {
+      // 🍎 (390) what an iPhone shows: the title + text with a sound (iOS shows nothing for "data only")
+      const iosMsg = (t, b) => ({ notification: { title: String(t || 'CamFeed').slice(0, 80), body: String(b || '').slice(0, 180) }, data: strData,
+        apns: { headers: { 'apns-priority': '10', ...(high ? { 'apns-expiration': String(Math.floor(Date.now() / 1000) + 30) } : {}) },
+          payload: { aps: { sound: 'default', 'thread-id': tag || channel } } } });
+      for (const { token, caps, platform } of rows) {
+        if (platform === 'ios') {
+          if (dataOnly && !(iosCall && strData.type === 'call')) continue;              // "call ended" etc.: the iPhone app checks by itself
+          if (await sendOne(token, iosMsg(title, body))) ok++;
+          continue;
+        }
         if (bubble && /\bbubble\b/.test(caps)) {
           const bd = {}; for (const k of Object.keys(bubble)) bd[k] = String(bubble[k] == null ? '' : bubble[k]).slice(0, 400);
           if (await sendOne(token, { data: bd, android: { priority: 'HIGH', ttl: '86400s' } })) ok++;
@@ -114,6 +214,14 @@ module.exports = function createPush({ app, pool }) {
     if (!enabled) return;
     try {
       const u = (await pool.query('SELECT first_name, last_name, profile_pic FROM users WHERE LOWER(email) = LOWER($1)', [callerEmail])).rows[0] || {};
+      // 🍎 (390) iPhones: Apple's call push → the iPhone's own full call screen (Admin › 🍎 iosCallKit)
+      let voipOk = 0;
+      let iosCk = true; try { iosCk = require('./app-config').cfg().features.iosCallKit !== false; } catch (e) {}
+      if (iosCk && apns.on) {
+        const nm = grp ? (grp.groupName || 'CamFeed') : fullName(u);
+        voipOk = await sendVoip(calleeEmail, { id: uuidOf(callId), nameCaller: nm, handle: nm, isVideo: kind === 'video',
+          extra: { callId: String(callId), kind: String(kind), name: nm, pic: String(grp ? (grp.groupPic || '') : (u.profile_pic || '')), from: String(callerEmail), group: grp ? '1' : '' } });
+      }
       // A call is sent as a notification AND data. The notification is shown by the phone itself (a heads-up banner with the ringtone sound),
       // so it appears even when the app's own code can not start in the background (the same way chat messages already work).
       // When the app's code does start, it also opens the full system call screen.
@@ -124,6 +232,7 @@ module.exports = function createPush({ app, pool }) {
         // default: data only, so the app's own code opens the full-screen call screen (lights the screen, rings until answered).
         // Render > Environment CALL_PUSH_MODE=banner switches back to a plain notification banner (it can not light the screen).
         dataOnly: String(process.env.CALL_PUSH_MODE || '').toLowerCase() !== 'banner',
+        iosCall: voipOk === 0,
       });
     } catch (e) { console.error('[push] call notify failed:', e.message); }
   }
@@ -209,18 +318,34 @@ module.exports = function createPush({ app, pool }) {
   app.post('/api/push/register', async (req, res) => {
     const me = req.authEmail, token = String((req.body && req.body.token) || '');
     const caps = String((req.body && req.body.caps) || '').replace(/[^a-z,]/g, '').slice(0, 40);   // 'bubble' = this phone shows chat bubbles itself
+    const platform = (req.body && req.body.platform) === 'ios' ? 'ios' : 'android';
     if (!me || token.length < 20 || token.length > 4096) return res.status(400).json({ success: false });
     try {
       await ensureSchema();
-      await pool.query(`INSERT INTO push_tokens (token, user_email, platform, updated_at, caps) VALUES ($1, $2, 'android', NOW(), $3)
-                        ON CONFLICT (token) DO UPDATE SET user_email = EXCLUDED.user_email, updated_at = NOW(), caps = EXCLUDED.caps`, [token, me, caps]);
+      await pool.query(`INSERT INTO push_tokens (token, user_email, platform, updated_at, caps) VALUES ($1, $2, $4, NOW(), $3)
+                        ON CONFLICT (token) DO UPDATE SET user_email = EXCLUDED.user_email, updated_at = NOW(), caps = EXCLUDED.caps, platform = EXCLUDED.platform`, [token, me, caps, platform]);
       res.json({ success: true, push: enabled });
     } catch (e) { res.status(500).json({ success: false }); }
   });
   app.post('/api/push/unregister', async (req, res) => {
-    const token = String((req.body && req.body.token) || '');
-    try { await ensureSchema(); await pool.query('DELETE FROM push_tokens WHERE token = $1 AND LOWER(user_email) = LOWER($2)', [token, req.authEmail || '']); } catch (e) {}
+    const token = String((req.body && req.body.token) || ''), voip = String((req.body && req.body.voip) || '');
+    try {
+      await ensureSchema();
+      await pool.query('DELETE FROM push_tokens WHERE token = $1 AND LOWER(user_email) = LOWER($2)', [token, req.authEmail || '']);
+      if (voip) await pool.query('DELETE FROM voip_tokens WHERE token = $1 AND LOWER(user_email) = LOWER($2)', [voip, req.authEmail || '']);
+    } catch (e) {}
     res.json({ success: true });
+  });
+  // 🍎 (390) the iPhone tells us its call token (Apple VoIP); one token = one phone = the person logged in on it now
+  app.post('/api/push/voip', async (req, res) => {
+    const me = req.authEmail, token = String((req.body && req.body.token) || '').toLowerCase();
+    if (!me || !/^[0-9a-f]{32,200}$/.test(token)) return res.status(400).json({ success: false });
+    try {
+      await ensureSchema();
+      await pool.query(`INSERT INTO voip_tokens (token, user_email, updated_at) VALUES ($1, $2, NOW())
+                        ON CONFLICT (token) DO UPDATE SET user_email = EXCLUDED.user_email, updated_at = NOW()`, [token, me]);
+      res.json({ success: true, voip: apns.on });
+    } catch (e) { res.status(500).json({ success: false }); }
   });
 
   // 🛡 one phone by its token (the Admin app's alerts; the token list lives in admin-app.js)

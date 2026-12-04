@@ -4,7 +4,7 @@
 const DEFAULTS = {
   features: {
     challenge: true, wallet: true, checkin: true, stars: true, ranking: true, vip: true, frames: true,
-    coins: true, saveSound: true, phoneSounds: true, editTimeline: true, profileBadges: false, tagsOnProfile: true, iosCamera: true, iosBeauty: true, iosVideoProxy: true, iosGlCamera: true, iosHd: false, sharpFeedVideo: true, watchHistory: true, partyRoom: true, partyFollowers: true, roomClock: true, chatFiles: true,
+    coins: true, saveSound: true, phoneSounds: true, editTimeline: true, profileBadges: false, tagsOnProfile: true, iosCamera: true, iosBeauty: true, iosVideoProxy: true, iosGlCamera: true, iosHd: false, sharpFeedVideo: true, iosCallKit: true, watchHistory: true, partyRoom: true, partyFollowers: true, roomClock: true, chatFiles: true,
     beauty: false,      // ✨ off until it is safe on every phone (it closed the app on some)
     chatBubbles: true,  // 💬 a new chat message pops up as a round picture over other apps (Android)
     // 🧪 Party Room tests, only on weak phones (≤ 3 GB, or after the app closed in a room): to find what closes the app
@@ -188,7 +188,11 @@ function cfg() { if (pool && Date.now() - cacheAt > 30000) { cacheAt = Date.now(
 function install({ app, pool: p, adminGate, audit }) {
   pool = p; load().catch(() => {});
   app.get('/api/app-config', async (req, res) => {
-    try { res.json({ success: true, config: Date.now() - cacheAt > 30000 ? await load() : cache || await load() }); }
+    try {
+      const c = Date.now() - cacheAt > 30000 ? await load() : cache || await load();
+      // 🍎 (390) the iPhone's Firebase app id (public, like the Android one in the app): Render > Environment IOS_FIREBASE_APP_ID
+      res.json({ success: true, config: { ...c, iosFirebaseAppId: String(process.env.IOS_FIREBASE_APP_ID || '').trim() } });
+    }
     catch (e) { res.json({ success: true, config: clone(DEFAULTS) }); }
   });
   app.post('/api/admin/app-config', async (req, res) => {
