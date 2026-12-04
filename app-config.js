@@ -4,7 +4,7 @@
 const DEFAULTS = {
   features: {
     challenge: true, wallet: true, checkin: true, stars: true, ranking: true, vip: true, frames: true,
-    coins: true, saveSound: true, phoneSounds: true, editTimeline: true, profileBadges: false, tagsOnProfile: true, iosCamera: true, watchHistory: true, partyRoom: true, partyFollowers: true, roomClock: true, chatFiles: true,
+    coins: true, saveSound: true, phoneSounds: true, editTimeline: true, profileBadges: false, tagsOnProfile: true, iosCamera: true, iosBeauty: true, watchHistory: true, partyRoom: true, partyFollowers: true, roomClock: true, chatFiles: true,
     beauty: false,      // ✨ off until it is safe on every phone (it closed the app on some)
     chatBubbles: true,  // 💬 a new chat message pops up as a round picture over other apps (Android)
     // 🧪 Party Room tests, only on weak phones (≤ 3 GB, or after the app closed in a room): to find what closes the app
