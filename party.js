@@ -120,7 +120,7 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
         await pool.query('CREATE TABLE IF NOT EXISTS party_open_notes (owner_email TEXT PRIMARY KEY, sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
         // 🎵 music in the room: every phone plays the SAME file itself, in step (the server only says which song and since when);
         // it does not go through the voice line, so it sounds clear and costs nothing more
-        for (const col of ['music_id INTEGER', 'music_url TEXT', 'music_title TEXT', 'music_artist TEXT', 'music_at TIMESTAMPTZ', 'music_paused_at TIMESTAMPTZ', 'music_by TEXT'])
+        for (const col of ['music_id INTEGER', 'music_url TEXT', 'music_title TEXT', 'music_artist TEXT', 'music_at TIMESTAMPTZ', 'music_paused_at TIMESTAMPTZ', 'music_by TEXT', 'music_secs INTEGER'])
           await pool.query(`ALTER TABLE party_rooms ADD COLUMN IF NOT EXISTS ${col}`);
         await pool.query('ALTER TABLE party_members ADD COLUMN IF NOT EXISTS on_phone BOOLEAN NOT NULL DEFAULT FALSE');   // 📞 on a call right now
         // 🎥 camera in the room: only people on a seat, at most N cameras (Admin); the owner / a helper can turn one off (cam_block)
@@ -358,7 +358,7 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
         owner: owner.rows[0] || { email: room.owner_email }, created_at: room.created_at, show_timer: gaps.showTimer, owner_away: !!room.owner_away_at, can_step_out: awayHours() > 0,
         followers: followersN, following: iFollowRoom, video: { on: vid.on, max: vid.max },
         home: hm ? { no: hm.no, notice: hm.notice, bg: hm.bg, cover_v: hm.cover_v } : null, kind: room.kind || 'chat', mode: room.mode || 'voice', cover_v: covers.has(room.id) ? covers.get(room.id).v : 0,
-        music: room.music_url ? { id: room.music_id, url: room.music_url, title: room.music_title || '', artist: room.music_artist || '', at: room.music_at, paused_at: room.music_paused_at || null } : null },
+        music: room.music_url ? { id: room.music_id, url: room.music_url, title: room.music_title || '', artist: room.music_artist || '', at: room.music_at, paused_at: room.music_paused_at || null, secs: room.music_secs || 0 } : null },
       now: new Date().toISOString(),                         // the server's clock: the phones play the music at the same point
       people,
       me: mine ? { role: mine.role, seat: mine.seat, muted: mine.muted, hand: mine.hand, cam: mine.cam, cam_block: mine.cam_block, invite: inviteFor(room.id, email) } : null,
@@ -521,7 +521,7 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
       if (act === 'play') {
         // (392) the same sounds the list shows (GET /api/sounds): a video's sound that others used / saved plays too
         //   (it said "This song is not available" for every "sound from a video" the owner had not saved himself)
-        const sd = await pool.query(`SELECT s.id, s.title, s.artist, s.audio_url, s.post_id, sp.content AS sp_content FROM sounds s LEFT JOIN posts sp ON sp.id = s.post_id
+        const sd = await pool.query(`SELECT s.id, s.title, s.artist, s.audio_url, s.post_id, s.duration, sp.video_secs AS sp_secs, sp.content AS sp_content FROM sounds s LEFT JOIN posts sp ON sp.id = s.post_id
                                      WHERE s.id = $1 AND s.active = TRUE AND COALESCE(sp.sound_share, TRUE) = TRUE
                                        AND (s.review IS NULL OR s.review = 'ok' OR s.created_by = $2)
                                        AND (s.post_id IS NULL OR s.uses > 0 OR EXISTS (SELECT 1 FROM saved_sounds ss WHERE ss.sound_id = s.id))`,
@@ -532,8 +532,9 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
           const cap = String(x.sp_content || '').replace(/https?:\/\/\S+/g, ' ').replace(/#[^\s#]+/g, ' ').replace(/\s+/g, ' ').trim();
           if (cap) x.title = cap.length > 50 ? cap.slice(0, 50).trim() + '…' : cap;
         }
-        await pool.query('UPDATE party_rooms SET music_id = $2, music_url = $3, music_title = $4, music_artist = $5, music_at = NOW(), music_paused_at = NULL, music_by = $6 WHERE id = $1',
-          [room.id, x.id, x.audio_url, x.title || '', x.artist || '', e]);
+        const secs = (x.post_id && Number(x.sp_secs) > 0) ? Number(x.sp_secs) : (Number(x.duration) || 0);   // (396) the song's length (shown 1:23 / 3:40)
+        await pool.query('UPDATE party_rooms SET music_id = $2, music_url = $3, music_title = $4, music_artist = $5, music_at = NOW(), music_paused_at = NULL, music_by = $6, music_secs = $7 WHERE id = $1',
+          [room.id, x.id, x.audio_url, x.title || '', x.artist || '', e, secs]);
         pool.query('UPDATE sounds SET uses = uses + 1 WHERE id = $1', [x.id]).catch(() => {});
         sys(room.id, 'music:' + (x.title || ''), e);
       } else if (act === 'pause') {

@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 395;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 396;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
 // Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
@@ -5147,7 +5147,7 @@ app.get('/api/sounds', async (req, res) => {
     const r = await pool.query(
       `SELECT * FROM (
          SELECT sd.id, sd.review, sd.title, sd.artist, sd.audio_url, sd.cover_url, sd.duration, sd.uses, sd.post_id, sd.created_at, ss.created_at AS saved_at, (ss.sound_id IS NOT NULL) AS saved, u.first_name, u.last_name, u.profile_pic,
-           sp.content AS sp_content, sp.thumb_url AS sp_thumb,
+           sp.content AS sp_content, sp.thumb_url AS sp_thumb, sp.video_secs AS sp_secs,
            (SELECT COUNT(*) FROM posts hp WHERE hp.sound_id = sd.id AND hp.created_at > NOW() - INTERVAL '7 days')
              + (SELECT COUNT(*) FROM saved_sounds hs WHERE hs.sound_id = sd.id AND hs.created_at > NOW() - INTERVAL '7 days') AS hot,
            (CASE WHEN $1 <> '' AND sd.created_by IS NOT NULL AND EXISTS (SELECT 1 FROM follows f WHERE f.follower_email = $1 AND f.following_email = sd.created_by) THEN 1 ELSE 0 END)
@@ -5168,7 +5168,7 @@ app.get('/api/sounds', async (req, res) => {
       // 🖼 an original sound shows the picture of ITS video (not the owner's face) and ITS video's words as its name
       return { id: x.id, pending: x.review === 'wait', title: x.post_id ? 'សំឡេងដើម' : x.title, caption: x.post_id ? soundCaption(x.sp_content) : '', artist: owner, owner, url: x.audio_url,
         cover: x.post_id ? (x.sp_thumb || x.profile_pic || '') : (x.cover_url || ''),
-        duration: x.duration, uses: x.uses, hot: Number(x.hot) || 0, saved: !!x.saved, original: !!x.post_id };
+        duration: (x.post_id && Number(x.sp_secs) > 0) ? Number(x.sp_secs) : x.duration /* (396) a video's sound: its video's real length */, uses: x.uses, hot: Number(x.hot) || 0, saved: !!x.saved, original: !!x.post_id };
     }) });
   } catch (err) { console.error('[sounds] list:', err.message); res.status(500).json({ success: false, sounds: [] }); }
 });
