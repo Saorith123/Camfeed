@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 381;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 383;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
 // Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
@@ -1628,14 +1628,17 @@ app.get('/api/posts', async (req, res) => {
 
     if (profileEmail) {
       let query = `${cteAndJoins} ${baseFrom}`;
+      // (383) 👤 like Facebook: a post that tags this person shows in their Posts too (accepted tags only, and only if the viewer may see it)
+      const withTagged = type !== 'videos' && appConfig.cfg().features.tagsOnProfile !== false;
+      const tagOr = withTagged ? ` OR (LOWER($2) = ANY(string_to_array(COALESCE(p.tagged_emails,''), ',')) AND ${audience.postVisibleSql('p', '$1')})` : '';
       if (profileEmail === safeViewer) {
         query += type === 'videos'
           ? ` WHERE p.user_email = $2 AND (p.media_type = 'video' OR p.media_url LIKE '%"type":"video"%' OR op.media_type = 'video')`
-          : ` WHERE p.user_email = $2`;
+          : ` WHERE (p.user_email = $2${tagOr})`;
       } else {
         query += type === 'videos'
           ? ` WHERE p.user_email = $2 AND (p.media_type = 'video' OR p.media_url LIKE '%"type":"video"%' OR op.media_type = 'video') AND ${audience.postVisibleSql('p', '$1')} AND COALESCE(u.is_banned, FALSE) = FALSE AND p.user_email NOT IN (SELECT u_email FROM blocked)`
-          : ` WHERE p.user_email = $2 AND ${audience.postVisibleSql('p', '$1')} AND COALESCE(u.is_banned, FALSE) = FALSE AND p.user_email NOT IN (SELECT u_email FROM blocked)`;
+          : ` WHERE (p.user_email = $2 OR LOWER($2) = ANY(string_to_array(COALESCE(p.tagged_emails,''), ',')))${withTagged ? '' : ' AND p.user_email = $2'} AND ${audience.postVisibleSql('p', '$1')} AND COALESCE(u.is_banned, FALSE) = FALSE AND p.user_email NOT IN (SELECT u_email FROM blocked)`;
       }
       query += ` ORDER BY p.created_at DESC LIMIT $3 OFFSET $4`;
       const result = await pool.query(query, [safeViewer, profileEmail, parsedLimit, parsedOffset]);
@@ -2335,8 +2338,8 @@ app.get('/api/user-profile', async (req, res) => {
         if (rs.has(String(u.email || email).toLowerCase())) { u.is_online = false; u.last_seen = null; }
       }
       if (!isSelf) for (const k of ['role', 'is_banned', 'name_changed_at', 'last_active', 'country', 'show_active_status']) delete u[k];   // internal details of other people
-      // 🎖 Level · VIP · Star (Party Room badges) on the profile
-      try { const be = String(u.email || email).toLowerCase(); const bd = (await coins.badgesOf([be])).get(be) || {}; u.badges = { level: bd.level || 0, vip: !!bd.vip, vip_tier: bd.vipTier || 0, star: !!bd.star, star_tier: bd.starTier || 0 }; } catch (e) { /* none */ }
+      // 🎖 Level · VIP · Star (Party Room badges) on the profile — (382) only when Admin turns it on (off: they show in the Party Room only)
+      if (appConfig.cfg().features.profileBadges === true) try { const be = String(u.email || email).toLowerCase(); const bd = (await coins.badgesOf([be])).get(be) || {}; u.badges = { level: bd.level || 0, vip: !!bd.vip, vip_tier: bd.vipTier || 0, star: !!bd.star, star_tier: bd.starTier || 0 }; } catch (e) { /* none */ }
       res.json({ success: true, user: u });
     } else {
       res.status(404).json({ success: false, error: 'User not found' });
