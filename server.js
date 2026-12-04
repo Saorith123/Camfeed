@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 385;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 386;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
 // Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
@@ -5855,6 +5855,29 @@ function recordReferral(newEmail, ref, ip) {
   const ipHash = require('crypto').createHash('sha256').update(String(ip || '') + '|' + (process.env.JWT_SECRET || '')).digest('hex').slice(0, 32);   // only a hash is kept: to notice many "friends" from one network
   refCodeCol().then(() => pool.query(`INSERT INTO referrals (referred_email, referrer_email, ip_hash) SELECT $1, email, $3 FROM users WHERE ${col} = $2 AND email <> $1 ON CONFLICT (referred_email) DO NOTHING`, [newEmail, code, ipHash])).catch(() => {});
 }
+// (386) 🎁 "Who invited you?": a new account (≤ 7 days) without an inviter can type the inviter's number once (the link was lost:
+//    opened in Telegram, then the account was made in the app or another browser)
+app.post('/api/referral/claim', async (req, res) => {
+  const me = String(req.authEmail || '').toLowerCase(); if (!me) return res.status(401).json({ success: false });
+  try {
+    const code = String((req.body || {}).code || '').replace(/[\u17E0-\u17E9]/g, (c) => String(c.charCodeAt(0) - 0x17E0)).replace(/\D/g, '');
+    const col = refWhere(code);
+    if (!col) return res.status(400).json({ success: false, error: 'bad' });
+    await refCodeCol();
+    const u = (await pool.query("SELECT created_at FROM users WHERE LOWER(email) = $1", [me])).rows[0];
+    if (!u || (u.created_at && Date.now() - new Date(u.created_at).getTime() > 7 * 86400000)) return res.status(400).json({ success: false, error: 'late' });
+    if ((await pool.query('SELECT 1 FROM referrals WHERE LOWER(referred_email) = $1', [me])).rows.length) return res.status(400).json({ success: false, error: 'done' });
+    const r = (await pool.query(`SELECT email, first_name, last_name FROM users WHERE ${col} = $1 LIMIT 1`, [code])).rows[0];
+    if (!r || String(r.email).toLowerCase() === me) return res.status(400).json({ success: false, error: 'notfound' });
+    // no circle: someone I invited cannot become my inviter
+    if ((await pool.query('SELECT 1 FROM referrals WHERE LOWER(referred_email) = LOWER($1) AND LOWER(referrer_email) = $2', [r.email, me])).rows.length) return res.status(400).json({ success: false, error: 'notfound' });
+    const ipHash = require('crypto').createHash('sha256').update(String(req.ip || '') + '|' + (process.env.JWT_SECRET || '')).digest('hex').slice(0, 32);
+    const ins = await pool.query("INSERT INTO referrals (referred_email, referrer_email, ip_hash, note) VALUES ($1, $2, $3, 'typed later') ON CONFLICT (referred_email) DO NOTHING RETURNING 1",
+      [(await pool.query('SELECT email FROM users WHERE LOWER(email) = $1', [me])).rows[0].email, r.email, ipHash]);
+    if (!ins.rows.length) return res.status(400).json({ success: false, error: 'done' });
+    res.json({ success: true, name: `${r.first_name || ''} ${r.last_name || ''}`.trim() });
+  } catch (e) { console.error('[referral] claim:', e.message); res.status(500).json({ success: false, error: 'server' }); }
+});
 async function creditReferral(referrer, cents) {
   await pool.query("INSERT INTO wallet_ledger (user_email, amount_cents, kind, note, created_by) VALUES ($1, $2, 'referral', $3, 'system')", [referrer, cents, 'A friend you invited finished the challenge']);
   await sendAdminNotice(SUPER_ADMIN_EMAILS[0] || referrer, referrer, '🎁 អបអរសាទរ! មិត្តដែលអ្នកបានអញ្ជើញបានបំពេញលក្ខខណ្ឌ។ រង្វាន់ $' + (cents / 100).toFixed(2) + ' បានចូលកាបូបរបស់អ្នកហើយ។', 'wallet_notice').catch(() => {});
@@ -5923,7 +5946,10 @@ app.get('/api/monetization/status', async (req, res) => {
     const pk = await walletPockets(email).catch(() => null);
     const sources = (await pool.query("SELECT kind, SUM(amount_cents)::bigint AS cents FROM wallet_ledger WHERE user_email = $1 AND amount_cents > 0 AND kind NOT IN ('withdrawal_refund') GROUP BY kind ORDER BY 2 DESC", [email])).rows
       .map((x) => ({ kind: x.kind, amount: (Number(x.cents) - (x.kind === 'revenue_share' && pk ? pk.contentWait : 0)) / 100 })).filter((x) => x.amount > 0);   // views money not yet approved is not counted
-    res.json({ success: true, creatorProgramOpen: process.env.CREATOR_PROGRAM_OPEN === 'true', walletBalance: cents / 100, referralCount: Number(refs.rows[0] && refs.rows[0].n) || 0, referralCode: (await refCodeOf(email).catch(() => '')) || (me.rows[0] && me.rows[0].public_id) || '',
+    // (386) who invited me · may I still type an inviter (a new account without one)
+    const inv = (await pool.query('SELECT u.first_name, u.last_name FROM referrals r JOIN users u ON u.email = r.referrer_email WHERE LOWER(r.referred_email) = LOWER($1) LIMIT 1', [email]).catch(() => ({ rows: [] }))).rows[0];
+    const ageOk = st.ageDays != null ? st.ageDays <= 7 : false;
+    res.json({ success: true, invitedBy: inv ? `${inv.first_name || ''} ${inv.last_name || ''}`.trim() : '', canClaimRef: !inv && ageOk, creatorProgramOpen: process.env.CREATOR_PROGRAM_OPEN === 'true', walletBalance: cents / 100, referralCount: Number(refs.rows[0] && refs.rows[0].n) || 0, referralCode: (await refCodeOf(email).catch(() => '')) || (me.rows[0] && me.rows[0].public_id) || '',
       referralRules: { reward: rr.rewardCents / 100, days: rr.days, posts: rr.posts, windowDays: rr.windowDays }, referralEarned: earned / 100,
       referrals: invited.map((x) => { const done = Math.min(steps, (x.days_done || 0) + (x.posts_done || 0)); return { name: `${x.first_name || ''} ${x.last_name || ''}`.trim(), status: x.status, daysDone: x.days_done || 0, postsDone: x.posts_done || 0, joined: x.created_at, note: x.status === 'review' || x.status === 'rejected' ? '' : '', progress: x.status === 'rewarded' ? rr.rewardCents / 100 : (x.status === 'progress' ? Math.round(rr.rewardCents * done / steps) / 100 : 0), reward: rr.rewardCents / 100 }; }),
       followersCount: st.followers, totalViews: st.views, postsCount: st.posts, accountAgeDays: st.ageDays,
