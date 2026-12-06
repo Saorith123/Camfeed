@@ -690,7 +690,9 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
       if (room.privacy === 'private' && norm(room.owner_email) !== e && !(await letIn(room.id, e))) {
         try {
           const q = await pool.query('SELECT DISTINCT LOWER(sender_email) AS s FROM messages WHERE LOWER(receiver_email) = $1 AND message LIKE $2 LIMIT 20', [e, 'PARTY_ROOM:' + room.id + ':%']);
-          for (const row of q.rows) { if (await managerOf(room.id, row.s)) { await allow(room.id, [e], 'chat', row.s); break; } }
+          let got = 0;
+          for (const row of q.rows) { if (await managerOf(room.id, row.s)) { got = await allow(room.id, [e], 'chat', row.s); break; } }
+          console.log('[party] join private room', room.id, ': cards', q.rows.length, 'let in', got, 'still in?', await letIn(room.id, e));
         } catch (x) { console.error('[party] card grant:', x.message); }
       }
       const isOwner0 = norm(room.owner_email) === e;
@@ -1496,8 +1498,9 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
       if (!m) return;
       await ensure();
       const room = await managerOf(parseInt(m[1], 10), sender);
-      if (!room || room.privacy !== 'private') return;
-      await allow(room.id, (receivers || []).filter((x) => norm(x) !== norm(sender)), 'chat', norm(sender));
+      if (!room || room.privacy !== 'private') { console.log('[party] card: no grant (room', m[1], room ? room.privacy : 'not open / sender is not its owner or helper', ')'); return; }
+      const n = await allow(room.id, (receivers || []).filter((x) => norm(x) !== norm(sender)), 'chat', norm(sender));
+      console.log('[party] card: room', room.id, 'let in', n, 'of', (receivers || []).length);
     } catch (e) { console.error('[party] chat grant:', e.message); }
   }
 
