@@ -228,7 +228,7 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
   // (401) the numbers in the SELECT list need their type: without it the database read them as text and refused to put
   // them in the room column — nobody was ever let in by a card / the link / an invite ("only invited people")
   async function allow(roomId, emails, via, by) {
-    const list = [...new Set((emails || []).map(norm).filter((x) => x.includes('@')))].slice(0, 500);
+    const list = [...new Set((emails || []).map(norm).filter((x) => x.length > 2))].slice(0, 500);   // (403) accounts made with a phone number have no '@' in their key: they were never let in
     if (!list.length) return 0;
     const r = await pool.query(`INSERT INTO party_room_access (room_id, user_email, via, by_email) SELECT $1::int, LOWER(u.email), $3::text, $4::text FROM users u WHERE LOWER(u.email) = ANY($2::text[])
                                 ON CONFLICT (room_id, user_email) DO NOTHING`, [roomId, list, via, by || null]);
@@ -692,7 +692,9 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
           const q = await pool.query('SELECT DISTINCT LOWER(sender_email) AS s FROM messages WHERE LOWER(receiver_email) = $1 AND message LIKE $2 LIMIT 20', [e, 'PARTY_ROOM:' + room.id + ':%']);
           let got = 0;
           for (const row of q.rows) { if (await managerOf(room.id, row.s)) { got = await allow(room.id, [e], 'chat', row.s); break; } }
-          console.log('[party] join private room', room.id, ': cards', q.rows.length, 'let in', got, 'still in?', await letIn(room.id, e));
+          const mk = (x) => String(x || '').slice(0, 3) + '***' + String(x || '').slice(-6);
+          const roles = await Promise.all(q.rows.map(async (row) => { const m = await memberOf(room.id, row.s); return mk(row.s) + (norm(room.owner_email) === row.s ? '=owner' : '') + '/' + (m ? m.role : 'not-inside'); }));
+          console.log('[party] join private room', room.id, 'owner', mk(norm(room.owner_email)), 'viewer', mk(e), ': cards from', roles.join(', ') || 'nobody', '| let in', got, 'still in?', await letIn(room.id, e));
         } catch (x) { console.error('[party] card grant:', x.message); }
       }
       const isOwner0 = norm(room.owner_email) === e;
