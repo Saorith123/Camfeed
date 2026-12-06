@@ -106,6 +106,9 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
         await pool.query('ALTER TABLE party_rooms ADD COLUMN IF NOT EXISTS owner_away_at TIMESTAMPTZ');   // 🚪 the owner stepped out; helpers keep the room going
         // 🖼️ the picture board under the seats: who may put a picture ('seated' = people on a seat + the owner, 'owner', 'off')
         await pool.query("ALTER TABLE party_rooms ADD COLUMN IF NOT EXISTS board_mode VARCHAR(8) NOT NULL DEFAULT 'seated'");
+        // 👑 (406) where the owner's seat stands among the seats (0 = first), kept for the owner's next room; ⭐ the one big seat
+        await pool.query('ALTER TABLE party_rooms ADD COLUMN IF NOT EXISTS owner_pos INTEGER NOT NULL DEFAULT 0');
+        await pool.query('ALTER TABLE party_rooms ADD COLUMN IF NOT EXISTS big_seat INTEGER');
         // 🔐 a private room: only people let in (invited, the room's link, or a room card the owner / a helper sent in a chat)
         await pool.query('ALTER TABLE party_rooms ADD COLUMN IF NOT EXISTS invite_code VARCHAR(24)');
         await pool.query(`CREATE TABLE IF NOT EXISTS party_room_access (room_id INTEGER NOT NULL, user_email TEXT NOT NULL, via VARCHAR(10) NOT NULL DEFAULT 'invite',
@@ -118,6 +121,10 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
           PRIMARY KEY (owner_email, user_email))`);
         await pool.query('CREATE INDEX IF NOT EXISTS idx_party_follows_user ON party_follows (user_email)');
         await pool.query('CREATE TABLE IF NOT EXISTS party_open_notes (owner_email TEXT PRIMARY KEY, sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW())');
+        // 🙈 (404) an owner hides ALL their rooms from a person: that person never sees them (no list, no "opened" note,
+        // a card / link says the room has ended) — and never learns it
+        await pool.query(`CREATE TABLE IF NOT EXISTS party_hides (owner_email TEXT NOT NULL, user_email TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+          PRIMARY KEY (owner_email, user_email))`);
         // 🎵 music in the room: every phone plays the SAME file itself, in step (the server only says which song and since when);
         // it does not go through the voice line, so it sounds clear and costs nothing more
         for (const col of ['music_id INTEGER', 'music_url TEXT', 'music_title TEXT', 'music_artist TEXT', 'music_at TIMESTAMPTZ', 'music_paused_at TIMESTAMPTZ', 'music_by TEXT', 'music_secs INTEGER'])
@@ -207,6 +214,7 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
   async function canSee(room, email) {
     if (!room || room.status !== 'open') return false;
     if (norm(room.owner_email) === email) return true;
+    if (await hiddenFrom(room.owner_email, email)) return false;   // 🙈 (404)
     const aged = room.age_min != null || room.age_max != null;
     // ⚡ the checks are asked at the same time (not one after another)
     const [blocked, friend, inside, age] = await Promise.all([
@@ -356,7 +364,7 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
     const mb = mEm.length ? await perPersonOf('badge', mEm, badgesOf) : new Map();
     const bOf = (e) => { const y = e && mb.get(norm(e)); return y ? { level: y.level || 0, vip: !!y.vip, vip_tier: y.vipTier || 0, star: !!y.star, star_tier: y.starTier || 0, name_color: !!y.nameColor } : null; };
     return {
-      room: { id: room.id, title: room.title, privacy: room.privacy, can_share: room.privacy !== 'private' || norm(room.owner_email) === email || canManage(people.find((p) => norm(p.email) === email) || (norm(room.owner_email) === email ? { role: 'owner' } : null)), seats: room.seats, free_seats: room.free_seats, status: room.status, age_min: room.age_min, age_max: room.age_max, locked_seats: room.locked_seats || [],
+      room: { id: room.id, title: room.title, privacy: room.privacy, can_share: room.privacy !== 'private' || norm(room.owner_email) === email || canManage(people.find((p) => norm(p.email) === email) || (norm(room.owner_email) === email ? { role: 'owner' } : null)), seats: room.seats, seat_choice: room.seats - 1, owner_pos: Math.min(room.owner_pos || 0, room.seats - 1), big_seat: (room.big_seat != null && room.big_seat < room.seats) ? room.big_seat : null, free_seats: room.free_seats, status: room.status, age_min: room.age_min, age_max: room.age_max, locked_seats: room.locked_seats || [],
         owner: owner.rows[0] || { email: room.owner_email }, created_at: room.created_at, show_timer: gaps.showTimer, owner_away: !!room.owner_away_at, can_step_out: awayHours() > 0,
         followers: followersN, following: iFollowRoom, video: { on: vid.on, max: vid.max },
         home: hm ? { no: hm.no, notice: hm.notice, bg: hm.bg, cover_v: hm.cover_v } : null, kind: room.kind || 'chat', mode: room.mode || 'voice', cover_v: covers.has(room.id) ? covers.get(room.id).v : 0,
@@ -403,6 +411,13 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
   async function ownerBan(owner, email) {
     const r = await pool.query('SELECT until, reason FROM party_owner_bans WHERE owner_email = $1 AND user_email = $2 AND (until IS NULL OR until > NOW())', [norm(owner), norm(email)]);
     return r.rows[0] || null;
+  }
+  // 🙈 (404) is this owner's room hidden from this person? (Admin › Features › partyHide off = nobody is hidden)
+  const hideOn = () => { try { return appCfg.cfg().features.partyHide !== false; } catch (e) { return true; } };
+  async function hiddenFrom(owner, email) {
+    if (!hideOn() || norm(owner) === norm(email)) return false;
+    const r = await pool.query('SELECT 1 FROM party_hides WHERE owner_email = $1 AND user_email = $2', [norm(owner), norm(email)]).catch(() => ({ rows: [] }));
+    return r.rows.length > 0;
   }
   async function globalBan(email) {
     const r = await pool.query('SELECT until, reason FROM party_global_bans WHERE user_email = $1 AND (until IS NULL OR until > NOW())', [norm(email)]);
@@ -476,7 +491,8 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
           AND NOT EXISTS (SELECT 1 FROM blocked_users b WHERE (LOWER(b.blocker_email) = $1 AND LOWER(b.blocked_email) = r.owner_email) OR (LOWER(b.blocker_email) = r.owner_email AND LOWER(b.blocked_email) = $1))
           AND NOT EXISTS (SELECT 1 FROM party_bans pb WHERE pb.room_id = r.id AND pb.user_email = $1)
           AND NOT EXISTS (SELECT 1 FROM party_owner_bans ob WHERE ob.owner_email = r.owner_email AND ob.user_email = $1 AND (ob.until IS NULL OR ob.until > NOW()))
-        ORDER BY (LOWER(r.owner_email) = $1) DESC, 1 DESC LIMIT 300`, [e, String(STALE_SEC)]);
+          AND ($3::boolean = FALSE OR NOT EXISTS (SELECT 1 FROM party_hides ph WHERE ph.owner_email = r.owner_email AND ph.user_email = $1))   -- 🙈 (404)
+        ORDER BY (LOWER(r.owner_email) = $1) DESC, 1 DESC LIMIT 300`, [e, String(STALE_SEC), hideOn()]);
       const myAge = await ageOf(e);
       const inPrivate = new Set((await pool.query(`SELECT room_id FROM party_room_access WHERE user_email = $1`, [e]).catch(() => ({ rows: [] }))).rows.map((x) => x.room_id));
       let rows = r.rows.filter((x) => norm(x.owner_email) === e || ((x.privacy !== 'friends' || x.friend) && (x.privacy !== 'private' || inPrivate.has(x.id)) && ageFits(x, myAge)));
@@ -622,6 +638,7 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
         LEFT JOIN party_rooms o ON o.owner_email = pf.owner_email AND o.status = 'open'
         WHERE pf.user_email = $1
           AND NOT EXISTS (SELECT 1 FROM blocked_users b WHERE (LOWER(b.blocker_email) = $1 AND LOWER(b.blocked_email) = pf.owner_email) OR (LOWER(b.blocker_email) = pf.owner_email AND LOWER(b.blocked_email) = $1))
+          AND NOT EXISTS (SELECT 1 FROM party_hides ph WHERE ph.owner_email = pf.owner_email AND ph.user_email = $1)   -- 🙈 (404)
         ORDER BY (o.id IS NOT NULL) DESC, pf.created_at DESC LIMIT 200`, [e, String(STALE_SEC)]);
       const okPriv = new Set((await pool.query('SELECT room_id FROM party_room_access WHERE user_email = $1', [e]).catch(() => ({ rows: [] }))).rows.map((x) => x.room_id));
       r.rows.forEach((x) => { if (x.open_id && x.open_privacy === 'private' && !okPriv.has(x.open_id)) { x.open_id = null; x.open_title = null; x.people = 0; } });   // 🔐 not shown to the others
@@ -644,7 +661,8 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
       if (gb) return res.status(403).json({ success: false, code: 'banned_all', message: 'banned_all', until: gb.until, error: 'CamFeed does not let you into Party Rooms for now.' });
       const can = await access.canOpen(e);
       if (!can.ok) return res.status(403).json({ success: false, code: 'open_rules', message: 'open_rules', need: can.need || {}, mode: can.mode, error: 'You can not open a room yet.' });
-      const seats = SEAT_CHOICES.includes(parseInt(b.seats, 10)) ? parseInt(b.seats, 10) : 8;
+      // 💺 (405) the number chosen = the GUESTS' seats; the owner's seat (👑, no number) comes on top: 8 → 👑 + 1…8 = 9 squares
+      const seats = (SEAT_CHOICES.includes(parseInt(b.seats, 10)) ? parseInt(b.seats, 10) : 8) + 1;
       const privacy = b.privacy === 'friends' ? 'friends' : (b.privacy === 'private' ? 'private' : 'public');
       if (privacy === 'private' && !(await access.privateStatus(e)).ok) return res.status(403).json({ success: false, code: 'private_locked', message: 'private_locked', error: 'Private rooms are locked for you.' });
       let title = String(b.title || '').replace(/\s+/g, ' ').trim().slice(0, 60);
@@ -665,8 +683,10 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
       const old = await pool.query("SELECT id FROM party_rooms WHERE owner_email = $1 AND status = 'open'", [e]);
       for (const o of old.rows) await closeRoom(o.id, e, 'new room');
       await pool.query('DELETE FROM party_members WHERE user_email = $1', [e]);   // I can only be in one room at a time
-      const r = await pool.query('INSERT INTO party_rooms (owner_email, title, privacy, seats, age_min, age_max, invite_code, kind, mode) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *',
-        [e, title, privacy, seats, amin, amax, newCode(), kindOf((req.body || {}).kind), modeOf((req.body || {}).mode)]);
+      // 👑 (406) the owner's seat stands where it stood in their last room
+      const lastPos = ((await pool.query('SELECT owner_pos FROM party_rooms WHERE owner_email = $1 ORDER BY id DESC LIMIT 1', [e]).catch(() => ({ rows: [] }))).rows[0] || {}).owner_pos || 0;
+      const r = await pool.query('INSERT INTO party_rooms (owner_email, title, privacy, seats, age_min, age_max, invite_code, kind, mode, owner_pos) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *',
+        [e, title, privacy, seats, amin, amax, newCode(), kindOf((req.body || {}).kind), modeOf((req.body || {}).mode), Math.min(lastPos, seats - 1)]);
       const room = r.rows[0];
       await pool.query("INSERT INTO party_members (room_id, user_email, role, seat) VALUES ($1, $2, 'owner', 0)", [room.id, e]);
       res.json({ success: true, id: room.id, live: await ticket(room, e, true, false), state: await stateOf(room, e, 0) });
@@ -697,6 +717,7 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
           console.log('[party] join private room', room.id, 'owner', mk(norm(room.owner_email)), 'viewer', mk(e), ': cards from', roles.join(', ') || 'nobody', '| let in', got, 'still in?', await letIn(room.id, e));
         } catch (x) { console.error('[party] card grant:', x.message); }
       }
+      if (await hiddenFrom(room.owner_email, e)) return res.status(404).json({ success: false, closed: true, error: 'This room has ended.' });   // 🙈 (404) like any ended room
       const isOwner0 = norm(room.owner_email) === e;
       const [seeOk, banRow, gb0, ob0] = await Promise.all([
         canSee(room, e),
@@ -744,6 +765,7 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
       await ensure(); sweep();
       const room = await roomOf(req.params.id);
       if (!room || room.status !== 'open') return res.json({ success: true, closed: true, reason: room ? room.closed_reason : '' });
+      if (await hiddenFrom(room.owner_email, e)) return res.json({ success: true, closed: true, reason: '' });   // 🙈 (404) hidden while inside: "the room has ended"
       const u = await pool.query('UPDATE party_members SET last_seen = NOW() WHERE room_id = $1 AND user_email = $2 RETURNING room_id', [room.id, e]);
       if (!u.rows.length) {
         const ban = await pool.query('SELECT 1 FROM party_bans WHERE room_id = $1 AND user_email = $2', [room.id, e]);
@@ -1033,6 +1055,28 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
     } catch (err) { res.status(500).json({ success: false }); }
   });
   // owner: who may put a picture ('seated' / 'owner' / 'off')
+  // 👑 (406) the owner moves their seat to another place among the seats · ⭐ owner / helper make one seat big (like Bigo)
+  app.post('/api/party/rooms/:id/layout', async (req, res) => {
+    const e = me(req, res); if (!e) return;
+    try {
+      await ensure();
+      const room = await roomOf(req.params.id);
+      if (!room || room.status !== 'open') return res.status(404).json({ success: false, error: 'This room has ended.' });
+      const b = req.body || {};
+      const isOwner = norm(room.owner_email) === e;
+      if ('owner_pos' in b) {
+        if (!isOwner) return res.status(403).json({ success: false, error: 'Only the room owner can do this.' });
+        const pos = Math.max(0, Math.min(room.seats - 1, parseInt(b.owner_pos, 10) || 0));
+        await pool.query('UPDATE party_rooms SET owner_pos = $2 WHERE id = $1', [room.id, pos]);
+      }
+      if ('big' in b) {
+        if (!isOwner && !canManage(await memberOf(room.id, e))) return res.status(403).json({ success: false, error: 'Only the room owner or a helper can do this.' });
+        const big = b.big == null ? null : parseInt(b.big, 10);
+        await pool.query('UPDATE party_rooms SET big_seat = $2 WHERE id = $1', [room.id, (big != null && big >= 0 && big < room.seats) ? big : null]);
+      }
+      res.json({ success: true });
+    } catch (err) { console.error('[party] layout:', err.message); res.status(500).json({ success: false, error: 'Network problem.' }); }
+  });
   app.post('/api/party/rooms/:id/board-mode', async (req, res) => {
     const e = me(req, res); if (!e) return;
     try {
@@ -1147,7 +1191,7 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
     try {
       const room = await roomOf(req.params.id);
       if (!room || room.status !== 'open' || norm(room.owner_email) !== e) return res.status(403).json({ success: false, error: 'Only the room owner can do this.' });
-      const seats = SEAT_CHOICES.includes(parseInt(b.seats, 10)) ? parseInt(b.seats, 10) : room.seats;
+      const seats = SEAT_CHOICES.includes(parseInt(b.seats, 10)) ? parseInt(b.seats, 10) + 1 : room.seats;   // 💺 (405) + the owner's seat
       const privacy = ['friends', 'public', 'private'].includes(b.privacy) ? b.privacy : room.privacy;
       // 🔐 becoming private needs the right (a room that is already private stays private even if the right ran out)
       if (privacy === 'private' && room.privacy !== 'private' && (!(await access.privateStatus(e)).ok || (await access.settings()).private.switchPrice > 0)) return res.status(403).json({ success: false, code: 'private_locked', message: 'private_locked', error: 'Use “make private” for an open room.' });
@@ -1315,6 +1359,44 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
     if (/^1\d{14}$/.test(who)) { try { const mp = await publicIds.toEmails([who]); who = norm(mp.get(who) || who); } catch (e) { /* keep */ } }
     return who;
   };
+  // 🙈 (404) hide all my rooms from a person / show them again / the list
+  app.get('/api/party/hides', async (req, res) => {
+    const e = me(req, res); if (!e) return;
+    try {
+      await ensure();
+      const r = await pool.query(`SELECT ${userCols}, ph.created_at FROM party_hides ph JOIN users u ON LOWER(u.email) = ph.user_email
+        WHERE ph.owner_email = $1 ORDER BY ph.created_at DESC LIMIT 500`, [e]);
+      res.json({ success: true, on: hideOn(), hides: r.rows });
+    } catch (err) { res.status(500).json({ success: false, error: 'Network problem.' }); }
+  });
+  app.post('/api/party/hides', async (req, res) => {
+    const e = me(req, res); if (!e) return;
+    try {
+      await ensure();
+      if (!hideOn()) return res.status(403).json({ success: false, error: 'Not available now.' });
+      const who = await targetOf(req.body || {});
+      if (!who || who === e) return res.status(400).json({ success: false, error: 'Choose a person.' });
+      await pool.query('INSERT INTO party_hides (owner_email, user_email) VALUES ($1, $2) ON CONFLICT DO NOTHING', [e, who]);
+      await pool.query('DELETE FROM party_follows WHERE owner_email = $1 AND user_email = $2', [e, who]);   // no "my room opened" for them
+      // inside my open room right now: out quietly (their app then shows "the room has ended")
+      const open = await pool.query("SELECT id FROM party_rooms WHERE owner_email = $1 AND status = 'open'", [e]);
+      for (const o of open.rows) {
+        const d = await pool.query('DELETE FROM party_members WHERE room_id = $1 AND user_email = $2 RETURNING user_email', [o.id, who]);
+        if (d.rows.length) kickFromLk(o.id, who);
+      }
+      res.json({ success: true });
+    } catch (err) { console.error('[party] hide:', err.message); res.status(500).json({ success: false, error: 'Network problem.' }); }
+  });
+  app.post('/api/party/hides/remove', async (req, res) => {
+    const e = me(req, res); if (!e) return;
+    try {
+      await ensure();
+      const who = await targetOf(req.body || {});
+      await pool.query('DELETE FROM party_hides WHERE owner_email = $1 AND user_email = $2', [e, who]);
+      res.json({ success: true });
+    } catch (err) { res.status(500).json({ success: false, error: 'Network problem.' }); }
+  });
+
   app.post('/api/party/bans', async (req, res) => {
     const e = me(req, res); if (!e) return;
     const b = req.body || {};
