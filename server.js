@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 406;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 407;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
 // Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
@@ -783,7 +783,14 @@ function supportTelegramLink() {
   const m = /^(?:https?:\/\/)?(?:t\.me\/|telegram\.me\/)?@?([A-Za-z][A-Za-z0-9_]{4,31})$/.exec(v);
   return m ? 'https://t.me/' + m[1] : '';
 }
-app.get('/api/auth-options', (req, res) => res.json({ success: true, telegram: tgLogin.isConfigured(), phone: PHONE_AUTH_ON && (tgVerify.on() || gateway.isConfigured()), phoneVia: tgVerify.on() ? 'telegram' : 'code', telegramContact: supportTelegramLink() }));
+// 🌍 (407) the sign-up form no longer asks the country: it comes from where the person is (the IP's country, given by
+// Cloudflare). Admin › Features › signupCountryPick = show the list again.
+app.get('/api/auth-options', (req, res) => {
+  let pick = false; try { pick = appConfig.cfg().features.signupCountryPick === true; } catch (e) {}
+  const cc = String(req.headers['cf-ipcountry'] || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 2);
+  res.json({ success: true, telegram: tgLogin.isConfigured(), phone: PHONE_AUTH_ON && (tgVerify.on() || gateway.isConfigured()), phoneVia: tgVerify.on() ? 'telegram' : 'code', telegramContact: supportTelegramLink(),
+    ipCountry: cc === 'XX' || cc === 'T1' ? '' : cc, countryPick: pick });
+});
 
 // Phone number + a code that arrives inside the person's Telegram (Telegram Gateway)
 const PHONE_AUTH_ON = process.env.PHONE_AUTH_ENABLED === '1';   // phone sign-up / reset is paused until this is set to 1 in Render

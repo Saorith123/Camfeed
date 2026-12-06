@@ -1141,6 +1141,21 @@
             return true;
         }
 
+        // 🌍 (407) the country comes from where the person is (IP): the list is hidden (CamFeed can show it again)
+        const CC_NAME = { KH: 'Cambodia', US: 'United States', TH: 'Thailand', VN: 'Vietnam', CN: 'China', JP: 'Japan', KR: 'South Korea', FR: 'France', AU: 'Australia', CA: 'Canada', GB: 'United Kingdom' };
+        function applyCountryAuto(d) {
+            const sel = document.getElementById('country'), lbl = document.getElementById('lblCountry');
+            if (!sel) return;
+            if (d.countryPick === true) { sel.style.display = ''; if (lbl) lbl.style.display = ''; return; }
+            const cc = String(d.ipCountry || '').toUpperCase();
+            sel.value = cc ? (CC_NAME[cc] || 'Other') : 'Cambodia';   // no country known: most people here are in Cambodia
+            sel.removeAttribute('required');
+            sel.style.display = 'none'; if (lbl) lbl.style.display = 'none';
+            updateDialPrefix();
+        }
+        // default before the server answers (the form must never stop at "pick a country")
+        document.addEventListener('DOMContentLoaded', () => { const sel = document.getElementById('country'); if (sel && !sel.value) sel.value = 'Cambodia'; });
+
         // ---- Which options does the server offer? (phone numbers get their code inside Telegram once the server has the Gateway key) ----
         async function loadAuthOptions() {
             try {
@@ -1149,6 +1164,7 @@
                 authOptions.phone = !!(data && data.phone);   // phone sign-up is paused unless the server says otherwise
                 authOptions.phoneVia = (data && data.phoneVia) || 'code';   // 'telegram' = CamFeed's bot ("Share my phone number"), 'code' = 6-digit code
                 authOptions.telegramContact = 'https://t.me/Camfeed';
+                applyCountryAuto(data || {});
                 applyIdentityPlaceholders();
             } catch (e) { /* the form simply stays Gmail-only */ }
         }
