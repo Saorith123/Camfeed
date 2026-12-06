@@ -225,10 +225,12 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
                                 UNION ALL SELECT 1 FROM party_members WHERE room_id = $1 AND user_email = $2 LIMIT 1`, [roomId, norm(email)]);
     return r.rows.length > 0;
   }
+  // (401) the numbers in the SELECT list need their type: without it the database read them as text and refused to put
+  // them in the room column — nobody was ever let in by a card / the link / an invite ("only invited people")
   async function allow(roomId, emails, via, by) {
     const list = [...new Set((emails || []).map(norm).filter((x) => x.includes('@')))].slice(0, 500);
     if (!list.length) return 0;
-    const r = await pool.query(`INSERT INTO party_room_access (room_id, user_email, via, by_email) SELECT $1, LOWER(u.email), $3, $4 FROM users u WHERE LOWER(u.email) = ANY($2::text[])
+    const r = await pool.query(`INSERT INTO party_room_access (room_id, user_email, via, by_email) SELECT $1::int, LOWER(u.email), $3::text, $4::text FROM users u WHERE LOWER(u.email) = ANY($2::text[])
                                 ON CONFLICT (room_id, user_email) DO NOTHING`, [roomId, list, via, by || null]);
     return r.rowCount || 0;
   }
