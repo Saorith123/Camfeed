@@ -747,7 +747,7 @@
                     body: JSON.stringify(isPhone ? { phone: email, country: document.getElementById('country').value, purpose: 'signup', turnstileToken: getTurnstileToken() } : { email, turnstileToken: getTurnstileToken() })
                 });
                 const data = await res.json();
-                if (data.success && data.verificationRequired === false) { proceedToStep2(); return; }   // verification is not switched on yet
+                if (data.success && data.verificationRequired === false) { if (data.phoneToken) { signupEmailToken = data.phoneToken; signupVerifiedEmail = email.toLowerCase(); } proceedToStep2(); return; }   // verification is off, or 📱 (398) a number CamFeed allowed
                 resetTurnstile();                                                                        // the CAPTCHA token is single use
                 if (data.success) { openVerifyCard(data.maskedPhone || data.maskedEmail || email, data.resendAfterSec); return; }
                 msg.innerText = serverMsg(data, t.failed);
@@ -1107,6 +1107,7 @@
                     body: JSON.stringify({ phone: o.phone, country: o.country, purpose: o.purpose, turnstileToken: o.turnstileToken }) });
                 data = await res.json();
             } catch (e) { o.msg.innerText = T.net; return false; }
+            if (data && data.success && data.phoneToken) { o.onDone(data.phoneToken); return true; }   // 📱 (398) a number CamFeed allowed: no Telegram step
             if (!data || !data.success || !data.link) { o.msg.innerText = serverMsg(data || {}, T.net); return false; }
             closeTgPanel();
             const ov = document.createElement('div');

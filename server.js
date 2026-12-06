@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 398;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 399;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
 // Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
@@ -590,6 +590,8 @@ app.use('/api', publicIds.inbound, publicIds.outbound);
 app.use('/api', auth.sanitizeJson, authCore.authenticate, authCore.forceActor);
 // 🧪 Google Play closed test: which accounts use the Android app, and since which day (marked right after sign-in is known)
 require('./playtest')({ app, pool, adminGate: (req, res) => adminGate(req, res), audit: (...a) => audit(...a) });
+// 📱 (398) phone numbers Admin lets sign up without the Telegram check (24 h, once, new accounts only)
+const phoneAllow = require('./phone-allow')({ app, pool, adminGate: (req, res) => adminGate(req, res), audit: (...a) => audit(...a), normalizePhone, phoneTaken });
 app.use('/api', rateLimits.person);                // per person: creating things / chatting / everything
 app.use('/api', security.inputGuard);              // clean text, only our own https links, only real ids and choices
 app.use('/api', markActive);                       // remembers the days a person used CamFeed (for the invitation reward)
@@ -603,7 +605,7 @@ const signup = createSignupVerification({ pool, auth, mailer });
 const passwordReset = createPasswordReset({ pool, auth, mailer }); // "Forgot password?" by e-mail code
 const tgLogin = createTelegramLogin({ pool, auth, authCore, normalizeBirthdate }); // "Continue with Telegram"
 const tgVerify = require('./tg-verify')({ app, pool, baseUrl: () => process.env.PUBLIC_BASE_URL || 'https://camfeedkh.com' }); // 📱 free: "Share my phone number" in CamFeed's bot
-const phoneSignup = createPhoneVerification({ pool, auth, gateway, mode: 'signup', tgBot: tgVerify }); // phone number + code inside Telegram
+const phoneSignup = createPhoneVerification({ pool, auth, gateway, mode: 'signup', tgBot: tgVerify, allow: () => phoneAllow }); // (398) + numbers Admin allowed // phone number + code inside Telegram
 const phoneReset = createPhoneVerification({ pool, auth, gateway, mode: 'reset', tgBot: tgVerify });
 const phoneChange = createPhoneVerification({ pool, auth, gateway, mode: 'change', tgBot: tgVerify });   // Settings › change the login number
 const emailChange = createEmailChange({ pool, auth, mailer });                                           // Settings › change the login Gmail
@@ -897,6 +899,7 @@ app.post('/api/register', async (req, res) => {
     `;
     // every $n must be used in the SQL: an unused one ("$9" before) makes Postgres refuse the whole sign-up
     const result = await pool.query(query, [email, hashed, firstName, lastName, birth, gender, country, initialRole, viaPhone ? phoneE164 : null]);
+    if (viaPhone && phoneAllow) phoneAllow.markUsed(phoneE164, email);   // 📱 (398) an allowed number works once
     const user = result.rows[0];
     registerLimiter.hit(req.ip);
     recordReferral(user.email, req.body && req.body.ref, req.ip);
@@ -2773,7 +2776,7 @@ function adminNeed(path, body) {
   const p = path.replace(/^\/api\/admin\/?/, '');
   const first = p.split('/')[0];
   const sec = ({ app: 'overview', inbox: 'inbox', dashboard: 'overview', overview: 'overview', audit: 'audit', system: 'system',
-    users: 'users', 'ban-user': 'users', 'set-role': 'users', 'create-user': 'users', 'reset-password': 'users', notice: 'users',
+    users: 'users', 'phone-allow': 'users', 'ban-user': 'users', 'set-role': 'users', 'create-user': 'users', 'reset-password': 'users', notice: 'users',
     chat: 'chats', 'chat-reports': 'content', reports: 'content', posts: 'content', comments: 'content',
     live: 'live', sounds: 'sounds', ads: 'ads', 'ad-requests': 'ads',
     withdrawals: 'money', wallet: 'money', 'monetization-action': 'money', 'monetization-requests': 'money', 'monetization-rules': 'money',
@@ -2787,7 +2790,7 @@ function adminNeed(path, body) {
   const MONEY = /^(video-rating\/rate|video-rating\/category|earn-months\/approve|withdrawals\/decide|withdrawals\/reissue|wallet\/credit|referrals\/decide|ad-requests\/activate)/.test(p)
     || (sec === 'coins' && ['decide', 'adjust'].includes(act)) || (sec === 'stars' && act === 'bonus') || (sec === 'challenges' && act === 'pay') || (first === 'shops' && act === 'plan_decide') || (first === 'biz' && act === 'decide');
   if (MONEY) return { sec, level: 'approve' };
-  const single = ['coins', 'party', 'party-access', 'view-guard', 'challenges', 'stars', 'badges', 'chat-reports', 'app-config', 'copyright', 'keywords', 'tg-pay', 'ad-rules', 'shops', 'biz', 'verify', 'ad-wallet', 'apk'].includes(first);
+  const single = ['phone-allow', 'coins', 'party', 'party-access', 'view-guard', 'challenges', 'stars', 'badges', 'chat-reports', 'app-config', 'copyright', 'keywords', 'tg-pay', 'ad-rules', 'shops', 'biz', 'verify', 'ad-wallet', 'apk'].includes(first);
   const read = single ? (['list', 'people', 'days', 'doc', 'search', 'detail', 'plans'].includes(act) || (first === 'keywords' && act === 'posts') || (!act && keys.every((k) => FILTER.includes(k))))
     : READ_PATHS.test(p) && (p !== 'system' || keys.length === 0) && (first !== 'sounds' || keys.length === 0) && (first !== 'live' || p !== 'live' || keys.length === 0);
   return { sec, level: read ? 'view' : 'edit' };
@@ -5639,6 +5642,9 @@ liveReplay.ensureSchema().catch(() => {}); setInterval(() => liveReplay.processA
 
 // ---- payout codes (top-up PIN / Wing cash-out code): kept sealed (AES-256-GCM) and shown only to the owner ----
 const PAYOUT_METHODS = ['TopUp', 'WingCash', 'ABA', 'ACLEDA', 'Wing', 'KHQR', 'Other'], CODE_METHODS = ['TopUp', 'WingCash'], CARRIERS = ['Cellcard', 'Smart', 'Metfone'];
+// 💵 (399) phone top-up cards are off unless Admin › Features › payoutTopup is on (bank / Wing only)
+const payoutTopupOn = () => { try { return appConfig.cfg().features.payoutTopup === true; } catch (e) { return false; } };
+const payoutMethodsNow = () => (payoutTopupOn() ? PAYOUT_METHODS : PAYOUT_METHODS.filter((m) => m !== 'TopUp'));
 const LOGO_METHODS = ['ABA', 'ACLEDA', 'Wing', 'WingCash', 'KHQR'];   // 🏦 ways to be paid that can show a picture (the Admin puts it in Monetization › 📱 Phone top-up)
 const payoutKey = () => { const k = process.env.PAYOUT_CODE_KEY || process.env.JWT_SECRET || ''; return String(k).length >= 16 ? require('crypto').createHash('sha256').update('camfeed-payout|' + k).digest() : null; };
 function sealCode(plain) {
@@ -5793,7 +5799,7 @@ const creatorRules = () => {
     wdDayMax: n('WITHDRAW_DAY_MAX_USD', 200), wdMonthMax: n('WITHDRAW_MONTH_MAX_USD', 1000), wdHoldHours: n('WITHDRAW_HOLD_HOURS', 24),
     // 🎬 content money: its own smallest withdrawal, and the days it waits after it comes in
     // 🎬 content money: the old "smallest withdrawal" (MIN_WITHDRAW_USD) + days it waits; 🎁 gift money: its own small amount ($1)
-    contentMinCents: Math.round(n('MIN_WITHDRAW_USD', n('CREATOR_MIN_WITHDRAW_USD', 1)) * 100), giftMinCents: Math.round(n('GIFT_MIN_WITHDRAW_USD', 1) * 100), contentHoldDays: Math.round(n('CONTENT_HOLD_DAYS', 2)),
+    contentMinCents: Math.round(n('MIN_WITHDRAW_USD', n('CREATOR_MIN_WITHDRAW_USD', 1)) * 100), giftMinCents: Math.round(n('GIFT_MIN_WITHDRAW_USD', 5) * 100), contentHoldDays: Math.round(n('CONTENT_HOLD_DAYS', 2)),
     weekGoal: Math.max(1, Math.round(n('WEEK_POST_GOAL', 7))) };   // 📊 creator dashboard: posts to make in 7 days (the first ring)
 };
 async function creatorStats(email) {
@@ -5991,7 +5997,7 @@ app.get('/api/monetization/status', async (req, res) => {
         //    ② past months, CamFeed checking · ③ approved
         contentMonth: p.contentMonth / 100, contentReview: p.contentReview / 100, monthly: true, steps: true, notInWallet: 0,
         giftMin: rules.giftMinCents / 100, contentMin: rules.contentMinCents / 100, contentHoldDays: rules.contentHoldDays })).catch(() => null),
-      heldAmount: Math.min(held, cents) / 100, availableAmount: Math.max(0, cents - held) / 100, sources, payoutMethods: PAYOUT_METHODS, carriers: CARRIERS, carrierLogos: await carrierLogos(), topupAmounts: await topupAmounts() });
+      heldAmount: Math.min(held, cents) / 100, availableAmount: Math.max(0, cents - held) / 100, sources, payoutMethods: payoutMethodsNow(), carriers: CARRIERS, carrierLogos: await carrierLogos(), topupAmounts: await topupAmounts() });
   } catch (err) { console.error('[monetization] status error:', err.message); res.status(500).json({ success: false, error: 'Could not load.' }); }
 });
 
@@ -6058,7 +6064,7 @@ app.post('/api/monetization/withdraw', async (req, res) => {
     const pocket = wallets.pocketOf(b.pocket);              // 👛 🎁 gift money (from $1) or 🎬 content money (its own smallest amount + waiting days)
     const minCents = pocket === 'content' ? rules.contentMinCents : rules.giftMinCents;
     if (cents < minCents) return res.status(400).json({ success: false, code: 'min', error: `The smallest withdrawal is $${(minCents / 100).toFixed(2)}.` });
-    const method = PAYOUT_METHODS.includes(b.method) ? b.method : '';
+    const method = payoutMethodsNow().includes(b.method) ? b.method : '';
     let accountName = String(b.accountName || '').replace(/\s+/g, ' ').trim().slice(0, 80);
     const accountNumber = String(b.accountNumber || '').replace(/[^\d+\- ]/g, '').trim().slice(0, 40), digits = accountNumber.replace(/\D/g, '').length;
     if (!method) return res.status(400).json({ success: false, error: 'Please choose how to be paid.' });

@@ -95,7 +95,7 @@ let dayKey = '', dayCount = 0;
 const dailyAllowed = () => { const k = new Date().toISOString().slice(0, 10); if (k !== dayKey) { dayKey = k; dayCount = 0; } return dayCount < DAILY_LIMIT; };
 const dailyHit = () => { dailyAllowed(); dayCount++; };
 
-function createPhoneVerification({ pool, auth, gateway, mode, tgBot }) {
+function createPhoneVerification({ pool, auth, gateway, mode, tgBot, allow }) {
   const isReset = mode === 'reset';
   const isChange = mode === 'change';                 // a signed-in person moves their login to this number (Settings)
   const PURPOSE = isReset ? 'reset-phone' : (isChange ? 'change-phone' : 'signup-phone');
@@ -119,11 +119,23 @@ function createPhoneVerification({ pool, auth, gateway, mode, tgBot }) {
 
   const notAvailable = (res) => fail(res, 503, 'Phone verification is not available yet. Please use your Gmail.', 'ការផ្ទៀងផ្ទាត់ដោយលេខទូរស័ព្ទមិនទាន់អាចប្រើបានទេ។ សូមប្រើ Gmail របស់អ្នក។');
 
+  // 📱 (398) a number Admin allowed (24 h, once, new accounts only): the proof right away, no Telegram code
+  async function allowedProof(phone, res) {
+    if (isReset || isChange || !allow) return false;
+    const al = typeof allow === 'function' ? allow() : allow;
+    if (!al || !(await al.isAllowed(phone))) return false;
+    if (await inUse(phone)) return false;
+    res.json({ success: true, verificationRequired: false, allowed: true, done: true, phone, maskedPhone: maskPhone(phone),
+      phoneToken: auth.signToken({ sub: phone, purpose: PURPOSE }, PROOF_TTL_SECONDS) });
+    return true;
+  }
+
   async function sendCode(req, res) {
     try {
-      if (!gateway.isConfigured()) return notAvailable(res);
       const body = req.body || {};
       const phone = normalizePhone(body.phone, body.country);
+      if (phone && await allowedProof(phone, res)) return;
+      if (!gateway.isConfigured()) return notAvailable(res);
       if (!phone) return fail(res, 400, 'Please enter a valid phone number. Choose your country, or start the number with + and your country code (for example +66 81 234 5678).', 'សូមបញ្ចូលលេខទូរស័ព្ទត្រឹមត្រូវ។ សូមជ្រើសរើសប្រទេសរបស់អ្នក ឬចាប់ផ្តើមដោយ + និងលេខកូដប្រទេស (ឧ. +66 81 234 5678)។');
       if (sendLimiter.isLimited(req.ip)) return fail(res, 429, 'Too many requests from this network. Please try again later.', 'សំណើច្រើនពេកពីបណ្តាញនេះ។ សូមព្យាយាមម្តងទៀតពេលក្រោយ។');
 
@@ -255,9 +267,10 @@ function createPhoneVerification({ pool, auth, gateway, mode, tgBot }) {
 
   async function tgStart(req, res) {
     try {
-      if (!tgBot || !tgBot.on()) return tgOff(res);
       const body = req.body || {};
       const phone = normalizePhone(body.phone, body.country);
+      if (phone && await allowedProof(phone, res)) return;    // 📱 (398) allowed by Admin: no Telegram
+      if (!tgBot || !tgBot.on()) return tgOff(res);
       if (!phone) return fail(res, 400, 'Please enter a valid phone number. Choose your country, or start the number with + and your country code (for example +66 81 234 5678).', 'សូមបញ្ចូលលេខទូរស័ព្ទត្រឹមត្រូវ។ សូមជ្រើសរើសប្រទេសរបស់អ្នក ឬចាប់ផ្តើមដោយ + និងលេខកូដប្រទេស (ឧ. +66 81 234 5678)។');
       if (sendLimiter.isLimited(req.ip)) return fail(res, 429, 'Too many requests from this network. Please try again later.', 'សំណើច្រើនពេកពីបណ្តាញនេះ។ សូមព្យាយាមម្តងទៀតពេលក្រោយ។');
       const used = await inUse(phone);
