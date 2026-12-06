@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 397;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 398;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
 // Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
@@ -1637,13 +1637,14 @@ app.get('/api/posts', async (req, res) => {
       const tagOr = withTagged ? ` OR (LOWER($2) = ANY(string_to_array(COALESCE(p.tagged_emails,''), ',')) AND ${audience.postVisibleSql('p', '$1')})` : '';
       if (profileEmail === safeViewer) {
         query += type === 'videos'
-          ? ` WHERE p.user_email = $2 AND (p.media_type = 'video' OR p.media_url LIKE '%"type":"video"%' OR op.media_type = 'video')`
+          ? ` WHERE p.user_email = $2 AND (p.media_type = 'video' OR p.media_url LIKE '%"type":"video"%') AND p.shared_post_id IS NULL`
           : ` WHERE (p.user_email = $2${tagOr})`;
       } else {
         query += type === 'videos'
-          ? ` WHERE p.user_email = $2 AND (p.media_type = 'video' OR p.media_url LIKE '%"type":"video"%' OR op.media_type = 'video') AND ${audience.postVisibleSql('p', '$1')} AND COALESCE(u.is_banned, FALSE) = FALSE AND p.user_email NOT IN (SELECT u_email FROM blocked)`
+          ? ` WHERE p.user_email = $2 AND (p.media_type = 'video' OR p.media_url LIKE '%"type":"video"%') AND p.shared_post_id IS NULL AND ${audience.postVisibleSql('p', '$1')} AND COALESCE(u.is_banned, FALSE) = FALSE AND p.user_email NOT IN (SELECT u_email FROM blocked)`
           : ` WHERE (p.user_email = $2 OR LOWER($2) = ANY(string_to_array(COALESCE(p.tagged_emails,''), ',')))${withTagged ? '' : ' AND p.user_email = $2'} AND ${audience.postVisibleSql('p', '$1')} AND COALESCE(u.is_banned, FALSE) = FALSE AND p.user_email NOT IN (SELECT u_email FROM blocked)`;
       }
+      // (398) a shared video is NOT this person's video: it stays out of Videos (it showed as their own, with their name)
       query += ` ORDER BY p.created_at DESC LIMIT $3 OFFSET $4`;
       const result = await pool.query(query, [safeViewer, profileEmail, parsedLimit, parsedOffset]);
       result.rows.forEach((r) => visibility.scrubOriginal(r, req.authEmail));
@@ -1656,7 +1657,7 @@ app.get('/api/posts', async (req, res) => {
       : [];
 
     const videoOnlyCondition = type === 'videos'
-      ? ` AND (p.media_type = 'video' OR p.media_url LIKE '%"type":"video"%' OR op.media_type = 'video')`
+      ? ` AND (p.media_type = 'video' OR p.media_url LIKE '%"type":"video"%') AND p.shared_post_id IS NULL`
       : '';
 
     const excludeCondition = excludeIds.length > 0
