@@ -683,6 +683,14 @@ module.exports = function installParty({ app, pool, publicIds, adminGate, audit,
       if (room.privacy === 'private' && /^[A-Za-z0-9]{1,24}$/.test(code) && room.invite_code && crypto.timingSafeEqual(Buffer.from(code.padEnd(24)), Buffer.from(String(room.invite_code).padEnd(24)))) {
         await allow(room.id, [e], 'link', null);
       }
+      // 🔐 (400) a room card the owner / a helper sent this person in a chat BEFORE the room became private still lets them in
+      // (the card used to say "only invited people" although it came from the owner)
+      if (room.privacy === 'private' && norm(room.owner_email) !== e && !(await letIn(room.id, e))) {
+        try {
+          const q = await pool.query('SELECT DISTINCT LOWER(sender_email) AS s FROM messages WHERE LOWER(receiver_email) = $1 AND message LIKE $2 LIMIT 20', [e, 'PARTY_ROOM:' + room.id + ':%']);
+          for (const row of q.rows) { if (await managerOf(room.id, row.s)) { await allow(room.id, [e], 'chat', row.s); break; } }
+        } catch (x) { console.error('[party] card grant:', x.message); }
+      }
       const isOwner0 = norm(room.owner_email) === e;
       const [seeOk, banRow, gb0, ob0] = await Promise.all([
         canSee(room, e),
