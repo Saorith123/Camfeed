@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 407;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 408;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
 // Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
@@ -1553,6 +1553,24 @@ app.post('/api/unblock', async (req, res) => {
 
 // Get Feed, Profile & Video Posts (Supports `excludeIds` for Infinite Non-Duplicate Scrolling)
 let postsSchemaReady = false;
+// 👥 (408) the feed never shows one person's posts one after another (opening someone's profile made their posts fill the
+// feed): the same page keeps the same posts, only the order changes — a person's next post waits until 2 others came, and
+// a page shows at most 2 of one person near the top before the rest
+function spreadAuthors(rows) {
+  const who = (r) => String(r.user_email || '').toLowerCase();
+  const left = rows.slice(), out = [], count = {};
+  while (left.length) {
+    const last = out.length ? who(out[out.length - 1]) : '', prev = out.length > 1 ? who(out[out.length - 2]) : '';
+    let k = left.findIndex((r) => who(r) !== last && who(r) !== prev && (count[who(r)] || 0) < 2);
+    if (k < 0) k = left.findIndex((r) => who(r) !== last);
+    if (k < 0) k = 0;
+    const r = left.splice(k, 1)[0];
+    count[who(r)] = (count[who(r)] || 0) + 1;
+    out.push(r);
+  }
+  return out;
+}
+
 app.get('/api/posts', async (req, res) => {
   const { email, profileEmail, type, limit, offset } = req.query;
   const safeViewer = req.authEmail || '';      // who is looking = the logged-in person only (a guest sees public posts only)
@@ -1776,6 +1794,7 @@ app.get('/api/posts', async (req, res) => {
     // the feed never stops (like Facebook): after the new posts come posts of the people I follow / friends and other ones
     // seen before (ranked above). The app sends the ids it already shows (excludeIds), so nothing repeats while scrolling.
     rows = [...mixed, ...seenRows].slice(0, Math.max(parsedLimit, mixed.length));
+    rows = spreadAuthors(rows);   // (408) one person's posts no longer come one after another
     if (!useLatest) return res.json({ success: true, posts: rows, hasMore: rows.length >= parsedLimit });
     res.json({ success: true, posts: rows, hasMore: rows.length === parsedLimit });
   } catch (err) {
