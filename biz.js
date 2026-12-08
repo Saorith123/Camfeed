@@ -360,7 +360,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
       if (b.eff_status !== 'approved') return res.json({ success: true, biz: { id: b.id, name: b.name, status: b.eff_status, note: (b.main && b.main.status_note) || b.status_note || '', kind: b.kind }, role: w.role, perms: [], branches, others, techShops: await techShopsOf(me) });
       if (w.ext) products.length = 0;   // 🏍 an outside technician never sees our stock
       res.json({ success: true, voidPending: w.role === 'owner' ? (await pool.query("SELECT COUNT(*)::int AS n FROM biz_void_requests WHERE biz_id = $1 AND status = 'pending'", [b.id])).rows[0].n : 0,
-        biz: { id: b.id, name: b.name, status: 'approved', rate: b.rate, disc_pct: b.disc_pct || 0, big_usd: b.big_usd == null ? 1000 : b.big_usd, comm: commCfg(b), cats: b.cats, brands: b.brands, exp_cats: b.exp_cats, inc_cats: b.inc_cats, staff_limit: await staffLimit(b),
+        biz: { id: b.id, name: b.name, status: 'approved', rate: b.rate, disc_pct: b.disc_pct || 0, big_usd: b.big_usd == null ? 1000 : b.big_usd, comm: commCfg(b), cats: b.cats, brands: b.brands, exp_cats: b.exp_cats && b.exp_cats.length ? b.exp_cats : DEF.exp, inc_cats: b.inc_cats && b.inc_cats.length ? b.inc_cats : (b.kind === 'general' ? ['សេវា', 'ផ្សេងៗ'] : DEF.inc), staff_limit: await staffLimit(b),
           pawn: Object.assign({}, PAWN_DEF, b.pawn || {}, { on: feats(b).pawn }), kind: b.kind, features: feats(b), repair_types: b.repair_types && b.repair_types.length ? b.repair_types : ['ប្ដូរអេក្រង់', 'ប្ដូរថ្ម', 'ប្ដូររន្ធសាក', 'ប្ដូរសំបក', 'អ៊ុតកញ្ចក់', 'ដំឡើងកម្មវិធី', 'ផ្សេងៗ'] },
         role: w.role, perms: w.perms, ext: !!w.ext, branches, others, techShops, techOnly, branch: { paused: b.paused, main: !b.parent_id, allow: allowOf(b.main || b) },
         plan: await planOf(b).then((p) => ({ active: p.active, free: p.free, ends: p.ends, trial: p.trial })), balances: can(w, 'money') ? await balances(b.id) : null, products, today });
@@ -677,7 +677,7 @@ module.exports = function installBiz({ app, pool: mainPool, sendNotice, Pool, ad
     const kind = b.kind === 'income' ? 'income' : 'expense';
     if (!can(w, kind)) return res.status(403).json({ success: false, error: 'perm', msg: 'អ្នកមិនមានសិទ្ធិធ្វើការនេះទេ។ សូមសួរម្ចាស់ហាង។' });
     const amount = money(b.amount); if (isNaN(amount) || amount <= 0) return res.status(400).json({ success: false, msg: 'សូមដាក់ចំនួនលុយ' });
-    const cat = clip(b.cat, 40); if (!cat) return res.status(400).json({ success: false, msg: 'សូមជ្រើសប្រភេទ' });
+    const cat = clip(b.cat, 40) || 'ផ្សេងៗ';   // (409) no type list (emptied in settings) → "other", never stuck
     const t = await addTx(w, me, { kind, ...wc(b), amount: kind === 'income' ? amount : -amount, cat, note: b.note });
     tellOwner(w, me, (kind === 'income' ? '➕ ចំណូល ' : '➖ ចំណាយ ') + cat + ' · ' + fmt(amount, t.cur));
     res.json({ success: true, tx: t });
