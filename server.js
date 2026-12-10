@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 415;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 416;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
 // Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
@@ -2963,6 +2963,7 @@ const songAi = require('./song-ai')({ pool, appConfig });   // 🤖🎵 (395) th
 const feedMix = require('./feed-mix');
 const audience = require('./audience');
 appConfig.install({ app, pool, adminGate: (req, res) => adminGate(req, res), audit: (...a) => audit(...a) });
+require('./link-preview')({ app, pool, appConfig });   // 🔗 (416) a link in a post shows as a card (picture + title + site)
 require('./speech')({ app, pool, appCfg: appConfig, superAdmins: SUPER_ADMIN_EMAILS });   // 🎙️ speak → Khmer text (Gemini)
 require('./badges').install({ app, pool, adminGate: (req, res) => adminGate(req, res), audit: (...a) => audit(...a) });   // 🎖 Level / VIP / Star badges (Admin › 🎖 Badges)
 const chatFiles = require('./chat-files')({ app, pool });   // 📎 files in chat
