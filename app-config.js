@@ -4,7 +4,7 @@
 const DEFAULTS = {
   features: {
     challenge: true, wallet: true, checkin: true, stars: true, ranking: true, vip: true, frames: true,
-    coins: true, saveSound: true, phoneSounds: true, editTimeline: true, profileBadges: false, tagsOnProfile: true, iosCamera: true, iosBeauty: true, iosVideoProxy: true, iosGlCamera: true, iosHd: false, sharpFeedVideo: true, iosCallKit: true, aiSongs: true, payoutTopup: false, partyHide: true, signupCountryPick: false, watchHistory: true, partyRoom: true, partyFollowers: true, roomClock: true, chatFiles: true,
+    coins: true, saveSound: true, phoneSounds: true, editTimeline: true, profileBadges: false, tagsOnProfile: true, iosCamera: true, iosBeauty: true, iosVideoProxy: true, iosGlCamera: true, iosHd: false, sharpFeedVideo: true, iosCallKit: true, aiSongs: true, payoutTopup: false, partyHide: true, partyAdaptive: true, shareIn: true, signupCountryPick: false, watchHistory: true, partyRoom: true, partyFollowers: true, roomClock: true, chatFiles: true,
     beauty: false,      // ✨ off until it is safe on every phone (it closed the app on some)
     chatBubbles: true,  // 💬 a new chat message pops up as a round picture over other apps (Android)
     // 🧪 Party Room tests, only on weak phones (≤ 3 GB, or after the app closed in a room): to find what closes the app
@@ -58,7 +58,8 @@ const DEFAULTS = {
   // 📣 a message shown to everyone when the app opens (e.g. "we are testing ads today"); every: once | day | open
   notice: { on: false, id: 0, title_km: '', text_km: '', title_en: '', text_en: '', every: 'once', web: true },
   // ⬆️ a newer app: latestBuild = "please update" (can wait), minBuild = must update (older ones can not be used)
-  update: { latestBuild: 0, minBuild: 0, androidUrl: '', iosUrl: '', note_km: '', note_en: '' },
+  // (415) the iPhone has its own build numbers (its builds are counted apart from Android's)
+  update: { latestBuild: 0, minBuild: 0, iosLatestBuild: 0, iosMinBuild: 0, androidUrl: '', iosUrl: '', note_km: '', note_en: '' },
   files: { maxMB: 50, perDay: 50, blocked: ['apk', 'xapk', 'apks', 'exe', 'msi', 'bat', 'cmd', 'com', 'scr', 'vbs', 'ps1', 'jar', 'dll', 'sh'] },
 };
 
@@ -130,6 +131,8 @@ function clean(raw) {
     const u = r.update; o.update = {};
     if (u.latestBuild !== undefined) o.update.latestBuild = num(u.latestBuild, 0, 1000000, 0);
     if (u.minBuild !== undefined) o.update.minBuild = num(u.minBuild, 0, 1000000, 0);
+    if (u.iosLatestBuild !== undefined) o.update.iosLatestBuild = num(u.iosLatestBuild, 0, 1000000, 0);
+    if (u.iosMinBuild !== undefined) o.update.iosMinBuild = num(u.iosMinBuild, 0, 1000000, 0);
     for (const k of ['androidUrl', 'iosUrl']) if (u[k] !== undefined) o.update[k] = url(u[k]);
     for (const k of ['note_km', 'note_en']) if (u[k] !== undefined) o.update[k] = txt(u[k], 400);
   }
@@ -191,7 +194,11 @@ function install({ app, pool: p, adminGate, audit }) {
     try {
       const c = Date.now() - cacheAt > 30000 ? await load() : cache || await load();
       // 🍎 (390) the iPhone's Firebase app id (public, like the Android one in the app): Render > Environment IOS_FIREBASE_APP_ID
-      res.json({ success: true, config: { ...c, iosFirebaseAppId: String(process.env.IOS_FIREBASE_APP_ID || '').trim() } });
+      // ⬆️ (415) each phone gets its own numbers: the app reads latestBuild / minBuild (no app update needed)
+      const ios = String(req.headers['x-camfeed-app'] || '').toLowerCase() === 'ios';
+      const up = c.update || {};
+      const update = ios ? { ...up, latestBuild: up.iosLatestBuild || 0, minBuild: up.iosMinBuild || 0 } : up;
+      res.json({ success: true, config: { ...c, update, iosFirebaseAppId: String(process.env.IOS_FIREBASE_APP_ID || '').trim() } });
     }
     catch (e) { res.json({ success: true, config: clone(DEFAULTS) }); }
   });

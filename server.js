@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 409;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 415;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
 // Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
@@ -275,8 +275,33 @@ app.get('/admin', (req, res) => {
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: { rejectUnauthorized: false }
+  ssl: { rejectUnauthorized: false },
+  // (411) the database is small (0.1 CPU): one runaway query held it at 100% for half an hour and every screen spun.
+  // A query may run 30 s at most, then the database stops it (the app shows "try again" instead of everything waiting).
+  statement_timeout: 30000,
+  idleTimeoutMillis: 30000,
 });
+// 🐢 (411) slow queries are written to the Render log ("[slow sql]"), so the heavy ones can be found and fixed
+{
+  const q0 = pool.query.bind(pool);
+  let n = 0, since = Date.now();
+  pool.query = function (...a) {
+    const t = Date.now();
+    const r = q0(...a);
+    if (r && typeof r.then === 'function') {
+      const done = () => {
+        const ms = Date.now() - t;
+        if (ms < 1500) return;
+        if (Date.now() - since > 60000) { since = Date.now(); n = 0; }
+        if (++n > 20) return;                                   // at most 20 lines a minute
+        const sql = String(typeof a[0] === 'string' ? a[0] : (a[0] && a[0].text) || '').replace(/\s+/g, ' ').trim().slice(0, 220);
+        console.warn('[slow sql] ' + ms + ' ms (waiting ' + pool.waitingCount + '): ' + sql);
+      };
+      r.then(done, done);
+    }
+    return r;
+  };
+}
 
 // Super Admin Account (0962829738 + optional Render Env SUPER_ADMIN_EMAIL)
 const SUPER_ADMIN_EMAILS = (process.env.SUPER_ADMIN_EMAIL || '0962829738,rossaorith@gmail.com,saorithkh2018@gmail.com')
@@ -529,6 +554,9 @@ pool.connect(async (err, client, release) => {
     await pool.query('ALTER TABLE sounds ADD COLUMN IF NOT EXISTS post_id INTEGER').catch(() => {});
     await pool.query('ALTER TABLE sounds ADD COLUMN IF NOT EXISTS audio_ready BOOLEAN DEFAULT FALSE').catch(() => {});
     await pool.query('ALTER TABLE posts ADD COLUMN IF NOT EXISTS thumb_url TEXT').catch(() => {});
+    // (413) story and chat videos get a small picture too (the Story row and chat showed black / blurred boxes)
+    await pool.query('ALTER TABLE stories ADD COLUMN IF NOT EXISTS thumb_url TEXT').catch(() => {});
+    await pool.query('ALTER TABLE messages ADD COLUMN IF NOT EXISTS thumb_url TEXT').catch(() => {});
     await pool.query('ALTER TABLE posts ADD COLUMN IF NOT EXISTS allow_download BOOLEAN NOT NULL DEFAULT TRUE').catch(() => {});   // ⬇️ the owner may turn off the download button
     await pool.query('ALTER TABLE posts ADD COLUMN IF NOT EXISTS feed_url TEXT').catch(() => {});
     await pool.query('CREATE UNIQUE INDEX IF NOT EXISTS sounds_post_uq ON sounds (post_id) WHERE post_id IS NOT NULL').catch(() => {});
@@ -552,7 +580,7 @@ pool.connect(async (err, client, release) => {
     await pool.query('CREATE INDEX IF NOT EXISTS idx_earn_log_time ON earn_log (created_at)').catch(() => {});
     await pool.query('CREATE INDEX IF NOT EXISTS idx_earn_log_user ON earn_log (user_email, created_at)').catch(() => {});
     await pool.query('CREATE INDEX IF NOT EXISTS idx_referrals_referrer ON referrals (referrer_email)');
-    for (const col of ["status VARCHAR(20) NOT NULL DEFAULT 'progress'", 'days_done INTEGER NOT NULL DEFAULT 0', 'posts_done INTEGER NOT NULL DEFAULT 0', 'ip_hash VARCHAR(64)', 'completed_at TIMESTAMPTZ', 'rewarded_at TIMESTAMPTZ', 'note TEXT']) {
+    for (const col of ["status VARCHAR(20) NOT NULL DEFAULT 'progress'", 'days_done INTEGER NOT NULL DEFAULT 0', 'posts_done INTEGER NOT NULL DEFAULT 0', 'ip_hash VARCHAR(64)', 'completed_at TIMESTAMPTZ', 'rewarded_at TIMESTAMPTZ', 'note TEXT', 'revived_at TIMESTAMPTZ']) {
       await pool.query(`ALTER TABLE referrals ADD COLUMN IF NOT EXISTS ${col}`);
     }
     await pool.query('CREATE INDEX IF NOT EXISTS idx_referrals_status ON referrals (status)');
@@ -1015,9 +1043,20 @@ async function backfillThumbs() {                                           // o
       const t = v ? await makeVideoThumb(v) : null;
       await pool.query('UPDATE posts SET thumb_url = $2 WHERE id = $1', [row.id, t || '']).catch(() => {});     // '' = tried, do not try again
     }
+    // (413) story videos still showing (newest first), then chat videos of the last 30 days
+    const sts = (await pool.query("SELECT id, media_url FROM stories WHERE media_type = 'video' AND thumb_url IS NULL AND COALESCE(media_url, '') LIKE 'http%' AND expires_at > NOW() ORDER BY id DESC LIMIT 3").catch(() => ({ rows: [] }))).rows;
+    for (const st of sts) {
+      const t = await makeVideoThumb(st.media_url);
+      await pool.query('UPDATE stories SET thumb_url = $2 WHERE id = $1', [st.id, t || '']).catch(() => {});
+    }
+    const ms = (await pool.query("SELECT id, media_url FROM messages WHERE message_type = 'video' AND thumb_url IS NULL AND COALESCE(media_url, '') LIKE 'http%' AND created_at > NOW() - INTERVAL '30 days' ORDER BY id DESC LIMIT 3").catch(() => ({ rows: [] }))).rows;
+    for (const m of ms) {
+      const t = await makeVideoThumb(m.media_url);
+      await pool.query('UPDATE messages SET thumb_url = $2 WHERE id = $1', [m.id, t || '']).catch(() => {});
+    }
   } catch (e) { console.error('[thumbs] backfill:', e.message); } finally { thumbBusy = false; }
 }
-setTimeout(() => { backfillThumbs(); setInterval(backfillThumbs, 90 * 1000); }, 60 * 1000);
+setTimeout(() => { backfillThumbs(); setInterval(backfillThumbs, 45 * 1000); }, 60 * 1000);   // (413) every 45 s (stories and chats too)
 
 // The saved picture / video shape ("9 / 16" ...) is only a guess made when the post was written. The thumbnail has the exact shape of the video,
 // so its real size is written back ("480 / 270"): the website and the phone app then draw the right box at once, before the video loads.
@@ -3029,6 +3068,7 @@ app.post('/api/messages', (req, res, next) => {
       if (!rr.rows.length) replyTo = null;
     }
     if (['system', 'call'].includes(messageType)) messageType = 'text';   // only the server may write these
+    if (messageType === 'video') setTimeout(() => backfillThumbs().catch(() => {}), 4000);   // (413) its picture soon
     let msgText = message;
     if (messageType === 'file') {                                          // 📎 a file: only from our own storage (files/ folder)
       const f = chatFiles.checkFileMessage(message, mediaUrl);
@@ -4977,6 +5017,7 @@ app.post('/api/stories', async (req, res) => {
       soundId = sd.id; sLen = Math.min(Math.max(parseInt(b.soundLen, 10) || 15, 5), 30); sStart = Math.min(Math.max(parseInt(b.soundStart, 10) || 0, 0), Math.max(0, sd.duration - 5));
     }
     const r = await pool.query("INSERT INTO stories (user_email, media_type, media_url, caption, bg, privacy, expires_at, sound_id, sound_start, sound_len, overlays) VALUES ($1, $2, $3, $4, $5, $6, NOW() + INTERVAL '24 hours', $7, $8, $9, $10) RETURNING id", [email, type, url, caption || null, bg, privacy, soundId, sStart, sLen, type === 'text' ? null : (cleanOverlays(b.overlays, storyMediaBase()).length ? JSON.stringify(cleanOverlays(b.overlays, storyMediaBase())) : null)]);
+    if (type === 'video') setTimeout(() => backfillThumbs().catch(() => {}), 4000);   // (413) the Story row shows its picture soon
     if (aud.people.length) {
       await audience.save('story', r.rows[0].id, aud.people);
       await pool.query('UPDATE stories SET privacy = $1 WHERE id = $2', [aud.privacy, r.rows[0].id]);
@@ -5006,7 +5047,7 @@ app.get('/api/stories/feed', async (req, res) => {
   const me = req.authEmail;
   try {
     const r = await pool.query(
-      `SELECT s.id, s.user_email, s.media_type, s.media_url, s.feed_url, s.caption, s.bg, s.privacy, s.created_at, s.expires_at, u.first_name, u.last_name, u.profile_pic,
+      `SELECT s.id, s.user_email, s.media_type, s.media_url, s.feed_url, s.thumb_url, s.caption, s.bg, s.privacy, s.created_at, s.expires_at, u.first_name, u.last_name, u.profile_pic,
               (v.story_id IS NOT NULL) AS seen, rx.emoji AS my_reaction,
               (SELECT COUNT(*) FROM story_views sv WHERE sv.story_id = s.id)::int AS views, (SELECT COUNT(*) FROM story_reactions sr WHERE sr.story_id = s.id)::int AS reactions,
               sd.id AS snd_id, sd.title AS snd_title, sd.artist AS snd_artist, sd.audio_url AS snd_url, s.sound_start, s.sound_len, s.overlays
@@ -5023,7 +5064,7 @@ app.get('/api/stories/feed', async (req, res) => {
       let g = groups.get(x.user_email);
       if (!g) { g = { user_email: x.user_email, name: `${x.first_name || ''} ${x.last_name || ''}`.trim(), profile_pic: x.profile_pic || '', mine: x.user_email === me, allSeen: true, latest: 0, stories: [] }; groups.set(x.user_email, g); }
       const mine = x.user_email === me;
-      g.stories.push({ id: x.id, mediaType: x.media_type, mediaUrl: x.media_url || '', feedUrl: x.feed_url || '', caption: x.caption || '', bg: x.bg || 'blue', privacy: x.privacy, created_at: x.created_at, expires_at: x.expires_at, seen: !!x.seen || mine, myReaction: x.my_reaction || '', overlays: x.overlays ? cleanOverlays(x.overlays, storyMediaBase()) : [], sound: x.snd_id ? { id: x.snd_id, title: x.snd_title, artist: x.snd_artist || '', url: x.snd_url, start: x.sound_start, len: x.sound_len } : null, views: mine ? x.views : undefined, reactions: mine ? x.reactions : undefined });
+      g.stories.push({ id: x.id, mediaType: x.media_type, mediaUrl: x.media_url || '', feedUrl: x.feed_url || '', thumbUrl: x.thumb_url || '', caption: x.caption || '', bg: x.bg || 'blue', privacy: x.privacy, created_at: x.created_at, expires_at: x.expires_at, seen: !!x.seen || mine, myReaction: x.my_reaction || '', overlays: x.overlays ? cleanOverlays(x.overlays, storyMediaBase()) : [], sound: x.snd_id ? { id: x.snd_id, title: x.snd_title, artist: x.snd_artist || '', url: x.snd_url, start: x.sound_start, len: x.sound_len } : null, views: mine ? x.views : undefined, reactions: mine ? x.reactions : undefined });
       if (!x.seen && !mine) g.allSeen = false;
       g.latest = Math.max(g.latest, new Date(x.created_at).getTime());
     }
@@ -5936,17 +5977,20 @@ async function creditReferral(referrer, cents) {
   await sendAdminNotice(SUPER_ADMIN_EMAILS[0] || referrer, referrer, '🎁 អបអរសាទរ! មិត្តដែលអ្នកបានអញ្ជើញបានបំពេញលក្ខខណ្ឌ។ រង្វាន់ $' + (cents / 100).toFixed(2) + ' បានចូលកាបូបរបស់អ្នកហើយ។', 'wallet_notice').catch(() => {});
 }
 async function evaluateReferral(referredEmail) {
-  const r = (await pool.query("SELECT referrer_email, created_at, ip_hash FROM referrals WHERE referred_email = $1 AND status = 'progress'", [referredEmail])).rows[0];
+  const r = (await pool.query("SELECT referrer_email, created_at, ip_hash, revived_at FROM referrals WHERE referred_email = $1 AND status = 'progress'", [referredEmail])).rows[0];
   if (!r) return null;
   const rules = referralRules(), created = new Date(r.created_at).getTime();
-  const startDay = phnomPenhDay(created), endDay = phnomPenhDay(created + rules.windowDays * 86400000);
+  // (412) "another chance" from CamFeed: a new full window from that day; what was done before still counts
+  const from = r.revived_at ? Math.max(created, new Date(r.revived_at).getTime()) : created;
+  const deadline = from + rules.windowDays * 86400000;
+  const startDay = phnomPenhDay(created), endDay = phnomPenhDay(deadline);
   const [d, p] = await Promise.all([
     pool.query('SELECT COUNT(DISTINCT day) AS n FROM user_active_days WHERE user_email = $1 AND day >= $2 AND day <= $3', [referredEmail, startDay, endDay]),
     pool.query("SELECT COUNT(*) AS n FROM posts WHERE user_email = $1 AND shared_post_id IS NULL AND media_type IN ('image', 'video') AND COALESCE(privacy, 'public') = 'public' AND created_at >= $2", [referredEmail, r.created_at])
   ]);
   const days = Math.min(Number(d.rows[0] && d.rows[0].n) || 0, rules.days), posts = Math.min(Number(p.rows[0] && p.rows[0].n) || 0, rules.posts);
   const done = days >= rules.days && posts >= rules.posts;
-  if (!done && Date.now() <= created + rules.windowDays * 86400000) {
+  if (!done && Date.now() <= deadline) {
     await pool.query("UPDATE referrals SET days_done = $2, posts_done = $3 WHERE referred_email = $1 AND status = 'progress'", [referredEmail, days, posts]);
     return 'progress';
   }
@@ -6602,7 +6646,7 @@ app.post('/api/admin/referrals', async (req, res) => {
   try {
     const a = await adminGate(req, res); if (!a) return;
     const r = await pool.query(
-      `SELECT r.referred_email, r.referrer_email, r.status, r.days_done, r.posts_done, r.created_at, r.completed_at, r.note,
+      `SELECT r.referred_email, r.referrer_email, r.status, r.days_done, r.posts_done, r.created_at, r.completed_at, r.note, r.revived_at,
               f.first_name AS friend_first, f.last_name AS friend_last, i.first_name AS inviter_first, i.last_name AS inviter_last, i.public_id AS inviter_id
        FROM referrals r JOIN users f ON f.email = r.referred_email JOIN users i ON i.email = r.referrer_email
        ORDER BY CASE WHEN r.status = 'review' THEN 0 WHEN r.status = 'progress' THEN 1 ELSE 2 END, r.created_at DESC LIMIT 200`);
@@ -6622,6 +6666,24 @@ app.post('/api/admin/referrals/decide', async (req, res) => {
     audit(a.adminEmail, 'referral-' + status, upd.rows[0].referrer_email, friend);
     res.json({ success: true });
   } catch (err) { console.error('[admin] referral decide error:', err.message); res.status(500).json({ success: false, error: 'Could not save.' }); }
+});
+
+// 🔁 (412) an expired invitation gets another chance: a new full window from today (days and posts already done still
+// count). Super Admin only, and only once for each friend, so it is not used again and again.
+app.post('/api/admin/referrals/revive', async (req, res) => {
+  const b = req.body || {};
+  try {
+    const a = await adminGate(req, res); if (!a) return;
+    if (!a.isSuperAdmin) return res.status(403).json({ success: false, error: 'Only a Super Admin can give another chance.' });
+    const friend = String(b.referredEmail || '');
+    if (!friend) return res.status(400).json({ success: false, error: 'Invalid request.' });
+    const upd = await pool.query("UPDATE referrals SET status = 'progress', completed_at = NULL, revived_at = NOW(), note = $2 WHERE referred_email = $1 AND status = 'expired' AND revived_at IS NULL RETURNING referrer_email",
+      [friend, String(b.note || 'Another chance from CamFeed').slice(0, 300)]);
+    if (!upd.rows.length) return res.status(409).json({ success: false, error: 'Only an expired invitation that never had another chance can get one.' });
+    audit(a.adminEmail, 'referral-revive', upd.rows[0].referrer_email, friend);
+    evaluateReferral(friend).catch(() => {});
+    res.json({ success: true, windowDays: referralRules().windowDays });
+  } catch (err) { console.error('[admin] referral revive error:', err.message); res.status(500).json({ success: false, error: 'Could not save.' }); }
 });
 
 app.delete('/api/admin/users/:targetEmail', async (req, res) => {
