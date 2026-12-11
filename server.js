@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 418;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 419;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
 // Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
@@ -6727,6 +6727,12 @@ async function sendAdminNotice(adminEmail, toEmail, text, type) {
 
 // ✖ (418) take ONE picture / video out of a post that has several (e.g. the same video twice) — the post, its likes and
 // comments stay. The file stays in storage (nothing else breaks). Logged in the Activity Log.
+// 🍎 (419) an iPhone call found its sound switched away from "call" sound and put it back: written in the log (to find the cause)
+app.post('/api/diag/call-sound', (req, res) => {
+  try { console.log('[call-sound] fixed on iPhone: was', String((req.body || {}).was || '').slice(0, 80), String(req.authEmail || '').slice(0, 3) + '…'); } catch (e) {}
+  res.json({ success: true });
+});
+
 app.post('/api/admin/posts/:postId/remove-media', async (req, res) => {
   const b = req.body || {};
   try {
