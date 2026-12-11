@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 417;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 418;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
 // Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
@@ -6724,6 +6724,43 @@ async function sendAdminNotice(adminEmail, toEmail, text, type) {
   const t = ['wallet_notice', 'verify_invite'].includes(type) ? type : 'admin_notice';   // ✔ verify_invite: the app shows it as a card with «Accept»
   await pool.query("INSERT INTO notifications (recipient_email, sender_email, post_id, type, message, is_read) VALUES ($1, $2, NULL, $3, $4, FALSE)", [toEmail, adminEmail, t, text]);
 }
+
+// ✖ (418) take ONE picture / video out of a post that has several (e.g. the same video twice) — the post, its likes and
+// comments stay. The file stays in storage (nothing else breaks). Logged in the Activity Log.
+app.post('/api/admin/posts/:postId/remove-media', async (req, res) => {
+  const b = req.body || {};
+  try {
+    const auth = await verifyAdminAccess(b.adminEmail, b.adminKey);
+    if (!auth.allowed) return res.status(403).json({ success: false, error: auth.error });
+    const id = parseInt(req.params.postId, 10), index = parseInt(b.index, 10), url = String(b.url || '');
+    if (!Number.isInteger(id) || !Number.isInteger(index) || index < 0) return res.status(400).json({ success: false, error: 'Bad request.' });
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const r = await client.query('SELECT media_url, media_type, thumb_url FROM posts WHERE id = $1 FOR UPDATE', [id]);
+      const row = r.rows[0];
+      if (!row) { await client.query('ROLLBACK'); return res.status(404).json({ success: false, error: 'Post not found.' }); }
+      let items = null;
+      try { items = JSON.parse(String(row.media_url || '')); } catch (e) {}
+      if (!Array.isArray(items) || items.length < 2) { await client.query('ROLLBACK'); return res.status(400).json({ success: false, error: 'This post has only one picture / video. Use Delete instead.' }); }
+      if (index >= items.length || (url && String(items[index] && items[index].url) !== url)) { await client.query('ROLLBACK'); return res.status(409).json({ success: false, error: 'The post changed. Please search again.' }); }
+      const removed = items.splice(index, 1)[0];
+      let mediaUrl, mediaType, thumb = row.thumb_url;
+      if (items.length === 1) {
+        mediaUrl = String(items[0].url || ''); mediaType = items[0].type || 'image';
+        if (mediaType === 'video') thumb = items[0].thumb || (index === 0 ? null : row.thumb_url);
+      } else { mediaUrl = JSON.stringify(items); mediaType = 'carousel'; }
+      await client.query('UPDATE posts SET media_url = $1, media_type = $2, thumb_url = $3 WHERE id = $4', [mediaUrl, mediaType, thumb, id]);
+      await client.query('COMMIT');
+      audit(b.adminEmail, 'remove-post-media', String(id), String((removed && removed.url) || '').slice(0, 200));
+      res.json({ success: true, media_url: mediaUrl, media_type: mediaType });
+    } catch (e) { try { await client.query('ROLLBACK'); } catch (_) {} throw e; }
+    finally { client.release(); }
+  } catch (err) {
+    console.error('[admin] remove media error:', err.message);
+    res.status(500).json({ success: false, error: 'Could not remove it.' });
+  }
+});
 
 app.delete('/api/admin/posts/:postId', async (req, res) => {
   const { postId } = req.params;
