@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 416;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 417;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
 // Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
@@ -1331,6 +1331,11 @@ app.post('/api/posts', formFields, authCore.forceActor, async (req, res) => {
   let mediaUrl = req.file ? req.file.path : (req.body.mediaUrl || null);
   let mediaType = req.file ? (req.file.mimetype && req.file.mimetype.startsWith('video') ? 'video' : 'image') : (req.body.mediaType || 'text');
 
+  // 🎞 (417) the same picture / video twice in one post stays once
+  if (Array.isArray(req.body.mediaItems)) {
+    const seen = new Set();
+    req.body.mediaItems = req.body.mediaItems.filter((m) => { const u = m && String(m.url || ''); if (!u || seen.has(u)) return false; seen.add(u); return true; });
+  }
   if (Array.isArray(req.body.mediaItems) && req.body.mediaItems.length > 0) {
     if (req.body.mediaItems.length === 1) {
       mediaUrl = req.body.mediaItems[0].url;
