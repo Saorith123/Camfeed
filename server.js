@@ -29,7 +29,7 @@ const app = express();
 app.set('trust proxy', 1); // Render sits behind one proxy: needed for correct client IP (login rate limit)
 app.disable('x-powered-by');                       // do not announce the framework
 // light-weight check for uptime monitors (no database, no login) - keeps the server awake and shows if it is alive
-const DEPLOY_NO = 420;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
+const DEPLOY_NO = 421;   // 🔢 which DEPLOY zip is live: open camfeedkh.com/healthz
 app.get('/healthz', (req, res) => res.status(200).type('text/plain').send('ok · DEPLOY ' + DEPLOY_NO));
 // 🔗 Android App Links: proves to Android that the CamFeed app is ours, so camfeedkh.com links (/p/ /u/ /s/) open straight in the app.
 // Render › Environment ANDROID_CERT_SHA256 = the SHA-256 of the app signing key (Play Console › App integrity › App signing) —
@@ -811,6 +811,24 @@ function supportTelegramLink() {
   const m = /^(?:https?:\/\/)?(?:t\.me\/|telegram\.me\/)?@?([A-Za-z][A-Za-z0-9_]{4,31})$/.exec(v);
   return m ? 'https://t.me/' + m[1] : '';
 }
+// 💬 (421) camfeedkh.com/telegram (and /tg): a small page that opens our Telegram chat. Used as the link in TikTok/Facebook ads,
+// because ad sites accept our own website more easily than a t.me link. The chat is SUPPORT_TELEGRAM in Render (else @CamFeedkh).
+function tgLandingPage(req, res) {
+  const link = supportTelegramLink() || 'https://t.me/CamFeedkh';
+  const name = link.replace('https://t.me/', '');
+  res.set('Cache-Control', 'public, max-age=300').type('html').send(`<!doctype html><html lang="km"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>CamFeed · Telegram</title>
+<meta property="og:title" content="CamFeed · ឆាតសួរព័ត៌មាន"><meta property="og:description" content="លេងផង រកប្រាក់ផង ជាមួយ CamFeed">
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,#1146f5,#0a1f7a);color:#fff;font-family:"Kantumruy Pro","Khmer OS",system-ui,sans-serif;text-align:center}
+.c{padding:24px;max-width:420px}h1{font-size:26px;margin:0 0 8px}p{opacity:.9;margin:0 0 24px;line-height:1.6}
+a.b{display:block;background:#29a9eb;color:#fff;text-decoration:none;font-weight:700;font-size:20px;padding:16px;border-radius:999px;margin-bottom:12px}
+a.w{display:block;background:#ffd23f;color:#0a1f7a;text-decoration:none;font-weight:700;font-size:18px;padding:14px;border-radius:999px}small{display:block;margin-top:18px;opacity:.7}</style></head>
+<body><div class="c"><h1>CamFeed</h1><p>ឆាតសួរព័ត៌មានជាមួយយើងតាម Telegram</p>
+<a class="b" id="go" href="${link}">💬 បើក Telegram @${name}</a><a class="w" href="/">🌐 ចូលប្រើ CamFeed</a>
+<small>បើ Telegram មិនបើកដោយខ្លួនឯង សូមចុចប៊ូតុងពណ៌ខៀវ</small></div>
+<script>setTimeout(function(){location.href=${JSON.stringify(link)}},700)</script></body></html>`);
+}
+app.get(['/telegram', '/tg'], tgLandingPage);
 // 🌍 (407) the sign-up form no longer asks the country: it comes from where the person is (the IP's country, given by
 // Cloudflare). Admin › Features › signupCountryPick = show the list again.
 app.get('/api/auth-options', (req, res) => {
